@@ -228,6 +228,8 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       law.clear(true);
       park();
     },
+    // кто сейчас в машине
+    aboard: () => (free() && car.by === TAG ? crew().filter((f) => f.gone).map((f) => f.o) : []),
     update(dt, t) {
       clock += dt;
       tick -= dt;

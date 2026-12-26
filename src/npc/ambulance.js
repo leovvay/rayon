@@ -460,6 +460,11 @@ export function makeMedics({ scene, autos, life, world, nav, talk, say, api }) {
   return {
     car,
     crew,
+    // кто сейчас в машине
+    aboard: () =>
+      state !== 'idle' && car.by === BY && life.ride !== car && !car.wreck
+        ? crew.filter((f) => f.gone).map((f) => f.o)
+        : [],
     get state() {
       return state;
     },
