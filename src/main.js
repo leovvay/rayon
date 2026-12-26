@@ -68,6 +68,7 @@ import { touchControls } from './ui/touch-controls.js';
 const D = globalThis.DISTRICT || await (await fetch('./data/district.json')).json();
 D.relief ||= await (await fetch('./data/relief.json')).json();
 D.city ||= await (await fetch('./data/city.json')).json();
+D.streets ??= await fetch('./data/streets.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
 await new Promise((r) => setTimeout(r, 30));
 loadRelief(D);
 D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17, 220]] }); // плитка к банку
@@ -369,7 +370,19 @@ const say = (t) => {
 const sound = () => {
   snd.textContent = audio.toggle() ? 'звук включён' : 'звук выключен';
   snd.setAttribute('aria-pressed', audio.on);
+  try {
+    localStorage.setItem('rayon.sound', audio.on ? '1' : '0');
+  } catch { /* хранилища нет */ }
 };
+// звук включали в прошлый раз: включаем сам, как только человек вошёл
+const soundBack = () => {
+  try {
+    if (!audio.on && localStorage.getItem('rayon.sound') === '1') sound();
+  } catch { /* хранилища нет */ }
+};
+for (const k of ['touchend', 'click', 'keydown']) {
+  addEventListener(k, () => audio.wake(), { capture: true, passive: true });
+}
 const music = (v = !tunes.on) => {
   tunes.on = v;
   try {
@@ -384,7 +397,14 @@ for (const [k, d] of [['fx', 100], ['mus', 70]]) {
   } catch { /* хранилища нет */ }
   audio.setVol(k, (v / 100) ** 1.6);
 }
-$('tip').textContent = touch ? 'кнопки и графика в настройках' : 'Esc меню, Z все кнопки';
+// айфон не даёт сайту весь экран, это умеет только иконка на экране «Домой»
+const noFull = touch && window.top === window && !document.documentElement.requestFullscreen &&
+  !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
+$('tip').textContent = noFull
+  ? 'на весь экран: «Поделиться», потом «На экран Домой»'
+  : touch
+  ? 'кнопки и графика в настройках'
+  : 'Esc меню, Z все кнопки';
 snd.onclick = (e) => {
   e.stopPropagation();
   sound();
@@ -398,6 +418,7 @@ const lock = async () => {
 const enter = () => {
   if (!ready) return;
   playing = true;
+  soundBack();
   net.wake();
   setTimeout(micAuto, 1200);
   startEl.classList.add('off');
@@ -949,7 +970,7 @@ const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
     died(o);
   };
 // обматерить: кто рядом и слышит, тот ответит
-let swearT = 0;
+let swearT = 0, deaf = 2;
 const swear = (i = Math.floor(Math.random() * SWEAR.length), quiet = false) => {
   if (performance.now() - swearT < 900 || flop > 0) return;
   swearT = performance.now();
@@ -960,6 +981,7 @@ const swear = (i = Math.floor(Math.random() * SWEAR.length), quiet = false) => {
   }
   net.event([5, i]);
   if (quiet) return;
+  if (!audio.on && deaf-- > 0) setTimeout(() => say('звук выключен: включи в настройках, раздел «звук»'), 1300);
   talk.close();
   const fx1 = -Math.sin(yaw), fz1 = -Math.cos(yaw);
   let b = null;

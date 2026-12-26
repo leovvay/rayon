@@ -2365,3 +2365,18 @@ html:not(.boss) dl .mine {
 .touch #cash {
   font-size: 12px;
 }
+/* телефон боком, а браузер съел верх: кнопки справа поднимаются, чтобы не лезть на бег */
+@media (max-height: 350px) {
+  #pad #tView,
+  #pad #tFly {
+    top: calc(var(--st) + 12px);
+  }
+  #pad #tSkate {
+    right: calc(var(--sr) + 138px);
+    top: calc(var(--st) + 12px);
+  }
+  #pad #tGive {
+    right: calc(var(--sr) + 26px);
+    top: calc(var(--st) + 66px);
+  }
+}
