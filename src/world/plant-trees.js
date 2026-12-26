@@ -6,6 +6,7 @@ import { buildCustom } from './landmarks.js';
 import { buildExtras, buildShops } from './shops.js';
 import { buildGrass, buildTrees, makeLawn } from './nature.js';
 import { buildStreet } from './street.js';
+import { rng } from '../core/utils.js';
 import { distSeg, inside } from './collision.js';
 
 export async function plantTrees(
@@ -21,9 +22,11 @@ export async function plantTrees(
       }
       return d;
     };
-  const trees = [];
+  const trees = [], young = rng(515);
   const tree = (k, x, z, s = 1) => {
     if (Math.hypot(x - 14, z - 223) < 7) return; // вход в банк не загораживать
+    // каждое восьмое лиственное молодое: такие машина валит
+    if (/maple|birch|linden|spruce/.test(k) && young() < 0.12) s *= k === 'birch' ? 0.4 : 0.52;
     trees.push({ k, x, z, y: G.height(x, z), s });
   };
   for (let x = -288; x < 288; x += 4.9) {
@@ -132,12 +135,39 @@ export async function plantTrees(
       ) tree('bush', x, z, r.range(0.62, 0.8));
     }
   } // живая изгородь под окнами
+  // яблоневый сад на траве за почтой: ряды старых яблонь
+  const garden = [];
+  {
+    const ring = EXTRA.orchard, [o, a] = ring, L = len(o, a), u = [(a[0] - o[0]) / L, (a[1] - o[1]) / L];
+    for (let i = trees.length - 1; i >= 0; i--) if (inside(trees[i].x, trees[i].z, ring)) trees.splice(i, 1);
+    for (let i = 0; i < 12; i++) {
+      for (let j = 0; j < 8; j++) {
+        const s = i * 5.2 + 2 + young.range(-0.5, 0.5), n = j * 5 + 2 + young.range(-0.5, 0.5);
+        const x = o[0] + u[0] * s - u[1] * n, z = o[1] + u[1] * s + u[0] * n;
+        if (
+          !inside(x, z, ring) || G.roadAt(x, z) > 0.03 || G.walkAt(x, z) > 0.1 || G.trodAt(x, z) > 0.1 ||
+          near(x, z) < 2.6 ||
+          young() < 0.12
+        ) continue;
+        tree('apple', x, z, young.range(0.88, 1.12));
+        garden.push(trees.at(-1));
+      }
+    }
+  }
   const walk0 = G.walkAt;
   G.walkAt = (x, z) => Math.max(walk0(x, z), G.trodAt(x, z)); // на протоптанном трава не растёт
   await breath(38);
   const forest = buildTrees(scene, T, trees, touch);
   buildGrass(scene, G, (x, z) => near(x, z) < 0.6);
-  const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 0.35, touch);
+  // у стен отмостка, у подъездов плиты: там трава не растёт
+  const slab = (x, z) =>
+    (Math.abs(x - SPOT.x) < SPOT.hu + 0.1 && Math.abs(z - SPOT.z) < SPOT.hv + 0.1) ||
+    world.plats.some((p) => {
+      const dx = x - p.x, dz = z - p.z;
+      return Math.abs(dx) + Math.abs(dz) < 6 && Math.abs(dx * p.c - dz * p.s) < p.hx + 0.35 &&
+        Math.abs(dx * p.s + dz * p.c) < p.hz + 0.5;
+    });
+  const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch);
   G.walkAt = walk0;
   for (const b of later) buildCustom(scene, b, M, world, G);
   // город вокруг двора
@@ -155,7 +185,7 @@ export async function plantTrees(
   buildExtras(scene, D, M, world, G);
   const street = buildStreet(scene, D, M, world, G, (x, z) => near(x, z));
   for (const t of trees) {
-    if (t.k !== 'bush') world.circle(t.x, t.z, t.r + 0.05);
+    if (t.k !== 'bush') world.circles.push(t.c = [t.x, t.z, t.r + 0.05]);
     G.thaw(
       t.x,
       t.z,
@@ -164,5 +194,5 @@ export async function plantTrees(
     );
   }
   G.finish();
-  return { city, forest, lawn, near, shops, trees };
+  return { city, forest, garden, lawn, near, shops, trees };
 }

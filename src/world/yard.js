@@ -353,7 +353,7 @@ export function buildReal({ scene, M, world, G, touch }) {
       L.push(rod([x, h - 0.1, z], [x, h + 0.95, z], 0.028, steel));
       if (a) {
         for (const y of [0.93, 0.5]) L.push(rod([a[0], a[2] + y, a[1]], [x, h + y, z], y > 0.6 ? 0.026 : 0.018, steel));
-        world.seg([a[0], a[1]], [x, z], -5, 0.85, false);
+        world.seg([a[0], a[1]], [x, z], -5, 0.96, false);
       }
       a = [x, z, h];
     }

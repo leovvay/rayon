@@ -8,10 +8,12 @@ import { buildGarages } from './garages.js';
 import { buildShed } from './props.js';
 import { buildStairwell } from './stairwell.js';
 import { distSeg } from './collision.js';
+import { facadeDetails } from './facade-details.js';
 import { makeKit, orient, porchGeo, roof, simplify, wall } from './building.js';
 import { padRing } from '../vehicles/skateboard.js';
 
 export async function buildHouses({ D, M, T, breath, scene, world }) {
+  M.cloth ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   await breath(14);
   const kit = makeKit(M), norm = (r) => simplify(orient(r));
   const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -82,6 +84,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
         world.seg(P(c + 1.42), b, -5, top);
       } else world.seg(a, b, -5, top);
     }
+    if (!opt.far && opt.kind !== 'plaster') facadeDetails(B, w, M, rng(Math.round(a[0] * 31 + b[1] * 17)), opt);
     for (const y of w.bays) if (y.st) addPorch(w.at, y.s + 1.5, y.st.main, opt.style?.porch);
     return w;
   };

@@ -22,7 +22,10 @@ export class World {
     const c = Math.cos(a),
       s = Math.sin(a),
       P = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([u, v]) => [x + u * c + v * s, z - u * s + v * c]);
-    P.forEach((p, i) => this.seg(p, P[(i + 1) % 4], -5, y1, false));
+    P.forEach((p, i) => {
+      this.seg(p, P[(i + 1) % 4], -5, y1, false);
+      this.segs.at(-1).mid = [x, z];
+    });
   }
   resolve(p, r, wheels = false) {
     for (let k = 0; k < 3; k++) {

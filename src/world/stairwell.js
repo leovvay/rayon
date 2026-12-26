@@ -92,6 +92,16 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
           }
         }
       }
+      // банка с бычками на подоконнике и сами бычки
+      if (i % 2) {
+        L.push(rod([0.5, H(i) + 0.52, Z0 - 0.1], [0.5, H(i) + 0.62, Z0 - 0.1], 0.042, '#7d6a3a', 0.042, 10));
+        for (let k = 0; k < 7; k++) {
+          const a = r.range(-1.2, 1.2), b = Z0 - r.range(0.08, 0.7);
+          L.push(
+            rod([a, H(i) + 0.008, b], [a + 0.025, H(i) + 0.008, b + r.range(-0.02, 0.02)], 0.004, '#b98b4e', 0.004, 4),
+          );
+        }
+      }
       if (i % 2 === 0) {
         for (let k = 0; k < 7; k++) {
           L.push(box(0.055, 0.5, 0.12, -0.24 + k * 0.08, H(i) + 0.33, Z0 - 0.12, '#8f8d84')); // батарея
@@ -227,6 +237,7 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
       );
     }
   }
+  L.push(box(0.2, 0.09, 0.2, 0.3, 2.35, -0.95, '#fff2cf'), box(0.26, 0.05, 0.26, 0.3, 2.4, -0.95, '#8d8f8c'));
   L.push(
     box(0.62, 0.42, 0.015, 1.41, 1.75, -0.95, '#b9b5a4', 0, -Math.PI / 2),
     box(0.2, 0.28, 0.02, 1.4, 1.78, -0.8, '#d6d2c2', 0, -Math.PI / 2),
@@ -270,6 +281,7 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     }, -4.6 - tb * .33) - p; float d2 = dot(lp, lp); day *= 1. - tb * .85;
         vec3 lamp = vec3(1., .74, .42) * (.18 + max(dot(normalize(lp), n), 0.)) * (.95 - tb * .35) / (.8 + d2); vec3 rf = reflect(-normalize(e), n); lamp += vec3(1., .78, .5) * oil * (1. - peel) * pow(max(dot(rf, normalize(lp)), 0.), 22.) * .35 / (.8 + d2);
         if (p.y < ${PL.toFixed(2)}) { day *= .9; lamp *= .4; }
+        if (p.y < 2.56 && p.z > -3.9) { vec3 q = vec3(.3, 2.36, -.95) - p; lamp += vec3(1., .8, .52) * (.16 + max(dot(normalize(q), n), 0.)) * .8 / (.7 + dot(q, q)); }
         float ao = mix(.62, 1., smoothstep(0., .35, abs(1.42 - abs(p.x)) + step(.5, a.x)));
         gl_FragColor = vec4(k * (day + lamp) * ao * 1.25, 1.);
       }`,
@@ -368,6 +380,89 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     const w = new THREE.Mesh(e, nm);
     w.position.set(1.17, F(i) + 1.78, ZL + 0.012);
     g.add(w);
+  }
+  // маркер, ключом по краске и бумажки на стенах
+  {
+    const [c, q] = canvas(1024, 1024), k = rng(314);
+    q.textAlign = 'center';
+    q.textBaseline = 'middle';
+    const T0 = [
+      ['ЦОЙ ЖИВ', '#15161a'],
+      ['Толик ЛОХ', '#1d2c5a'],
+      ['ПАНКИ ХОЙ', '#5a1a1e'],
+      ['Света + Дима', '#6a1f3c'],
+      ['КИНО', '#15161a'],
+      ['RAP', '#1f4a2c'],
+      ['тут был Вася', '#1d2c5a'],
+      ['не курить!!', '#7a1f1a'],
+    ];
+    T0.forEach(([t, col], i) => {
+      const x = 256 + (i % 2) * 512, y = 64 + (i >> 1) * 128;
+      q.save();
+      q.translate(x, y);
+      q.rotate(k.range(-0.09, 0.09));
+      q.font = `700 ${i % 3 ? 62 : 78}px "Marker Felt", "Chalkboard SE", "Comic Sans MS", Arial`;
+      q.fillStyle = col;
+      q.globalAlpha = 0.9;
+      q.fillText(t, 0, 0, 480);
+      q.restore();
+    });
+    const paper = (i, bg, head, lines) => {
+      const x = i * 256, y = 512;
+      q.save();
+      q.translate(x + 128, y + 150);
+      q.rotate(k.range(-0.05, 0.05));
+      q.fillStyle = bg;
+      q.fillRect(-100, -132, 200, 264);
+      q.fillStyle = 'rgba(60,50,30,.18)';
+      q.fillRect(-100, 100, 200, 32);
+      q.fillStyle = '#26262a';
+      q.font = '800 27px Arial';
+      q.fillText(head, 0, -100, 186);
+      q.font = '500 19px Arial';
+      lines.forEach((l, j) => q.fillText(l, 0, -58 + j * 27, 186));
+      q.restore();
+    };
+    paper(0, '#e4e0d2', 'ОБЪЯВЛЕНИЕ', ['в четверг с 9 до 17', 'не будет', 'горячей воды', '', 'ЖЭС']);
+    paper(1, '#e8d98a', 'КУПЛЮ', ['часы, значки', 'радиодетали', 'рога', '', 'спросить во дворе']);
+    paper(2, '#dfe6ea', 'УБОРКА', [
+      'график на месяц',
+      '1 неделя  кв. слева',
+      '2 неделя  кв. справа',
+      '3 неделя  все',
+      '4 неделя  Толик',
+    ]);
+    paper(3, '#e4e0d2', 'ПРОПАЛ КОТ', ['рыжий, наглый', 'зовут Борис', 'не кормить', '', 'сам придёт']);
+    const m = new THREE.MeshBasicMaterial({
+        map: tex(c, { repeat: false }),
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        color: '#8a7c68',
+      }),
+      stick = (n, x, y, z, ry, W) => { // n: 0..7 надписи, 8..11 бумажки
+        const note = n > 7,
+          w = note ? 256 : 512,
+          h = note ? 300 : 128,
+          geo = new THREE.PlaneGeometry(W, (W * h) / w),
+          x0 = note ? (n - 8) * 256 : (n % 2) * 512,
+          y0 = note ? 512 : (n >> 1) * 128,
+          u = geo.attributes.uv;
+        for (let j = 0; j < 4; j++) u.setXY(j, (x0 + u.getX(j) * w) / 1024, 1 - (y0 + (1 - u.getY(j)) * h) / 1024);
+        const o = new THREE.Mesh(geo, m);
+        o.position.set(x, y, z);
+        o.rotation.y = ry;
+        g.add(o);
+      };
+    for (let i = 0; i < floors - 1; i++) {
+      stick((i * 3) % 8, -X + 0.012, H(i) + k.range(1.3, 1.6), -0.95, Math.PI / 2, k.range(0.7, 1));
+      if (i % 2) stick((i * 3 + 4) % 8, X - 0.012, H(i) + k.range(1.2, 1.7), -0.9, -Math.PI / 2, k.range(0.6, 0.9));
+      if (i % 3 === 1) stick(8 + (i % 4), -X + 0.012, F(i) + 1.55, -3.35, Math.PI / 2, 0.24);
+    }
+    stick(8, -1.05, 1.62 + 0.55, ZA + 0.052, 0, 0.24);
+    stick(11, -0.72, 1.6 + 0.55, ZA + 0.052, 0, 0.24);
+    stick(9, -X + 0.012, 1.6, -0.62, Math.PI / 2, 0.24);
+    stick(10, -X + 0.012, 1.58, -0.95, Math.PI / 2, 0.24);
   }
   // стёкла: изнутри видно двор
   const pane = new THREE.MeshBasicMaterial({

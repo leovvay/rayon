@@ -152,8 +152,10 @@ function leafless(seed, { H, r0, birch, first, spread, droop }) {
     lushFar: thin(lush),
     far2: thin(tw, 8, 2.3),
     lush2: thin(lush, 9, 2.5),
+    bough: merge(br.filter((_, i) => i % 3 === 0)),
     stub: stub(trunk, tr, birch ? 0.21 : 0.3),
     r: r0,
+    h: H,
   };
 }
 
@@ -209,6 +211,7 @@ function spruce(seed, H, lo = false, wide = 0.2, dens = 0) {
     trunk: tube([V(0, -0.2, 0), V(0, H * 0.5, 0), V(0, H - 0.1, 0)], [0.17, 0.1, 0.012], 7, 0.3),
     leaf: cards(L),
     r: 0.2,
+    h: H,
   };
 }
 
@@ -256,6 +259,7 @@ function pine(seed, H) {
     far: thin(L),
     stub: stub(tr, rd, 0.3),
     r: 0.22,
+    h: H,
   };
 }
 
@@ -357,7 +361,14 @@ export function buildTrees(scene, T, list, small = false) {
   // нормаль карточек не переворачиваем с изнанки, иначе половина хвои чёрная
   for (const m of [twig, twigFar, sp, pn]) {
     m.onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + NEARCUT)
+      // вдали тонкие прутья в картинке тают, дерево становится голым столбом: возвращаем им плотность
+      const keep = m === twigFar
+        ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a *= 1. + max(0., log2(max(max(mq.x, mq.y), 1.))) * .85;\n'
+        : '';
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\n' + keep + NEARCUT,
+      )
         .replace(
           '#include <normal_fragment_begin>',
           'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
@@ -408,6 +419,9 @@ export function buildTrees(scene, T, list, small = false) {
       r: [0.3, 0.32, 0.45][i],
     })),
     pine: [0, 1, 2].map((i) => pine(600 + i, [17, 20, 15][i])),
+    apple: [0, 1].map((i) =>
+      leafless(800 + i, { H: 4.3 + i * 0.5, r0: 0.11, birch: false, first: 0.3, spread: 2.9, droop: 0.12 })
+    ),
   };
   const mats = {
     birch: [bark, wood, twig],
@@ -417,6 +431,7 @@ export function buildTrees(scene, T, list, small = false) {
     spruce: [dark, null, sp],
     thuja: [dark, null, sp],
     pine: [pineBark, dark, pn],
+    apple: [dark, wood, twig],
   };
   // каждое дерево само по себе: насколько оно подробное, решает расстояние именно до него; за спиной не рисуем вовсе
   const r = rng(9),
@@ -429,7 +444,9 @@ export function buildTrees(scene, T, list, small = false) {
         k = Math.floor(t.x / C) + ',' + Math.floor(t.z / C);
       let L = H.get(k);
       if (!L) H.set(k, L = []);
-      L.push({ x: t.x, z: t.z, m, b: bags[t.k + v] });
+      const e = { x: t.x, z: t.z, m, b: bags[t.k + v], v };
+      L.push(e);
+      t.e = e;
       return m;
     };
   const N0 = small ? 17 : 26,
@@ -477,6 +494,7 @@ export function buildTrees(scene, T, list, small = false) {
       add(K.stub, 0, K.stub ? N1 * 0.7 : 1e9, SEE);
       if (!K.stub) L[0].hi = SEE;
       add(K.branch, 1, 0, K.twig ? N0 : N1);
+      add(K.bough, 1, N0, N1 * 1.4, -1);
       if (K.low) {
         add(K.leaf, 2, 0, N0);
         add(K.low, 2, N0, N1);
@@ -503,8 +521,10 @@ export function buildTrees(scene, T, list, small = false) {
       a = r() * 6.28,
       m = put(t, v, a, s, s * r.range(0.93, 1.08));
     t.r = kinds[t.k][v].r * s;
+    t.h = kinds[t.k][v].h * s;
     const k = t.k + v;
-    (cast.get(k) || cast.set(k, []).get(k)).push(m);
+    (cast.get(k) || cast.set(k, []).get(k)).push(t);
+    t.sh = [];
   }
   // тени двора печём один раз: эти меши видно только в тот кадр, когда тени пересчитывают
   for (const [k, L] of cast) {
@@ -512,7 +532,10 @@ export function buildTrees(scene, T, list, small = false) {
     for (const [geo, mat, leaf] of [[K.trunk, dark, 0], [K.lush, foliage, 1], [K.low, sp, 0]]) {
       if (!geo) continue;
       const im = new THREE.InstancedMesh(geo, mat, L.length);
-      L.forEach((m, i) => im.setMatrixAt(i, m));
+      L.forEach((t, i) => {
+        im.setMatrixAt(i, t.e.m);
+        t.sh.push([im, i]);
+      });
       im.computeBoundingSphere();
       im.castShadow = true;
       im.userData.lod = [0, -1e9];
@@ -577,9 +600,47 @@ export function buildTrees(scene, T, list, small = false) {
       A.needsUpdate = true;
     }
   };
+  // дерево сломали: убрать из общей пачки, дать отдельные куски, вернуть назад
+  const cell = (t) => H.get(Math.floor(t.x / C) + ',' + Math.floor(t.z / C)),
+    zero = new THREE.Matrix4().makeScale(0, 0, 0),
+    shade = (t, m) => {
+      for (const [im, i] of t.sh || []) {
+        im.setMatrixAt(i, m);
+        im.instanceMatrix.needsUpdate = true;
+      }
+    },
+    fresh = () => {
+      lx = 1e9;
+    };
   return {
     see,
     update,
+    shade,
+    fresh,
+    hide(t) {
+      const L = cell(t), i = L?.indexOf(t.e) ?? -1;
+      if (i >= 0) L.splice(i, 1);
+      shade(t, zero);
+      fresh();
+    },
+    back(t) {
+      const L = cell(t);
+      if (L && !L.includes(t.e)) L.push(t.e);
+      shade(t, t.e.m);
+      fresh();
+    },
+    parts(t) {
+      const lf = S.leaf.value > 0;
+      return t.e.b.filter((o) => o.lo === 0 && (!o.on || (o.on > 0) === lf)).map((o) => {
+        const im = new THREE.InstancedMesh(o.im.geometry, o.im.material, 1);
+        im.setMatrixAt(0, t.e.m);
+        im.frustumCulled = false;
+        im.receiveShadow = o.im.receiveShadow;
+        im.renderOrder = o.im.renderOrder;
+        im.userData.live = true;
+        return im;
+      });
+    },
     stream(all) {
       for (const t of all) put({ ...t, y: 0 }, t.n, t.a, t.s, t.s);
       lx = 1e9;

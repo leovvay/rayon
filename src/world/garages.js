@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
 
-// Гаражи у стоянки и синий забор с картинками: как на панораме 2026 года.
+// Гаражи у стоянки: как на панораме 2026 года.
 const spots = (g, r, n, w, h, c, a0 = 0.05, a1 = 0.25, s0 = 1, s1 = 14) => {
   for (let i = 0; i < n; i++) {
     g.globalAlpha = r.range(a0, a1);
@@ -155,62 +155,6 @@ function brick() {
   spots(g, r, 60, 256, 256, ['#3c3526', '#5b523c'], 0.03, 0.14, 4, 26);
   return tex(c);
 }
-function pictures() { // синяя сетка с фотографиями города: виды придуманы
-  const W = 2048, H = 384, [c, g] = canvas(W, H), r = rng(77);
-  g.fillStyle = '#27508c';
-  g.fillRect(0, 0, W, H);
-  g.fillStyle = 'rgba(255,255,255,.05)';
-  for (let x = 0; x < W; x += 6) g.fillRect(x, 0, 2, H);
-  spots(g, r, 70, W, H, ['#7fa3d1', '#122c55'], 0.04, 0.18, 14, 80);
-  for (let k = 0; k < 6; k++) {
-    const w = r.range(210, 270), h = r.range(170, 220), x = 40 + k * 335 + r.range(-10, 20), y = r.range(60, 120);
-    g.fillStyle = '#d5d9da';
-    g.fillRect(x - 8, y - 8, w + 16, h + 16);
-    const s = g.createLinearGradient(0, y, 0, y + h * 0.6);
-    s.addColorStop(0, r.pick(['#5f8fc4', '#8aa9c4', '#c9a37c']));
-    s.addColorStop(1, '#d8dcd6');
-    g.fillStyle = s;
-    g.fillRect(x, y, w, h);
-    g.save();
-    g.beginPath();
-    g.rect(x, y, w, h);
-    g.clip();
-    const by = y + h * 0.62;
-    for (let i = 0; i < 9; i++) {
-      const bw = r.range(18, 46), bh = r.range(20, h * 0.42), bx = x + r() * w - 10;
-      g.fillStyle = r.pick(['#b9a58a', '#8f8578', '#c7bda9', '#7b5a48', '#6e7a80']);
-      g.fillRect(bx, by - bh, bw, bh);
-      if (r() < 0.35) {
-        g.fillStyle = r.pick(['#5a7f62', '#7d3b2e']);
-        g.beginPath();
-        g.moveTo(bx - 3, by - bh);
-        g.lineTo(bx + bw / 2, by - bh - r.range(14, 34));
-        g.lineTo(bx + bw + 3, by - bh);
-        g.fill();
-      }
-      g.fillStyle = 'rgba(30,34,40,.5)';
-      for (let u = 4; u < bw - 5; u += 8) for (let v = 6; v < bh - 6; v += 11) g.fillRect(bx + u, by - bh + v, 4, 6);
-    }
-    if (k % 2) {
-      g.fillStyle = '#5f7f94';
-      g.fillRect(x, by, w, h);
-      g.fillStyle = 'rgba(255,255,255,.2)';
-      for (let i = 0; i < 26; i++) g.fillRect(x + r() * w, by + r() * h * 0.38, r.range(8, 40), 1.5);
-    } else {
-      g.fillStyle = '#4e6a3a';
-      g.fillRect(x, by, w, h);
-      spots(g, rng(k + 5), 40, 1, 1, '#000');
-      for (let i = 0; i < 40; i++) {
-        g.fillStyle = r.pick(['#3f5a2f', '#66824a', '#53702f']);
-        g.beginPath();
-        g.arc(x + r() * w, by + r.range(-8, 40), r.range(6, 18), 0, 7);
-        g.fill();
-      }
-    }
-    g.restore();
-  }
-  return tex(c);
-}
 export function buildGarages(scene, ring, M, world) {
   const [b, a] = ring,
     L = Math.hypot(b[0] - a[0], b[1] - a[1]),
@@ -351,30 +295,4 @@ export function buildGarages(scene, ring, M, world) {
   seg(x0, 0, L, 0);
   seg(L, 0, L, -4.5);
   seg(0.46, 0.35, 0.46, 1.45);
-}
-export function buildBlueFence(scene, a, b, world) {
-  const L = Math.hypot(b[0] - a[0], b[1] - a[1]),
-    m = new THREE.MeshStandardMaterial({ map: pictures(), roughness: 0.85, side: THREE.DoubleSide }),
-    q = new THREE.PlaneGeometry(L, 2.1, Math.ceil(L / 0.6), 1),
-    U = q.attributes.uv,
-    P = q.attributes.position;
-  for (let i = 0; i < U.count; i++) {
-    U.setX(i, (U.getX(i) * L) / 13);
-    P.setZ(i, Math.sin(P.getX(i) * 2.5) * 0.02);
-  }
-  q.computeVertexNormals();
-  const g = new THREE.Group(), e = new THREE.Mesh(q.translate(0, 1.2, 0), m), S = [];
-  for (let x = -L / 2; x <= L / 2 + 0.1; x += L / Math.round(L / 2.6)) {
-    S.push(box(0.05, 2.35, 0.05, x, 1.17, -0.05, '#3b4a5e'));
-  }
-  S.push(box(L, 0.04, 0.04, 0, 2.24, -0.05, '#3b4a5e'), box(L, 0.04, 0.04, 0, 0.18, -0.05, '#3b4a5e'));
-  const s = new THREE.Mesh(merge(S), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
-  for (const o of [e, s]) {
-    o.castShadow = o.receiveShadow = true;
-    g.add(o);
-  }
-  g.position.set((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2);
-  g.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
-  scene.add(g);
-  world.seg(a, b, -5, 2.4);
 }
