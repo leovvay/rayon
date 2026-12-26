@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rigid } from '../world/terrain.js';
-import { box, canvas, clamp, loft, merge, paint, rng, tex } from '../core/utils.js';
+import { box, canvas, clamp, loft, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { fpArm } from '../characters/hero.js';
 import { fistQ, SEAT, seat } from '../characters/grip.js';
 import { SWEAR, tough } from '../npc/talk.js';
@@ -9,7 +9,8 @@ import { GUN } from './guns.js';
 // Руки: кулак, бутылки, спички. Всё, что летит, считается честно: стены, потолок, машины, люди.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   NAMES = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', 'пистолет', 'автомат'],
-  SLOTS = [0, 5, 6, 1, 4, 2, 3, 7, 8];
+  SLOTS = [0, 5, 6, 1, 4, 2, 3, 7, 8],
+  APPLE = 9; // яблоко летит как бутылка, но с этим номером
 const bottleGeo = () =>
   new THREE.LatheGeometry(
     [[0, 0], [0.031, 0], [0.034, 0.01], [0.034, 0.13], [0.03, 0.155], [0.014, 0.19], [0.0125, 0.235], [0.015, 0.237], [
@@ -51,8 +52,25 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         opacity: 0.86,
       })
     );
+  const appleG = merge([
+      paint(
+        (() => {
+          const g = new THREE.SphereGeometry(0.037, 14, 10), A = g.attributes.position;
+          for (let i = 0; i < A.count; i++) {
+            const e = Math.hypot(A.getX(i), A.getZ(i)) / 0.037;
+            A.setY(i, A.getY(i) * (0.78 + 0.22 * e) + 0.075);
+          }
+          g.computeVertexNormals();
+          return g;
+        })(),
+        '#a8321f',
+      ),
+      rod([0, 0.1, 0], [0.004, 0.122, 0.002], 0.0022, '#4a3524'),
+    ]),
+    appleM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 });
   const label = new THREE.MeshStandardMaterial({ color: '#c9bd98', roughness: 0.8 }),
     mk = (k) => {
+      if (k === APPLE) return new THREE.Mesh(appleG, appleM);
       const m = new THREE.Mesh(geo, glass[k]),
         l = new THREE.Mesh(
           new THREE.CylinderGeometry(0.0347, 0.0347, 0.055, 14, 1, true).translate(0, 0.075, 0),
@@ -383,10 +401,12 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     tmp = V(),
     q = new THREE.Quaternion(),
     up = V(0, 1, 0);
+  let ap = false;
+  const have1 = () => (ap ? bag.apple | 0 : n);
   const show = () => {
-    el.textContent = NAMES[mode] +
+    el.textContent = (mode === 1 && ap ? 'яблоко' : NAMES[mode]) +
       (mode === 1
-        ? ` ${n}`
+        ? ` ${have1()}`
         : mode === 3
         ? (bag.bomb ? `: связка ${bag.bomb}` : ` ${bag.petard}`)
         : mode === 4
@@ -397,7 +417,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     el.dataset.k = mode;
     document.getElementById('tItem').textContent = [
       'кулак',
-      'бут. ' + n,
+      ap ? 'ябл. ' + have1() : 'бут. ' + n,
       'спички',
       'петарда',
       'мол. ' + bag.molotov,
@@ -535,6 +555,22 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       boomer?.molotov(h.at.clone(), h.n, o.mine, h.car || null);
       shards(h.at, 0, [o.v.x * 0.1, 1, o.v.z * 0.1]);
       if (h.kind === 'man') life.knock(h.o, o.v.x * 0.3, o.v.z * 0.3);
+      return;
+    }
+    if (o.kind === 'bottle' && o.k === APPLE) {
+      o.m.removeFromParent();
+      fx.burst(h.at.addScaledVector(h.n, 0.03), 16, {
+        color: '#e3d6a4',
+        vel: [h.n.x, 0.6, h.n.z],
+        kick: 1.3,
+        size: 0.022,
+      });
+      audio.hit('splat', h.at);
+      if (h.kind === 'beast') api.zoo().hurt(h.o, 2, o.v.x * 0.1, 0.8, o.v.z * 0.1);
+      if (h.kind === 'man' && o.mine) {
+        api.talk.bark(h.o, 'swear');
+        life.mood(h.o, tough(h.o) ? 'mad' : 'fear', tough(h.o) ? 12 : 5);
+      }
       return;
     }
     if (o.kind === 'bottle') {
@@ -1158,7 +1194,9 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       show();
     },
     refresh() {
-      if ((mode === 1 && !n) || (mode === 3 && !bag.petard && !bag.bomb) || (mode === 4 && !bag.molotov)) mode = 0;
+      if ((mode === 1 && !have1()) || (mode === 3 && !bag.petard && !bag.bomb) || (mode === 4 && !bag.molotov)) {
+        mode = 0;
+      }
       show();
     },
     spit() {
@@ -1176,8 +1214,21 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     },
     give(k) {
       n = k;
-      if (mode === 1 && !n) mode = 0;
+      if (mode === 1 && !have1()) mode = 0;
       show();
+    },
+    // взять яблоко в руку, чтобы кинуть
+    fruit() {
+      if (!bag.apple) return;
+      ap = true;
+      mode = 1;
+      lit = 0;
+      trig = zoomOn = false;
+      loadT = 0;
+      show();
+    },
+    get apple() {
+      return ap && mode === 1;
     },
     dress: buildArms,
     pick(i) {
@@ -1187,7 +1238,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
       trig = zoomOn = false;
       loadT = 0;
-      if (i === 1 && !n) {
+      if (i === 1) ap = !n && bag.apple > 0;
+      if (i === 1 && !have1()) {
         api.say('бутылок нет: ищи у лавок, гаражей и в магазине');
         return;
       }
@@ -1229,7 +1281,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     has: (
       m,
     ) => (m === 1
-      ? n > 0
+      ? n > 0 || bag.apple > 0
       : m === 3
       ? bag.petard + (bag.bomb | 0) > 0
       : m === 4
@@ -1237,6 +1289,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       : m > 6
       ? A[m].own
       : true),
+    fruitModel: () => new THREE.Mesh(appleG.clone().translate(0, -0.075, 0), appleM),
     // вещь отдельно от рук: для картинок в карманах
     thing(m) {
       const M = (g, a) => new THREE.Mesh(g, a);
@@ -1272,7 +1325,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         );
         s.own = false;
         s.mag = s.ammo = 0;
-      } else if (m === 1 && n) n--;
+      } else if (m === 1 && ap && bag.apple) bag.apple--;
+      else if (m === 1 && n) n--;
       else if (m === 3 && (bag.petard || bag.bomb)) bag[bag.bomb ? 'bomb' : 'petard']--;
       else if (m === 4 && bag.molotov) bag.molotov--;
       else return false;
@@ -1286,7 +1340,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         k = (k + d + 9) % 9;
         const m = SLOTS[k];
         if (
-          typeof m !== 'number' || (m === 1 && !n) || (m === 3 && !bag.petard && !bag.bomb) ||
+          typeof m !== 'number' || (m === 1 && !have1()) || (m === 3 && !bag.petard && !bag.bomb) ||
           (m === 4 && !bag.molotov) || (m > 6 && !A[m].own)
         ) continue;
         hands.pick(m);
@@ -1382,7 +1436,9 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         return;
       }
       const kind = { 7: 'molotov', 1: 'bottle', 2: 'match', 4: 'spit', 6: 'petard' }[e[0]];
-      if (kind && fly.length < 24) launch(kind, V(e[2], e[3], e[4]), V(e[5], e[6], e[7]), clamp(e[1] | 0, 0, 3), false);
+      if (kind && fly.length < 24) {
+        launch(kind, V(e[2], e[3], e[4]), V(e[5], e[6], e[7]), e[1] === APPLE ? APPLE : clamp(e[1] | 0, 0, 3), false);
+      }
     },
     update(dt, t, on, firstP) {
       t0 = t;
@@ -1462,7 +1518,17 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
                 audio.hit('swing', eye);
                 if (!bag.petard && !bag.bomb) mode = 0;
                 show();
-              } else if (mode === 1 && n) {
+              } else if (mode === 1 && ap && bag.apple) {
+                launch('bottle', eye, V(dir.x * 15, dir.y * 15 + 1.9, dir.z * 15), APPLE);
+                bag.apple--;
+                api.talk.save();
+                if (!bag.apple) {
+                  ap = false;
+                  mode = 0;
+                }
+                audio.hit('swing', eye);
+                show();
+              } else if (mode === 1 && n && !ap) {
                 launch('bottle', eye, V(dir.x * 13, dir.y * 13 + 2.2, dir.z * 13), hands.k || 0);
                 hands.k = Math.floor(r() * 4);
                 n--;
@@ -1496,8 +1562,10 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       rest = sw > 0 || lit > 0 ? 0 : rest + dt;
       gait += dt * api.speed() * 2.1;
       gunView(on, t);
-      held.material = glass[hands.k || 0];
-      held.visible = on && mode === 1 && hitAt <= 0 && n > 0;
+      held.geometry = ap ? appleG : geo;
+      held.material = ap ? appleM : glass[hands.k || 0];
+      held.children[0].visible = !ap;
+      held.visible = on && mode === 1 && hitAt <= 0 && have1() > 0;
       pet.visible = on && mode === 3 && !(sw > 0 && hitAt <= 0);
       match.visible = on && mode === 2 && (lit > 0 || cool > -0.2) && !(sw > 0 && hitAt <= 0);
       mf.visible = lit > 0;

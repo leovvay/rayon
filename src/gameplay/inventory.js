@@ -53,6 +53,14 @@ export const THINGS = {
     ),
     'съесть',
   ],
+  apple: [
+    'яблоко',
+    I(
+      P('M24 14c-9-6-18 0-17 12 1 10 8 18 13 17 2-1 6-1 8 0 5 1 12-7 13-17 1-12-8-18-17-12z', '#a8321f') +
+        L('M24 14c0-4 1-7 4-10', '#4a3524', 2.5) + P('M27 9c3-5 9-5 12-3-2 5-8 6-12 3z', '#4e7a45'),
+    ),
+    'съесть',
+  ],
   semki: [
     'семки',
     I(
@@ -197,6 +205,10 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       hleb: () => {
         add('hleb', -1);
         eat(45, 'хлеб, свежий');
+      },
+      apple: () => {
+        add('apple', -1);
+        eat(18, 'яблоко, своё, без химии');
       },
       semki: () => {
         add('semki', -1);
@@ -420,7 +432,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
     if (sel === null || (!isW(sel) && !have(sel))) sel = hands.mode || items[0] || 5;
     const wear = el('div', 'wear'), hand = el('div', 'hand');
-    hand.append(tile(hands.mode, 'hand'), el('span', '', 'в руке'));
+    hand.append(tile(hands.apple ? 'apple' : hands.mode, 'hand'), el('span', '', 'в руке'));
     const belt = el('div', 'belt');
     S.forEach((v, i) => belt.append(tile(v, 's' + i, i + 1)));
     const out = el('div', 'cell out');
@@ -444,6 +456,12 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
         if (sel === hands.mode && sel) act.append(btn('убрать', () => move(sel, 'hand', 'bag')));
         else if (sel !== hands.mode && have(sel)) act.append(btn('в руку', () => move(sel, 'bag', 'hand'), 'go'));
       } else if (THINGS[sel][2]) act.append(btn(THINGS[sel][2], () => use(sel), 'go'));
+      if (sel === 'apple' && have(sel)) {
+        act.append(btn('кидать', () => {
+          hands.fruit();
+          hide();
+        }));
+      }
       const o = pal(), gk = isW(sel) ? { 1: 'bottle', 3: bag.bomb ? 'bomb' : 'petard', 4: 'molotov' }[sel] : sel;
       if (o && gk && num(gk)) act.append(btn('отдать: ' + (o.name || 'игрок'), () => give(gk)));
     }

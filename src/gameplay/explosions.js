@@ -420,6 +420,7 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
   }
   // ударная волна: люди, игрок, машины, предметы, стёкла
   function blast(c, R, k, mine, not = null) {
+    api.trees?.(c, R);
     for (const f of life.folk) {
       const p = f.g.position, dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz) || 1;
       if (d < R * 0.85 && Math.abs(p.y - c.y) < 3) {
