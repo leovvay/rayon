@@ -340,6 +340,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       mic.src.disconnect();
       mic = null;
       frames = [];
+      session('playback');
       room?.presence({ a: null }).catch(() => {});
       onMic(false);
       return;
@@ -349,6 +350,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       return;
     }
     try {
+      session('play-and-record');
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
@@ -402,6 +404,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       onMic(true);
       say('тебя слышат все в районе');
     } catch (e) {
+      session('playback');
       onMic(false);
       say(e?.name === 'NotFoundError' ? 'микрофон не найден' : 'микрофон не разрешён');
     }
@@ -412,6 +415,12 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
     }, { capture: true, passive: true });
   }
+  // айфон: с микрофоном звук идёт в одном режиме, без него в другом
+  const session = (v) => {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = v;
+    } catch { /* старый телефон */ }
+  };
   const wake = () => {
     try {
       ctx ||= new AudioContext();
@@ -498,7 +507,11 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
         const sp = far ? 0 : Math.hypot(o.x - ox, o.z - oz) / Math.max(dt, 1e-3);
         o.sp += (sp - o.sp) * Math.min(1, dt * 8);
         o.low += ((f & 1) - o.low) * Math.min(1, dt * 10);
-        const no = Math.round(r), seat = no > 99 ? Math.floor(no / 100) : 0, veh = life.vehAt(no < 0 ? -1 : no % 100);
+        const no = Math.round(r),
+          seat = no > 99 ? Math.floor(no / 100) : 0,
+          own = no === 99,
+          veh = own ? (o.deck ||= life.deck()) : life.vehAt(no < 0 ? -1 : no % 100);
+        if (o.deck) o.deck.g.visible = own;
         if (o.veh !== veh || o.seat !== seat) unseat(o);
         o.veh = veh;
         o.seat = seat;
@@ -544,7 +557,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
           const q = o.rag;
           life.rag.step(q, dt);
           if (!lay && q.up < 0) life.rag.rise(q);
-          if (q.up >= 0 && (q.gone = (q.gone || 0) + dt) > 1.5) {
+          if (q.up >= 0 && (q.gone = (q.gone || 0) + dt) > life.rag.RISE + 0.05) {
             o.rag = null;
             for (
               const l of [
