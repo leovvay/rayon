@@ -170,6 +170,12 @@ const shoeGeo = memo((k) => {
     return g;
   }),
   shoeM = memo((low) => (low ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }) : bootM()));
+const AN = 0.4, // высота голеностопа от колена
+  ankle = ({ shoe }, a) => {
+    shoe.rotation.x = a;
+    shoe.position.y = -AN + AN * Math.cos(a);
+    shoe.position.z = AN * Math.sin(a);
+  };
 const ownShoe = memo((k) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: shoeRough(k) }));
 // руки для вида из глаз: тот же рукав и настоящий кулак
 export function fpArm(s, look, skin = 0, tee = 0, glove = 0) {
@@ -542,8 +548,12 @@ export function makeHero(T, src = null) {
       fs = mesh(gf ? gf[0] : G.fist[-s], gf ? gf[1] : skinM(tn), el);
     restFist(fs, s);
     fs.visible = false;
-    mesh(shoeGeo(look[11]), SHOES[look[11]][3] ? ownShoe(SHOES[look[11]][3]) : shoeM(SHOES[look[11]][2]), kn);
-    limb[s] = { sh, el, hip, kn, palm, fs, g0: fs.geometry, own: !!gf, s };
+    const shoe = mesh(
+      shoeGeo(look[11]),
+      SHOES[look[11]][3] ? ownShoe(SHOES[look[11]][3]) : shoeM(SHOES[look[11]][2]),
+      kn,
+    );
+    limb[s] = { sh, el, hip, kn, shoe, palm, fs, g0: fs.geometry, own: !!gf, s };
     sh.rotation.z = s * TH;
     hip.rotation.z = s * TL;
   }
@@ -669,24 +679,31 @@ export function makeHero(T, src = null) {
     update(dt, speed, t, low = 0, air = false, ride = null) {
       if (ride?.pose) { // на скейте: боком, колени мягкие, руки ловят равновесие
         const up = ride.up > 0.12, P = ride.push > 0 && ride.push < 0.62 ? Math.sin((ride.push / 0.62) * Math.PI) : 0;
-        tuck += ((up ? 0.85 : 0.42 + Math.abs(ride.pitch) * 0.35) - tuck) * Math.min(1, dt * 10);
+        const deep = Math.max(ride.load || 0, ride.squat || 0);
+        tuck += ((up ? 0.85 : ride.grind ? 0.6 : 0.42 + Math.abs(ride.pitch) * 0.35 + deep * 0.5) - tuck) *
+          Math.min(1, dt * (deep > 0.3 ? 16 : 10));
         const w = tuck;
         H.rotation.set(0, 0, 0);
         H.rotateY(ride.a);
         H.rotateX(-ride.pitch);
         H.rotateY(-Math.PI / 2);
-        H.position.y += 0.085 - 0.93 * sy * (1 - Math.cos(w) * 0.97) + clamp((w - 0.42) / 0.43, 0, 1) * 0.15;
+        H.position.y += 0.085 - (0.93 - Math.cos(w) * 0.85 * 0.964 - 0.08) * sy;
         for (const s of [-1, 1]) {
           const l = limb[s], k = s < 0 ? P : 0;
           l.hip.rotation.x = -w * (1 - k * 0.7);
           l.hip.rotation.z = s * 0.27 * (1 - k * 0.6) - k * Math.cos(ride.push * 5) * 0.5;
           l.kn.rotation.x = w * 2 * (1 - k * 0.85);
+          ankle(l, k ? 0 : -w); // подошва лежит на доске
           l.sh.rotation.x = ride.low && s < 0 ? -0.5 : -0.15;
           l.sh.rotation.z = s * (up ? 1.25 : 0.62 + Math.sin(t * 2.1 + s) * 0.06) * (ride.low && s < 0 ? 0.2 : 1);
           l.el.rotation.x = -0.45;
         }
         body.position.y = 0.98;
-        body.rotation.set(0.22 + w * 0.25, 0, -clamp(ride.st, -1, 1) * 0.06);
+        body.rotation.set(
+          0.22 + w * 0.25 + (ride.bal || 0) * 0.55,
+          (ride.ps || 0) * -0.35,
+          -clamp(ride.st, -1, 1) * 0.06,
+        );
         head.rotation.set(-0.12, 1.15, 0);
         this.board = true;
         return;
@@ -694,6 +711,7 @@ export function makeHero(T, src = null) {
       if (this.board) {
         this.board = false;
         tuck = 0;
+        for (const s of [-1, 1]) ankle(limb[s], 0);
         H.rotation.x = H.rotation.z = 0;
       }
       if (ride) H.position.y -= 0.93 * (sy - 1);
@@ -815,6 +833,53 @@ export function makeHero(T, src = null) {
           l.el.rotation.set(-0.95, 0, s * -0.62);
           head.rotation.x = 0.3;
         }
+      }
+      // получил: корпус мотает, руки ловят равновесие, ноги подгибаются
+      const j = this.jolt;
+      if (j) {
+        const m = Math.min(1, Math.hypot(j.f, j.s) * 1.5);
+        body.rotation.x += j.f * 0.95;
+        body.rotation.z -= j.s * 0.85;
+        body.rotation.y += j.s * 0.4;
+        head.rotation.x += j.f * 0.5 + j.vf * 0.05;
+        head.rotation.z -= j.s * 0.45;
+        for (const s of [-1, 1]) {
+          const l = limb[s];
+          if (!(this.gun && this.aim)) {
+            l.sh.rotation.z += s * m * 0.75;
+            l.sh.rotation.x -= m * (0.35 + 0.3 * Math.sin(t * 9 + s));
+            l.el.rotation.x -= m * 0.45;
+          }
+          l.hip.rotation.z += s * m * 0.13;
+          l.hip.rotation.x -= m * 0.26 + s * j.f * 0.3;
+          l.kn.rotation.x += m * 0.5;
+        }
+        H.position.y -= m * 0.05;
+      }
+      // кувырок после прыжка с высоты: сгруппировался и перекатился через плечо
+      if (this.roll > 0) {
+        const k = 1 - this.roll, w = Math.sin(Math.min(1, k * 1.15) * Math.PI), a = smooth(0, 0.86, k) * Math.PI * 2;
+        for (const s of [-1, 1]) {
+          const l = limb[s];
+          l.hip.rotation.x = lerp(l.hip.rotation.x, -2.1, w);
+          l.kn.rotation.x = lerp(l.kn.rotation.x, 2.25, w);
+          l.sh.rotation.x = lerp(l.sh.rotation.x, -1.5, w);
+          l.el.rotation.x = lerp(l.el.rotation.x, -1.5, w);
+        }
+        body.rotation.x = lerp(body.rotation.x, 0.85, w);
+        head.rotation.x = lerp(head.rotation.x, 0.6, w);
+        const y0 = H.position.y, c = 0.98 - 0.02 * w, r = 0.34, cy = lerp(c, r, w), f = H.rotation.y;
+        H.rotation.order = 'YXZ';
+        H.rotation.set(a, f, 0);
+        H.position.set(
+          H.position.x - Math.sin(f) * Math.sin(a) * c,
+          y0 + cy - Math.cos(a) * c,
+          H.position.z - Math.cos(f) * Math.sin(a) * c,
+        );
+        this.rolled = true;
+      } else if (this.rolled) {
+        this.rolled = false;
+        H.rotation.x = H.rotation.z = 0;
       }
       if (this.arm > 0 && this.hold) {
         body.rotation.y += 0.3 * this.arm;
