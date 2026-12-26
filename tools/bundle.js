@@ -110,6 +110,7 @@ export async function bundle() {
   const map = JSON.parse(await read('data/district.json'));
   map.relief = JSON.parse(await read('data/relief.json'));
   map.city = JSON.parse(await read('data/city.json'));
+  map.streets = await read('data/streets.json').then(JSON.parse, () => 0); // без файла названия придуманные
   const js = [
     '"use strict";const $m = {};',
     `globalThis.DISTRICT = ${JSON.stringify(map)};`,
