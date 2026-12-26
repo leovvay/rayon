@@ -53,6 +53,8 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   const clear = glass.clone();
   clear.opacity = 0.07;
   clear.envMapIntensity = 0.5;
+  const thin = glass.clone(); // в машине люди: стекло светлее, чтобы их было видно
+  thin.opacity = 0.17;
   let seen = null; // изнутри стекло почти не видно
   const charD = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -422,7 +424,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     if (id !== 'ws' && id !== 'rs') o.open = true;
     const c = Math.abs(Math.sin(o.a)), s = Math.abs(Math.cos(o.a)), at = W(o, q.c.x, q.c.y, q.c.z);
     fx.burst(at, 46, { spread: [(q.s.x * c + q.s.z * s) / 2, q.s.y / 2, (q.s.x * s + q.s.z * c) / 2], vel, kick: 1.2 });
-    api.hurt(o, 2);
+    api.hurt(o, 0.5, true);
     api.sound('glass', at);
     return true;
   }
@@ -430,7 +432,8 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   function crash(o, u, z, nx, nz, imp) { // удар: местная точка и направление внутрь
     if (imp < 1.6) return;
     dent(o, u, 0.62, z, nx, nz, 0.5 + Math.min(0.6, imp * 0.045), Math.min(0.3, 0.02 + imp * 0.018));
-    api.hurt(o, imp > 3 ? (imp - 2) * 1.7 : 0);
+    // от аварий машина мнётся и дымит, но не горит: горит она от огня, пуль и взрывов
+    api.hurt(o, imp > 5 ? (imp - 4) * 0.7 : 0, true);
     api.sound('crash', o.pos, imp);
     if (o === api.mine()) api.shake(Math.min(1, imp / 14));
     if (imp > 6.5) {
@@ -618,7 +621,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     set env(e) {
       env.value = e;
       for (const o of cars) if (o.mat) o.mat.envMap = e;
-      glass.envMap = e;
+      glass.envMap = thin.envMap = e;
     },
     // руль: возвращает скорость для камеры и звука
     drive(o, dt, f, st, run, p, brake) {
@@ -626,9 +629,15 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       p.copy(o.pos);
       return [Math.abs(o.v), da];
     },
+    manned(o, on) {
+      if (!o.live || (o.manned === on && o.mannedAt === o.live)) return;
+      o.manned = on;
+      o.mannedAt = o.live;
+      if (seen !== o) { for (const e of Object.values(o.live.panes)) e.material = on ? thin : glass; }
+    },
     inside(o) {
       if (seen === o) return;
-      if (seen?.live) { for (const e of Object.values(seen.live.panes)) e.material = glass; }
+      if (seen?.live) { for (const e of Object.values(seen.live.panes)) e.material = seen.manned ? thin : glass; }
       if (o?.live) { for (const e of Object.values(o.live.panes)) e.material = clear; }
       seen = o;
     },
@@ -722,7 +731,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
             if (Math.abs(w) < S.wr) continue;
           }
           dent(o, u, h, w, nu, nw, 0.24 + 0.08 * power, 0.028 * power);
-          api.hurt(o, 1.8 * power);
+          api.hurt(o, 0.8 * power, true);
           o.vx += dir.x * 0.12 * power;
           o.vz += dir.z * 0.12 * power;
           api.sound('thump', o.pos);

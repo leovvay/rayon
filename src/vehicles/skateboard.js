@@ -526,14 +526,17 @@ export function makeSkate({ scene, world, G, relief, places }) {
     o.ky = sn * o.v;
     o.squat = clamp(hit * 0.11, 0.2, 1);
     const raw = (o.fl > 0 && o.fl < 0.78) || (o.shuv > 0 && o.shuv < 2.4);
-    if (raw || err > 0.95 || hit > 11.5) {
+    // прощаем: неловкое приземление гасит ход, а падает он, если высоко и криво или совсем с размаху
+    const drop = o.y0 !== null ? o.y0 - p.y - lay(p.x, p.z) : 0;
+    const bad = (raw && drop > 1) || (err > 1.2 && hs > 6.5) || (err > 0.95 && drop > 1);
+    if (bad || hit > 12.5) {
       bail(o, raw ? 'не докрутил доску' : err > 0.95 ? 'криво приземлился' : 'высоковато');
       return true;
     }
-    if (o.fl) o.flips++;
-    if (o.shuv) o.shuvs++;
+    if (o.fl > 0.55) o.flips++;
+    if (o.shuv > 1.8) o.shuvs++;
     o.fl = o.shuv = 0;
-    o.v *= 1 - clamp(err * 0.35 + (hit - 7) * 0.05, 0, 0.5);
+    o.v *= 1 - clamp(err * 0.5 + (hit - 7) * 0.05 + (raw ? 0.2 : 0), 0, 0.75);
     o.off = odd ? Math.PI : 0;
     if (o.y0 !== null && o.gap) o.gap.fall = o.y0 - p.y - lay(p.x, p.z);
     score(o);
@@ -584,8 +587,8 @@ export function makeSkate({ scene, world, G, relief, places }) {
     q.s += q.dir * o.gv * c * dt;
     o.slid += dt;
     // равновесие: чем дольше едешь, тем сильнее тянет, A и D держат
-    const k = 1.5 + o.slid * 0.55;
-    o.bv += (o.bal * k + (Math.random() - 0.5) * 1.6 - s * 6) * dt;
+    const k = 1 + o.slid * 0.35;
+    o.bv += (o.bal * k + (Math.random() - 0.5) * 1.2 - s * 6) * dt;
     o.bv *= Math.exp(-dt * 1.1);
     o.bal += o.bv * dt;
     api.meter(o.bal);
@@ -621,11 +624,14 @@ export function makeSkate({ scene, world, G, relief, places }) {
     const ax = at.x, az = at.z;
     world.resolve(at, 0.1);
     if (Math.hypot(at.x - ax, at.z - az) > 0.07) {
-      if (o.gv > 4.5) return bail(o, 'влетел'), true;
+      if (o.gv > 7.5) return bail(o, 'влетел'), true;
       end = true;
     }
-    if (Math.abs(o.bal) > 1) return bail(o, 'потерял равновесие'), true;
-    if (end || rel || tap || o.gv < 0.5) {
+    const lost = Math.abs(o.bal) > 1; // не удержал: просто соскочил с грани, падает только с высокой
+    if (lost && p.y - world.height(p.x + Math.cos(o.h) * 0.5, p.z - Math.sin(o.h) * 0.5, p.y) > 1.4) {
+      return bail(o, 'потерял равновесие'), true;
+    }
+    if (lost || end || rel || tap || o.gv < 0.5) {
       const vy = o.gv * sl * c, jump = rel || tap;
       o.vx = Math.sin(o.h) * o.gv * c;
       o.vz = Math.cos(o.h) * o.gv * c;
@@ -681,7 +687,7 @@ export function makeSkate({ scene, world, G, relief, places }) {
     }
     if (steps) { // по ступеням: трясёт, вверх не въехать
       const up = k0 * Math.sign(o.v) > 0.1;
-      if (up && sp > 3.6) return bail(o, 'ступеньки'), [push, true];
+      if (up && sp > 7) return bail(o, 'ступеньки'), [push, true];
       o.v *= Math.exp(-dt * (up ? 7 : 0.8));
       o.rat = (o.rat || 0) + sp * dt;
       if (o.rat > 0.34) {
@@ -689,7 +695,7 @@ export function makeSkate({ scene, world, G, relief, places }) {
         api.sound('bat', p);
         api.shake(0.28);
       }
-      if (!up && sp > 7.7) return bail(o, 'разнесло на ступеньках'), [push, true];
+      if (!up && sp > 9.5) return bail(o, 'разнесло на ступеньках'), [push, true];
     }
     const N = Math.max(1, Math.ceil((sp * dt) / 0.05)), e = dt / N;
     for (let i = 0; i < N && !o.air; i++) {
@@ -724,7 +730,7 @@ export function makeSkate({ scene, world, G, relief, places }) {
       world.resolve(p, 0.28, false);
       const d = Math.hypot(p.x - ox, p.z - oz), w = Math.abs(o.v) * c * e;
       if (w > 0.004 && d < w * 0.55) {
-        if (Math.abs(o.v) > 4.2) return bail(o, 'влетел'), [push, true];
+        if (Math.abs(o.v) > 7.5) return bail(o, 'влетел'), [push, true];
         o.v *= -0.2;
       } else if (Math.hypot(p.x - wx, p.z - wz) > 0.002 && w > 0.004) { // чиркнул по стене: едет вдоль неё
         const n = Math.atan2(p.x - ox, p.z - oz), t = wrap(n - o.h);
@@ -735,7 +741,7 @@ export function makeSkate({ scene, world, G, relief, places }) {
       }
       const h = world.height(p.x, p.z, p.y + 0.3);
       if (h - p.y > 0.2 && top(p.x, p.z) === null) {
-        if (Math.abs(o.v) > 4.5) return bail(o, 'споткнулся о ступеньку'), [push, true];
+        if (Math.abs(o.v) > 8.5) return bail(o, 'споткнулся о ступеньку'), [push, true];
         o.v *= 0.5;
         o.squat = 0.5;
       }
@@ -815,7 +821,7 @@ export function makeSkate({ scene, world, G, relief, places }) {
       const px = p.x - wx, pz = p.z - wz, d = Math.hypot(px, pz);
       if (d > 0.004) { // стена гасит скорость поперёк себя
         const nx = px / d, nz = pz / d, vn = o.vx * nx + o.vz * nz;
-        if (vn < -4.6) return bail(o, 'в стену'), true;
+        if (vn < -7.5) return bail(o, 'в стену'), true;
         if (vn < 0) {
           o.vx -= nx * vn * 1.15;
           o.vz -= nz * vn * 1.15;
