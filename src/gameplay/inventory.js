@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { asset } from '../core/assets.js';
 import { canvas, clamp, tex } from '../core/utils.js';
 
 // Карманы: что лежит, что с этим сделать, что из этого собрать. Плюс малая нужда, как в девяностых за гаражами.
@@ -282,7 +283,8 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
   const pic = (id) => {
     if (!isW(id)) return THINGS[id][1];
     const key = id + (id === 5 && bag.nbat ? 'n' : id === 3 && bag.bomb ? 'b' : '');
-    if (!pics.has(key)) pics.set(key, `<img alt="" draggable="false" src="${api.snap(hands.thing(id), id)}">`);
+    // картинки сняты заранее: снимать модели при открытии на телефоне долго
+    if (!pics.has(key)) pics.set(key, `<img alt="" draggable="false" src="${asset(`items/${key}.webp`)}">`);
     return pics.get(key);
   };
   const have = (id) => (isW(id) ? hands.has(id) : num(id) > 0),

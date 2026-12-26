@@ -500,7 +500,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     streak(from, dir, L);
     if (hit && h.t > D - (P.car ? 3.2 : 0.8)) api.shot(k === 8 ? 6 : 9, dir.x, dir.z);
     else {
-      if (h.kind === 'car') autos.api.hurt(h.o, 1.5);
+      if (h.kind === 'car') autos.api.hurt(h.o, 0.7);
       splash(h, dir);
       if (r() < 0.35 && D > 4) audio.hit('whiz', { x: P.x, y: P.y + 1, z: P.z });
     }

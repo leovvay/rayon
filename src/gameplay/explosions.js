@@ -222,8 +222,8 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     }
     life.crowd(at.x, at.z, at.y, 'boom', 13);
     if (car) {
-      ignite(car, mine);
       hurt(car, 16, mine);
+      ignite(car, mine);
     }
     for (const o of autos.cars) if (o !== car && gap(o, at) < 1.5) hurt(o, 10, mine);
   }
@@ -263,7 +263,7 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     o.used = true;
     o.hp -= d * (o.type === 'tractor' ? 0.55 : 1);
     o.mineK = mine;
-    if (o.hp < 52) say(o, 1, 'движок дымит');
+    if (o.hp < 45) say(o, 1, 'движок дымит');
     if (o.hp < 24 && !o.burning) ignite(o, mine);
   }
   function ignite(o, mine = true) {
@@ -271,7 +271,7 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     o.burning = true;
     o.mineK = mine;
     o.used = true;
-    o.hp = Math.min(o.hp, 46);
+    o.hp = clamp(o.hp, 40, 50); // горит секунд двадцать, успеешь выскочить и отбежать
     say(o, 2, 'горим! прыгай из машины');
     autos.promote(o);
   }
@@ -454,7 +454,7 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
         nw = clamp(w, -e.S.W, e.S.W),
         ll = Math.hypot(u - nu, w - nw) || 1;
       autos.dent(e, nu, 0.7, nw, -(u - nu) / ll, -(w - nw) / ll, 0.8, 0.2 * f);
-      setTimeout(() => hurt(e, 78 * f * f * k + 6, mine), 300 + r() * 500);
+      setTimeout(() => hurt(e, 46 * f * f * k + 4, mine), 300 + r() * 500);
     }
   }
   // ── каждый кадр ──
@@ -485,14 +485,14 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
       return;
     }
     if (o.hp > 60 || !o.live) {
-      if (o.burning) o.hp -= dt * 2.6;
+      if (o.burning) o.hp -= dt * 2.3;
       if (o.burning && o.hp <= 0) explode(o, o.mineK);
       return;
     }
     const f = o.S.f, back = o.type === 'tractor' ? 0 : 0;
     autos.W(o, f - 0.55 + back, 0.98, R0(0.35), eng);
     if (o.burning) {
-      o.hp -= dt * 2.6;
+      o.hp -= dt * 2;
       const k = clamp(1 - o.hp / 46, 0.15, 1);
       for (let i = 0; i < 2; i++) {
         if (r() < dt * (lite ? 12 : 24) * (0.5 + k)) {
@@ -629,10 +629,11 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
         for (const o of autos.cars) {
           if (o !== f.car && !o.wreck && Math.abs(o.pos.x - f.x) < 5 && Math.abs(o.pos.z - f.z) < 5) {
             const g = gap(o, f);
-            if (g < f.rad * 0.7 && o.hotAt !== stamp) {
+            // горящую чужой огонь не торопит
+            if (g < f.rad * 0.7 && o.hotAt !== stamp && !o.burning) {
               o.hotAt = stamp;
-              hurt(o, 1.1, f.mine);
-              if (o.hp < 78 && r() < 0.12) ignite(o, f.mine);
+              hurt(o, 0.6, f.mine);
+              if (o.hp < 60 && r() < 0.06) ignite(o, f.mine);
             }
           }
         }

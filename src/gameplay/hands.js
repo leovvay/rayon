@@ -1028,7 +1028,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       cross?.classList.add('hit');
       if (!was && h.o.down) cross?.classList.add('dead');
     } else if (h.kind === 'car') {
-      autos.api.hurt(h.o, g.auto ? 4 : 5);
+      autos.api.hurt(h.o, g.auto ? 1.8 : 3);
       api.crime?.('car', h.at);
     }
     if (t0 > crimeT) {

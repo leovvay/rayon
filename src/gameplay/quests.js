@@ -147,7 +147,10 @@ export function makeJobs({ box, talk, nav, life, zoo, hands, api }) {
       pay: '40 р',
       n: () => [Math.min(3, q.flip | 0), 3],
       st: () => (q.flip >= 3 ? 2 : q.flip ? 1 : 0),
-      d: () => 'Встань на скейт. Пробел это олли, ещё раз в воздухе кикфлип.',
+      d: () =>
+        api.touch
+          ? 'Встань на скейт. Подержи прыжок и отпусти, а в воздухе нажми ещё раз.'
+          : 'Встань на скейт. Подержи пробел и отпусти, а в воздухе нажми ещё раз.',
       at: park,
       rub: 40,
     },
@@ -162,6 +165,7 @@ export function makeJobs({ box, talk, nav, life, zoo, hands, api }) {
     },
   ];
   let sel = null, on = false, T = 0, first = true, top = 0, fell = 0, last = {}, flips = 0, peace = false;
+  let hint = '', left = 0, seen = { id: null, n: '' };
   const step = (k, n = 1) => {
       q[k] = (q[k] | 0) + n;
       talk.save();
@@ -182,7 +186,18 @@ export function makeJobs({ box, talk, nav, life, zoo, hands, api }) {
   const aim = () => {
     const j = cur(), a = j?.at();
     nav.job = a ? { x: a.x, z: a.z } : null;
-    api.goal(j ? j.d() + (j.n ? ` ${j.n()[0]} из ${j.n()[1]}` : '') : '');
+    // подсказка не висит: новое задание видно семь секунд, новый счёт три, дальше всё есть в меню
+    const n = j?.n ? j.n().join(' из ') : '';
+    if (!j) hint = '';
+    else if (j.id !== seen.id) {
+      hint = seen.id === null ? '' : `${j.d()} ${n}`.trim();
+      left = 7;
+    } else if (n !== seen.n) {
+      hint = `${j.t}: ${n}`;
+      left = 3;
+    }
+    seen = { id: j ? j.id : '', n };
+    api.goal(left > 0 ? hint : '');
   };
   function draw() {
     if (!on) return;
@@ -262,6 +277,7 @@ export function makeJobs({ box, talk, nav, life, zoo, hands, api }) {
       if (s.ride && s.ride === s.med && Math.abs(s.ride.v || 0) > 4) one('med');
       if ((T -= dt) > 0) return;
       T = 0.5;
+      left -= 0.5;
       aim();
       for (const j of L) {
         const v = j.st();
