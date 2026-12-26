@@ -74,6 +74,8 @@ globalThis.randomPlayer = async (sec = 45, seed = 1, draw = false) => {
         const o = d.life.spots[Math.floor(r() * d.life.spots.length)];
         d.pose(o.x, o.y(), o.z, r() * 6, 0, false);
       });
+    } else if (q > 0.997) {
+      act(last = 'skate', () => dispatchEvent(new window.KeyboardEvent('keydown', { code: 'Digit0' })));
     } else if (q < 0.1055) {
       act(last = 'boom', () => d.boom.explode(d.autos.cars[Math.floor(r() * d.autos.cars.length)]));
     } else if (q < 0.1057) {
