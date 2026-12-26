@@ -50,7 +50,7 @@ import { placeCars } from './world/place-cars.js';
 import { plantTrees } from './world/plant-trees.js';
 import { placeSmall } from './world/place-small.js';
 import { buildHotel } from './world/hotel.js';
-import { findShortcuts } from './world/shortcuts.js';
+import { besideStreet, findShortcuts } from './world/shortcuts.js';
 import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
 import { makeScene } from './render/scene.js';
@@ -72,7 +72,8 @@ D.streets ??= await fetch('./data/streets.json').then((r) => (r.ok ? r.json() : 
 await new Promise((r) => setTimeout(r, 30));
 loadRelief(D);
 D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17, 220]] }); // плитка к банку
-D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)]));
+for (const q of D.roads) if (q.k === 'footway' && besideStreet(q.p, D)) q.bike = true;
+D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)], relief));
 
 const { M, R, T, cam, scene, sky, sun, world } = await makeScene({ breath, touch, weak });
 const {
