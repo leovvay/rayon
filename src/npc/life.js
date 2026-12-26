@@ -549,11 +549,13 @@ export function makeLife(
     o.g.rotation.z = 0;
     api.p.set(o.g.position.x, o.g.position.y, o.g.position.z);
     api.look(o.a + Math.PI);
+    if (o.own && o.told) return;
+    o.told = true;
     api.say(
       o.drive
         ? (touchy
-          ? 'прыжок: олли, ещё раз в воздухе: кикфлип, вбок: вращение'
-          : 'Пробел олли, ещё раз кикфлип, A и D крутиться, C грэб, E слезть')
+          ? 'держи прыжок и отпусти: олли. в воздухе ещё раз: флип, вбок: вращение'
+          : 'держи пробел и отпусти: прыжок. в воздухе пробел: флип, A и D: крутиться')
         : 'W газ, A и D руль, E слезть',
     );
   };
@@ -561,16 +563,23 @@ export function makeLife(
     const o = life.ride;
     if (!o) return;
     life.ride = null;
+    if (o.bus) {
+      o.drop();
+      return;
+    }
     if (o.car) {
       const k = life.seat;
       life.seat = 0;
-      const q = autos.exit(o, k);
+      const q = autos.exit(o, k), vx = o.vx, vz = o.vz, v = Math.hypot(vx, vz);
       api.tp(q.x, world.height(q.x, q.z, o.pos.y + 0.3), q.z, null);
+      if (v > 5.5 && !o.wreck) api.bail?.(vx, vz, v); // выпрыгнул на ходу
       return;
     }
     o.v = 0;
     if (o.drop) o.drop();
     else o.g.rotation.z = 0.14;
+    o.stow?.();
+    if (o.own) return;
     api.p.x += Math.cos(o.a) * 0.7;
     api.p.z -= Math.sin(o.a) * 0.7;
   };
@@ -1120,6 +1129,7 @@ export function makeLife(
   const kill = (f) => {
     if (!f.down || f.o.safe) return;
     f.dead = 1;
+    f.down.limp = 1;
     life.kill1?.(f);
     f.down.hold = 1e9;
   }; // сам уже не встанет: мирного может откачать скорая, остальные так и лежат
@@ -1420,9 +1430,12 @@ export function makeLife(
     vehAt: (
       i,
     ) => (i < 0 ? null : veh[i] || autos.cars[i - veh.length] || boards[i - veh.length - autos.cars.length] || null),
+    mount,
     rideNo:
-      () => (!life.ride
+      () => (!life.ride || life.ride.bus
         ? -1
+        : life.ride.own
+        ? 99
         : life.ride.car
         ? veh.length + life.ride.id + (life.seat || 0) * 100
         : life.ride.drive
@@ -1441,6 +1454,7 @@ export function makeLife(
     getIn() {
       if (life.load || api.talk?.on || life.locked) return;
       if (life.ride) {
+        if (life.ride.bus && !life.bus.canLeave()) return;
         dismount();
         return;
       }
@@ -1467,8 +1481,9 @@ export function makeLife(
         return;
       }
       if (api.talk?.on) api.talk.close();
-      else if (life.ride) dismount();
-      else if (cur) cur.act();
+      else if (life.ride) {
+        if (!life.ride.bus || life.bus.canLeave()) dismount();
+      } else if (cur) cur.act();
     },
     key(c) {
       const m = /^(?:Digit|Numpad)(\d)$/.exec(c);
@@ -1502,8 +1517,10 @@ export function makeLife(
         }
       }
       const txt = playing && life.ride
-        ? (life.ride.car
+        ? (life.ride.car || (life.ride.bus && life.ride.c.open > 0.5)
           ? 'выйти'
+          : life.ride.bus
+          ? ''
           : life.ride.drive && !touchy && performance.now() - life.ride.at > 5000
           ? ''
           : 'слезть')

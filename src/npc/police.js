@@ -41,6 +41,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
     last = { x: 0, z: 0 };
   const calls = [];
   let waveT = 6, sent = 0, calm = 0, quiet = 0;
+  let block = 0, tour = null, tourT = 45; // патруль: точки объезда и когда выезжать
   const mode = () => api.mode?.() ?? 1,
     WANT = () => (mode() > 1 ? [0, 0, 4, 6, 8, 10] : [0, 0, 2, 4, 5, 7]),
     MORE = [0, 0, 3, 6, 9, 12];
@@ -103,7 +104,32 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
     }
     state = 'post';
     path = null;
+    tour = null;
+    tourT = clock + 60 + Math.random() * 60;
     if (car.by === TAG) car.by = null;
+  };
+  // спокойный объезд района: три точки на дорогах, потом назад на место
+  const patrol = () => {
+    if (clock < tourT || !mode() || !nav.N.length) return;
+    tourT = clock + 20;
+    if (!free() || cops.some((f) => f.gone || f.down || f.dead || f.talking || dist(pos(f), A) < 5)) return;
+    const L = nav.around(car.home.x, car.home.z, 230).filter((i) => nav.N[i].main && dist(nav.N[i], car.home) > 60);
+    if (L.length < 3) return;
+    // только точки, куда ехать недалеко: в объезд через полгорода не гоняем
+    const way = (a, b) => {
+      const w = nav.route(a.x, a.z, b.x, b.z, true);
+      return w ? w.reduce((m, q, i) => m + (i ? Math.hypot(q[0] - w[i - 1][0], q[1] - w[i - 1][1]) : 0), 0) : 1e9;
+    };
+    const T = [];
+    for (let i = 0, at = car.home; i < 14 && T.length < 3; i++) {
+      const k = nav.N[L[Math.floor(Math.random() * L.length)]];
+      if (dist(at, k) < 40 || way(at, k) > 420 || way(k, car.home) > 480) continue;
+      T.push(at = k);
+    }
+    if (!T.length) return;
+    tour = T;
+    state = 'board';
+    t0 = clock;
   };
   const park = () => {
     if (free()) {
@@ -152,7 +178,8 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       if (victim?.o?.gear) kind = 'cop';
       const v = HEAT[kind] || 0.3;
       if (
-        kind === 'cop' || out().some((f) => !f.down && pos(f).y > -99 && dist(pos(f), at) < 45 && clear(pos(f), at))
+        kind === 'cop' || (state === 'patrol' && dist(car.pos, at) < 45 && clear(car.pos, at)) ||
+        out().some((f) => !f.down && pos(f).y > -99 && dist(pos(f), at) < 45 && clear(pos(f), at))
       ) {
         add(v);
         return;
@@ -211,10 +238,10 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
         }
       }
       const n = stars(), P = { x: A.x, y: A.y, z: A.z }, hid = api.hidden();
-      if (state === 'post' && !n) return;
+      if (state === 'post' && !n) return patrol();
       // видят ли
       const eyes = out().concat(tih.filter((f) => f.mood?.law)).filter((f) => !f.down).map(pos);
-      if (state === 'drive') eyes.push(car.pos);
+      if (state === 'drive' || state === 'patrol') eyes.push(car.pos);
       const saw = !hid && eyes.some((q) => {
         const d = dist(q, P);
         return Math.abs(q.y - P.y) < 9 && (d < 7 || (d < 48 && clear(q, P)));
@@ -238,7 +265,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
         tick = 0.25;
         orders(n);
       }
-      if (state === 'drive' || state === 'home') drive(dt, n);
+      if (state === 'drive' || state === 'home' || state === 'patrol') drive(dt, n);
       if (life.ride !== car && (!car.by || car.by === TAG)) {
         car.beam = n && !car.wreck ? (state === 'drive' ? 2 : 1) : 0;
       }
@@ -315,7 +342,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
         return { x: last.x + Math.cos(a) * r, z: last.z + Math.sin(a) * r };
       };
     if (n) { for (const f of tih) if (!f.gone && (f.mood?.law || (n > 1 && far(f) < 60))) go(f, see ? null : spot()); }
-    if (!n && state !== 'board' && state !== 'home') {
+    if (!n && state !== 'board' && state !== 'home' && state !== 'patrol') {
       for (const f of tih) {
         if (f.mood?.law) {
           f.mood = null;
@@ -329,7 +356,8 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       state = free() ? 'board' : 'foot';
       t0 = clock;
     }
-    if (n && state === 'home') {
+    if (n) tour = null;
+    if (n && (state === 'home' || state === 'patrol')) {
       state = 'drive';
       path = null;
     }
@@ -354,7 +382,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
         }
       }
       if (!on || (clock - t0 > 11 && [...cops, ...riot].some((f) => f.gone && !(f.o.riot && L.includes(f))))) {
-        state = n ? 'drive' : 'home';
+        state = n ? 'drive' : tour ? 'patrol' : 'home';
         path = null;
         fails = 0;
         stuck = 0;
@@ -389,6 +417,15 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
     const f = out()[0];
     if (f) talk.bark(f, 'see');
   }
+  // без погони людей не давят: перед человеком тормозят
+  function ahead() {
+    const s = Math.sin(car.a), c = Math.cos(car.a), far = car.S.f + 2.5 + Math.abs(car.v) * 0.8;
+    const on = (q) => {
+      const dx = q.x - car.pos.x, dz = q.z - car.pos.z, u = dx * s + dz * c;
+      return u > 0 && u < far && Math.abs(dz * s - dx * c) < car.S.W + 0.45 && Math.abs(q.y - car.pos.y) < 2;
+    };
+    return on(A) || life.folk.some((f) => !f.gone && !f.down && on(pos(f)));
+  }
   // водитель: едет по дорогам, срезает к тебе в конце, сдаёт назад, если упёрся
   function drive(dt, n) {
     if (!free()) {
@@ -405,12 +442,26 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       state = 'foot';
       return;
     }
+    if (state === 'patrol') {
+      if (tour?.length && (dist(car.pos, tour[0]) < 12 || clock - t0 > 75)) {
+        tour.shift();
+        t0 = clock;
+        path = null;
+      }
+      if (!tour?.length) {
+        tour = null;
+        state = 'home';
+        t0 = clock;
+        path = null;
+      }
+    }
     const back = state === 'home',
-      T = back ? car.home : unseen < 1.5 ? A : last,
+      calmly = back || state === 'patrol',
+      T = state === 'patrol' ? tour[0] : back ? car.home : unseen < 1.5 ? A : last,
       d = dist(car.pos, T),
       v = Math.abs(car.v);
     re -= dt;
-    if (!back && d > 230 && dist(car.pos, A) > 200) {
+    if (!calmly && d > 230 && dist(car.pos, A) > 200) {
       const L = nav.around(T.x, T.z, 160).filter((i) =>
         nav.N[i].main && dist(nav.N[i], T) > 90 && dist(nav.N[i], A) > 80
       );
@@ -430,13 +481,13 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       park();
       return;
     }
-    if (!back && d < (life.ride ? 7 : 12) + n && (!life.ride || Math.abs(life.ride.v) < 3)) {
+    if (!calmly && d < (life.ride ? 7 : 12) + n && (!life.ride || Math.abs(life.ride.v) < 3)) {
       autos.drive(car, dt, 0, 0, false, api.dummy, true);
       if (v < 1.6) unload();
       return;
     }
     if (!path || re <= 0) {
-      re = back ? 6 : 1.4;
+      re = calmly ? 6 : 1.4;
       path = nav.route(car.pos.x, car.pos.z, T.x, T.z, true);
       pi = 0;
       if (path) {
@@ -454,7 +505,17 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       q = end && d < 45 ? [T.x, T.z] : path ? path[pi] : [T.x, T.z],
       w = Math.atan2(q[0] - car.pos.x, q[1] - car.pos.z) - car.a,
       e = Math.atan2(Math.sin(w), Math.cos(w));
-    const top = (back ? 8 : 8.5 + n * 1.6) * (1 - Math.min(0.72, Math.abs(e) * 0.75));
+    const top = (calmly ? (block > 5 ? 2 : 8) : 8.5 + n * 1.6) * (1 - Math.min(0.72, Math.abs(e) * 0.75));
+    if (calmly && ahead()) {
+      block += dt;
+      if (block > 2.5 && block - dt <= 2.5) audio.hit('horn', car.pos);
+      if (block < 5) {
+        autos.drive(car, dt, 0, 0, car.v > 0.3, api.dummy, true);
+        stuck = 0;
+        return;
+      }
+      if (block > 9) block = 0; // не уходит: объезжаем потихоньку
+    } else block = Math.max(0, block - dt * 0.3);
     let f = car.v < top ? 1 : car.v > top + 3 ? -0.6 : 0, st = clamp(-e * 2.1, -1, 1);
     if (rev > 0) {
       rev -= dt;
@@ -481,7 +542,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
           if (z !== k) car.a = Math.atan2(z[0] - k[0], z[1] - k[1]);
           car.vx = car.vz = 0;
           rev = 0;
-        } else if (!back && d < 60) {
+        } else if (!calmly && d < 60) {
           car.vx = car.vz = 0;
           unload();
         }
