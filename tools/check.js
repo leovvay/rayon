@@ -1,9 +1,7 @@
-// deno task check: ошибки в коде, оформление и свежесть index.html
+// deno task check: ошибки в коде, оформление и свежесть обеих сборок
 import { bundle } from './bundle.js';
-import { ensureImages } from './images.js';
 
 const ROOT = new URL('../', import.meta.url).pathname;
-await ensureImages();
 let bad = 0;
 const step = (name, ok, note = '') => {
   console.log(`${ok ? 'ок    ' : 'ПЛОХО '} ${name}${ok || !note ? '' : '\n' + note}`);
@@ -27,10 +25,20 @@ const errors = JSON.parse(report.slice(report.indexOf('{'), report.lastIndexOf('
 step('ошибки в коде', !errors.length, errors.join('\n'));
 step('оформление (поправить: deno task fmt)', ...await deno('fmt', '--check', '--quiet'));
 try {
-  const html = await bundle(),
-    live = await Deno.readTextFile(new URL('../index.html', import.meta.url)).catch(() => '');
+  const { offline, site } = await bundle();
   step('сборка', true);
-  step('index.html собран из этого кода', html === live, 'код новее, чем index.html: запусти deno task build');
+  const files = new Map([['index.html', new TextEncoder().encode(offline)]]);
+  for (const [file, bytes] of site) files.set('dist/' + file, bytes);
+  const stale = [];
+  for (const [path, bytes] of files) {
+    const live = await Deno.readFile(path).catch(() => null);
+    if (!live || live.length !== bytes.length || !bytes.every((value, i) => value === live[i])) stale.push(path);
+  }
+  step(
+    'index.html и dist/ собраны из этого кода',
+    !stale.length,
+    'Обнови сборку через deno task build. Файлы с отличиями — ' + stale.slice(0, 5).join(', '),
+  );
 } catch (e) {
   step('сборка', false, e.message);
 }
