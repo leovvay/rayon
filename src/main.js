@@ -42,6 +42,7 @@ import { makeBoss } from './online/admin.js';
 import { makeSkate, SPOT } from './vehicles/skateboard.js';
 import { setStyle, TOON } from './render/comic-style.js';
 import { makeBreakable } from './world/breakable.js';
+import { makeSmash } from './world/smashable.js';
 import { inside } from './world/collision.js';
 import { makeOrchard } from './world/orchard.js';
 import { buildSteps, loadRelief, relief, rigid } from './world/terrain.js';
@@ -1508,7 +1509,10 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
       red,
       zoo: () => zoo,
       birds: () => birds,
-      trees: (c, R) => breakable.blast(c, R),
+      trees: (c, R) => {
+        breakable.blast(c, R);
+        smash.blast(c, R);
+      },
       event: (e) => setTimeout(() => net.event(e), 140),
       shake: (k) => {
         shake = Math.max(shake, k);
@@ -1948,7 +1952,7 @@ const warHud = () => {
   warB.firstElementChild.style.width = Math.max(0, health) + '%';
   warB.classList.toggle('low', health < 35);
 };
-hands.link(boom, loose, guns);
+hands.link(boom, loose, guns, { hit: (...a) => smash.hit(...a) });
 pack = makePack({
   box: $('pack'),
   scene,
@@ -2023,8 +2027,20 @@ const orchard = makeOrchard({
     trees,
     fx,
     api: { sound: (k, at) => audio.hit(k, at), felled: (t) => orchard.felled(t), shadows: () => autos.api.shadows() },
+  }),
+  smash = makeSmash({
+    scene,
+    world,
+    list: propInfo.smash,
+    loose,
+    fx,
+    api: {
+      sound: (k, at) => audio.hit(k, at),
+      shadows: () => autos.api.shadows(),
+      taken: (e) => life.sitters.some((f) => Math.hypot(f.g.position.x - e.x, f.g.position.z - e.z) < 1.3),
+    },
   });
-autos.api.plow = breakable.plow;
+autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
 {
   const gc = {};
   for (const b of bins) {
@@ -2634,6 +2650,7 @@ function frame(dt) {
   loose.update(dt, p, speed, cam.position);
   skate.update(dt);
   breakable.update(dt, p);
+  smash.update(dt, p);
   orchard.update(dt);
   boom.update(dt, cam.position, scene.fog, S.q.win ? 1 : 1.15);
   {
@@ -3119,6 +3136,7 @@ window.district = {
   },
   loose,
   breakable,
+  smash,
   garden,
   knock: (s, x, z) => knocked(s, x, z),
   jolt,
