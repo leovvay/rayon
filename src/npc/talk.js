@@ -1,3 +1,4 @@
+import { makeSpeech } from '../audio/speech.js';
 import * as THREE from 'three';
 import { canvas, clamp, tex } from '../core/utils.js';
 import { FACES } from '../characters/residents.js';
@@ -920,23 +921,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     };
 
   // ── голос: русский голос самого компьютера, если он есть, иначе бормотание ──
-  let voices = [], blocked = 0;
-  const canSay = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
-  const findVoices = () => {
-    voices = speechSynthesis.getVoices().filter((v) => /^ru/i.test(v.lang) && v.localService);
-  };
-  // телефон разрешает говорить только после касания: первая фраза пустая и без звука, дальше голос свободен
-  const wake = () => {
-    if (!canSay || !audio.on) return;
-    for (const k of ['touchend', 'click', 'keydown']) removeEventListener(k, wake, true);
-    try {
-      findVoices();
-      const u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0;
-      speechSynthesis.speak(u);
-    } catch { /* голоса нет */ }
-  };
-  for (const k of ['touchend', 'click', 'keydown']) addEventListener(k, wake, { capture: true, passive: true });
+  const speech = makeSpeech(() => audio.on);
   // [мужской ли, высота, темп] для голоса компьютера и [основной тон в герцах, размер горла, хрип, дрожь] для своего
   const VO = {
     baba: [0, 0.72, 0.8, 172, 0.98, 0.5, 0.09],
@@ -959,46 +944,22 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     sad: [0, 1.6, 1.1, 310, 1.3, 0, 0],
     me: [1, 0.85, 1.12, 104, 0.87, 0.2, 0],
   };
-  const MALE = /yuri|юрий|pavel|павел|dmitr|дмитр|maxim|максим|aleksandr|александр|male\b/i;
   const voice = (t, kind, at) => {
     if (!audio.on) return;
     const D = at ? Math.hypot(at.x - cam.x, at.z - cam.z) : 0;
     if (D > 17) return;
     const V = VO[kind] || VO.man, [male, p, r] = V;
     if (Math.random() < 0.45) audio.throat(at || cam, kind);
-    try {
-      if (canSay && !voices.length) findVoices();
-      if (voices.length && performance.now() > blocked) {
-        // своя фраза важнее чужих, и застрявшая очередь не должна оставить без голоса насовсем
-        if (kind === 'me') (speechSynthesis.speaking || speechSynthesis.pending) && speechSynthesis.cancel();
-        else if (speechSynthesis.pending) return;
-        const u = new SpeechSynthesisUtterance(t.replace(/[«»…]/g, ' '));
-        const isMale = (v) => MALE.test(v.name) && !/female/i.test(v.name);
-        const own = voices.filter((v) => isMale(v) === !!male);
-        u.voice = own[0] || voices[0];
-        u.lang = 'ru-RU';
-        // мужского голоса на компьютере нет: женский опускаем почти на октаву
-        u.pitch = own.length ? p : male ? 0.28 + p * 0.28 : Math.min(2, p * 1.6);
-        u.rate = r;
-        u.volume = clamp(1.05 - D / 17, 0.05, 1) * Math.min(1, audio.vol.fx);
-        let began = false;
-        u.onstart = () => {
-          began = true;
-        };
-        speechSynthesis.speak(u);
-        if (kind === 'me') {
-          setTimeout(() => {
-            if (began || !audio.on) return;
-            // телефон промолчал: немного говорим своим голосом, потом пробуем снова
-            speechSynthesis.cancel();
-            blocked = performance.now() + 20000;
-            audio.mumble(at || cam, V.slice(3), t.slice(0, 60), r);
-          }, 1500);
-        }
-        return;
-      }
-    } catch { /* голоса нет */ }
-    audio.mumble(at || cam, V.slice(3), t.slice(0, 60), r);
+    const self = () => audio.mumble(at || cam, V.slice(3), t.slice(0, 60), r);
+    const said = speech(t, {
+      male: !!male,
+      pitch: p,
+      rate: r,
+      volume: clamp(1.05 - D / 17, 0.05, 1) * Math.min(1, audio.vol.fx),
+      first: kind === 'me',
+      fail: self,
+    });
+    if (!said) self();
   };
 
   // ── реплики над головой ──
