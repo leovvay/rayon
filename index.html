@@ -8705,7 +8705,14 @@ const EXTRA = {
   ],
   orchard: [[-153, 78], [-128, 45], [-113, 53], [-138, 92]],
   islets: [[-77.9, 196.4], [-68.7, 202.1], [-59.5, 207.8], [-50.3, 213.5]],
-  open: [[[-233, 63], [-216, 43], [-193, 60], [-184, 92], [-200, 106], [-222, 88]], [
+  open: [[[-166, 92], [-152, 102], [-118, 128], [-128, 140], [-150, 122], [-172, 104]], [
+    [-233, 63],
+    [-216, 43],
+    [-193, 60],
+    [-184, 92],
+    [-200, 106],
+    [-222, 88],
+  ], [
     [-128, 178],
     [-90, 168],
     [-24, 210],
@@ -9344,6 +9351,10 @@ function buildSteps(scene, mats, world) {
     };
   relief.plan.forEach(({ s, fl, at, H, hw }, no) => {
     const wide = Math.hypot(s.p[0][0] + 97.7, s.p[0][1] - 104.7) < 2,
+      rosy = Math.hypot(s.p[0][0] + 257, s.p[0][1] - 34) < 9,
+      shop = s.p[0][0] > -80 && s.p[0][0] < 0 && s.p[0][1] > 185 && s.p[0][1] < 235,
+      tone = rosy ? ['#b08d82', '#a78378', '#b7968a'] : conc,
+      cheek = rosy ? '#a5847a' : shop ? '#b98a88' : '#8d8a83',
       green = wide ? '#c9bb98' : no % 3 ? '#4c6a58' : '#55708a',
       put = (g, v, off = 0) => {
         const [x, z, ux, uz] = at(v);
@@ -9357,7 +9368,7 @@ function buildSteps(scene, mats, world) {
       const tr = f.tr;
       for (let k = 0; k < f.n; k++) {
         const v = f.a + (k + 0.5) * tr, up = f.h1 > f.h0 ? 1 : -1;
-        L.push(unwarp(put(box(hw * 2, 0.34, tr + 0.03, 0, -0.17, 0, conc[(k + no) % 3]), v), H(v)));
+        L.push(unwarp(put(box(hw * 2, 0.34, tr + 0.03, 0, -0.17, 0, tone[(k + no) % 3]), v), H(v)));
         if (k === 0 || k === f.n - 1) {
           X.push(unwarp(put(box(hw * 2 - 0.04, 0.012, 0.07, 0, 0.004, -up * (tr / 2 - 0.05), '#c0a02c'), v), H(v)));
         }
@@ -9371,7 +9382,7 @@ function buildSteps(scene, mats, world) {
         L.push(put(box(hw * 2 + 0.5, 0.3, d + 0.02, 0, -0.33, 0, '#7f7c75'), v));
         for (const e of [-1, 1]) {
           L.push(put(
-            wide ? box(0.4, 1.1, d + 0.005, 0, 0.12, 0, '#a09c93') : box(0.24, 0.62, d + 0.005, 0, -0.12, 0, '#8d8a83'),
+            wide ? box(0.4, 1.1, d + 0.005, 0, 0.12, 0, '#a09c93') : box(0.24, 0.62, d + 0.005, 0, -0.12, 0, cheek),
             v,
             e * (hw + (wide ? 0.2 : 0.12)),
           ));
@@ -9468,8 +9479,19 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   for (const R of D.roads) {
     const w = W[R.k] || 5;
     if (isRoad(R.k)) line(R.p, w, '#ff0000');
-    else if (R.k === 'path') line(dense(R.p, 3), w, '#00d000', 0, 0.35);
-    else line(R.p, w, '#7a6000');
+    else if (R.slope) {
+      const d = dense(R.p, 1.6);
+      for (let i = 1; i < d.length; i++) line([d[i - 1], d[i]], r.range(0.65, 1.25), '#00b400', 0, 0.22);
+      line(d, 1.9, '#002c00', 0, 0.4);
+      for (const p of [d[0], d.at(-1)]) {
+        const q = g.createRadialGradient(px(p[0]), px(p[1]), 0, px(p[0]), px(p[1]), 1.7 * K);
+        q.addColorStop(0, 'rgba(0,150,0,1)');
+        q.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = q;
+        g.fillRect(px(p[0]) - 2 * K, px(p[1]) - 2 * K, 4 * K, 4 * K);
+      }
+    } else if (R.k === 'path') line(dense(R.p, 3), w, '#00d000', 0, 0.35);
+    else line(R.p, R.bike ? 3.8 : w, '#7a6000');
   }
   for (const w of walks) line(w.p, w.w, '#909000');
   for (const R of D.roads) {
@@ -9570,6 +9592,27 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
     for (let i = 0; i < o.length; i++) o[i] = q[i * 4] / 255;
     return blur(o, 2);
   })();
+
+  const wash = (() => {
+    const [cw, gw] = canvas(Q), k = Q / (HALF * 2);
+    gw.fillStyle = '#000';
+    gw.fillRect(0, 0, Q, Q);
+    gw.strokeStyle = '#fff';
+    gw.lineCap = gw.lineJoin = 'round';
+    gw.lineWidth = 1.1 * k;
+    for (const R of D.roads) {
+      if (!R.slope) continue;
+      gw.beginPath();
+      R.p.forEach((
+        p,
+        i,
+      ) => (i ? gw.lineTo((p[0] + HALF) * k, (p[1] + HALF) * k) : gw.moveTo((p[0] + HALF) * k, (p[1] + HALF) * k)));
+      gw.stroke();
+    }
+    const q = gw.getImageData(0, 0, Q, Q).data, o = new Float32Array(Q * Q);
+    for (let i = 0; i < o.length; i++) o[i] = q[i * 4] / 255;
+    return blur(o, 2);
+  })();
   const rb = blur(road, 2), H = new Float32Array(Q * Q), n = T.noise.image.data;
   const ns = (x, y, ch) => n[((((y | 0) & 511) * 512 + ((x | 0) & 511)) * 4) + ch] / 255;
   for (let y = 0; y < Q; y++) {
@@ -9580,7 +9623,9 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
         a = ns(x * 1.7, y * 1.7, 0),
         e = ns(x * 7, y * 7, 1);
       const bank = smooth(0.02, 0.2, b) * (1 - smooth(0.24, 0.5, b)) * smooth(0.38, 0.75, ns(x * 4, y * 4, 2)) * 0.34;
-      H[i] = (free * (0.05 + a * 0.2 + e * 0.05) + bank) * (1 - walk[i] * 0.75) * (1 - flatM[i]) *
+      H[i] = (free * (0.05 + a * 0.2 + e * 0.05) * (1 - Math.min(1, wash[i] * 1.5) * 0.8) + bank) *
+        (1 - walk[i] * 0.75) *
+        (1 - flatM[i]) *
         smooth(0.5, 1.7, relief.near(((x + 0.5) / Q) * 2 * HALF - HALF, ((y + 0.5) / Q) * 2 * HALF - HALF)) *
         smooth(
           0,
@@ -9749,13 +9794,16 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
       uFall: S.fall,
       uBloom: S.bloom,
     });
-    s.vertexShader = 'attribute float aSt; varying float vSt; varying vec3 vW;\n' +
-      s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvW = position; vSt = aSt;').replace(
+    s.vertexShader = 'attribute float aSt; varying float vSt, vSl; varying vec3 vW;\n' +
+      s.vertexShader.replace(
+        '#include <fog_vertex>',
+        '#include <fog_vertex>\nvW = position; vSt = aSt; vSl = length(vec2(eAt(position.xz - vec2(1.2, 0.)) - eAt(position.xz + vec2(1.2, 0.)), eAt(position.xz - vec2(0., 1.2)) - eAt(position.xz + vec2(0., 1.2)))) / 2.4;',
+      ).replace(
         '#include <beginnormal_vertex>',
         '#include <beginnormal_vertex>\nobjectNormal = normalize(objectNormal + vec3(eAt(position.xz - vec2(.7, 0.)) - eAt(position.xz + vec2(.7, 0.)), 0., eAt(position.xz - vec2(0., .7)) - eAt(position.xz + vec2(0., .7))) / 1.4);',
       );
     s.fragmentShader =
-      `varying vec3 vW; varying float vSt; uniform highp sampler2D tE; uniform sampler2D tM, tX, tN, tS, tSn, tG, tGn, tAs, tAn, tD, tP, tL; uniform float uWin, uGreen, uFall, uBloom; uniform vec3 uTint; vec3 gN; float gR;\n#define TG(t, k) textureGrad(t, w * (k), dwx * (k), dwy * (k))\n#define TR(t, r, k) textureGrad(t, r * w * (k), r * dwx * (k), r * dwy * (k))\n` +
+      `varying vec3 vW; varying float vSt, vSl; uniform highp sampler2D tE; uniform sampler2D tM, tX, tN, tS, tSn, tG, tGn, tAs, tAn, tD, tP, tL; uniform float uWin, uGreen, uFall, uBloom; uniform vec3 uTint; vec3 gN; float gR;\n#define TG(t, k) textureGrad(t, w * (k), dwx * (k), dwy * (k))\n#define TR(t, r, k) textureGrad(t, r * w * (k), r * dwx * (k), r * dwy * (k))\n` +
       s.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -9775,6 +9823,10 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
         if (uGreen > 0.) { vec3 g1 = texture2D(tL, w / 1.9).rgb, g2 = texture2D(tL, ro * w / 3.7).rgb; vec3 lv = mix(g1, g2, smoothstep(.35, .65, n2)) * uTint * 1.62 * mix(.72, 1.16, n0) * mix(.8, 1.12, n1); lv = mix(vec3(dot(lv, vec3(.3, .55, .15))) * vec3(1.06, 1., .72), lv, .7); lv = mix(lv, lv * vec3(1.32, 1.1, .8), smoothstep(.5, .72, n0 * .45 + n2 * .55) * .6);
           float worn = smoothstep(.60, .74, n1 * .6 + n2 * .4); lv = mix(lv, gr * vec3(1.15, 1.02, .85), worn * .55);
           gr = mix(gr, lv, uGreen * mix(1., .6, ax.b) * smoothstep(.10, .32, n1 * .55 + n2 * .45)); }
+
+        if (vSl > .08) { float hill = smoothstep(.10, .34, vSl), soil = smoothstep(.56, .70, n2 * .6 + n3 * .28 + hill * .13) * hill;
+          gr *= mix(vec3(1.), vec3(1.16, 1.03, .80), hill * .7 * smoothstep(.3, .7, n1));
+          gr = mix(gr, vec3(.215, .150, .095) * mix(.65, 1.25, n3) * mix(.8, 1.15, n1), soil * .8); }
         float fl = smoothstep(.72, .80, n3 * .55 + n2 * .45) * uBloom * (1. - ax.b) * smoothstep(.45, .6, n1); vec2 cell = floor(w * 7.); float hs = fract(sin(dot(cell, vec2(12.98, 78.23))) * 4375.5); gr = mix(gr, mix(vec3(.75, .62, .08), vec3(.7, .7, .66), step(.5, fract(hs * 7.))), fl * step(.62, hs) * step(length(fract(w * 7.) - .5), .3));
         vec2 lw = w * 9. + n2 * 2.; vec2 lc = floor(lw); float lh = fract(sin(dot(lc, vec2(41.3, 17.9))) * 9631.7); float lea = step(1. - uFall * (.16 + .75 * smoothstep(.05, .5, ax.g) + .3 * ax.b + .25 * smoothstep(.55, .75, n1)), lh) * step(length((fract(lw) - .5) * vec2(1., 1.5)), .46);
         vec3 leafC = mix(vec3(.50, .29, .05), vec3(.36, .12, .03), fract(lh * 13.)) * mix(.6, 1.1, fract(lh * 31.));
@@ -30635,6 +30687,58 @@ function buildStreet(scene, D, M, world, G, near) {
   for (const o of [-3.6, 3.6]) along(chain, o, 6, 2.4, 0.13);
   for (const o of [-6.75, 6.75]) along(chain, o, 1.98, 2.0, 0.1);
   for (const q of D.roads) if (q.k === 'residential') along(q.p, 0, 4.4, 1.3, 0.12);
+
+  {
+
+    const strip = (x, z, a, P, w) => {
+      const c = Math.cos(a), s = Math.sin(a);
+      for (let i = 1; i < P.length; i++) {
+        const [u0, v0] = P[i - 1], [u1, v1] = P[i], l = Math.hypot(u1 - u0, v1 - v0) || 1;
+        const nu = (-(v1 - v0) / l) * w / 2, nv = ((u1 - u0) / l) * w / 2;
+        const E = [[u0 - nu, v0 - nv], [u1 - nu, v1 - nv], [u1 + nu, v1 + nv], [u0 + nu, v0 + nv]].map(([u, v]) => {
+          const X = x + u * c - v * s, Z = z + u * s + v * c;
+          return [X, G.height(X, Z) + 0.03, Z];
+        });
+        for (const k of [0, 2, 1, 0, 3, 2]) Q.w.push(...E[k]);
+      }
+    };
+    const ring = (u, v, R) =>
+      Array.from({ length: 13 }, (_, i) => [u + Math.cos(i * Math.PI / 6) * R, v + Math.sin(i * Math.PI / 6) * R]);
+    for (const q of D.roads) {
+      if (!q.bike) continue;
+      let s = 1, n = 0;
+      for (let i = 1; i < q.p.length; i++) {
+        const A = q.p[i - 1], B = q.p[i], L = len(A, B), a = Math.atan2(B[1] - A[1], B[0] - A[0]);
+        while (s < L) {
+          const x = A[0] + Math.cos(a) * s, z = A[1] + Math.sin(a) * s;
+          if (Math.hypot(x, z) < 292 && G.roadAt(x + Math.sin(a) * 1.7, z - Math.cos(a) * 1.7) < 0.75) {
+            strip(x, z, a, [[-0.62, 0.35], [0.62, 0.35]], 0.1);
+            if (n % 32 === 16) {
+              const w = 0.055, v = -0.75;
+              strip(x, z, a, ring(-0.42, v + 0.25, 0.3), w);
+              strip(x, z, a, ring(0.42, v + 0.25, 0.3), w);
+              strip(
+                x,
+                z,
+                a,
+                [[-0.42, v + 0.25], [-0.15, v - 0.2], [0.28, v - 0.2], [0, v + 0.25], [-0.42, v + 0.25]],
+                w,
+              );
+              strip(x, z, a, [[0, v + 0.25], [-0.2, v - 0.32]], w);
+              strip(x, z, a, [[0.42, v + 0.25], [0.24, v - 0.38], [0.42, v - 0.42]], w);
+              strip(x, z, a, ring(-0.55, 1.05, 0.1), 0.08);
+              strip(x, z, a, [[-0.4, 1.05], [0.05, 1.05], [0.5, 0.88]], 0.13);
+              strip(x, z, a, [[0.05, 1.05], [0.5, 1.22]], 0.1);
+              strip(x, z, a, [[-0.3, 0.8], [-0.3, 1.3]], 0.07);
+            }
+          }
+          s += 1.24;
+          n++;
+        }
+        s -= L;
+      }
+    }
+  }
   for (const q of Z) {
     const n = Math.floor((q.h * 2) / 0.62);
     for (let i = 0; i < n; i++) {
@@ -40090,6 +40194,7 @@ function buildExtras(scene, D, M, world, G) {
 
 return { buildShops: buildShops, buildExtras: buildExtras };})();
 $m["src/world/nature.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { relief: relief } = $m["src/world/terrain.js"];
 const { S: S } = $m["src/core/seasons.js"];
 const { canvas: canvas, lerp: lerp, merge: merge, rng: rng, rod: rod, tex: tex } = $m["src/core/utils.js"];
 
@@ -40793,6 +40898,28 @@ function buildGrass(scene, G, blocked) {
       );
     }
   }
+
+  for (let x = -285; x < 285; x += 1.9) {
+    for (let z = -285; z < 285; z += 1.9) {
+      const X = x + r.range(-0.9, 0.9),
+        Z = z + r.range(-0.9, 0.9),
+        [gx, gz] = relief.grad(X, Z, 1.2),
+        k = Math.hypot(gx, gz);
+      if (
+        k < 0.12 || r() > 0.35 + k * 1.2 || relief.near(X, Z) < 1 ||
+        Math.sin(X * 0.31) + Math.sin(Z * 0.27 + X * 0.1) < -0.5
+      ) {
+        continue;
+      }
+      if (G.roadAt(X, Z) > 0.04 || G.walkAt(X, Z) > 0.08 || blocked(X, Z)) continue;
+      const key = [Math.floor(X / 45), Math.floor(Z / 45)].join(), s = r.range(0.45, 1);
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(
+        m.compose(V(X, G.height(X, Z) - 0.03, Z), q.setFromAxisAngle(up, r() * 6.28), V(s, s * r.range(0.5, 0.95), s))
+          .clone(),
+      );
+    }
+  }
   for (const L of cells.values()) {
     const im = new THREE.InstancedMesh(geo, mat, L.length);
     L.forEach((a, i) => im.setMatrixAt(i, a));
@@ -40918,6 +41045,75 @@ function makeLawn(scene, G, blocked, small = false) {
 }
 
 return { buildTrees: buildTrees, buildGrass: buildGrass, makeLawn: makeLawn };})();
+$m["src/world/trail-details.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { merge: merge, rng: rng, rod: rod } = $m["src/core/utils.js"];
+const { relief: relief } = $m["src/world/terrain.js"];
+
+function buildTrails(scene, G, D, mats, trees, blocked, small = false) {
+  const r = rng(909), stones = [], roots = [];
+  const free = (x, z) => G.roadAt(x, z) < 0.05 && !blocked(x, z);
+  const steep = (x, z) => Math.hypot(...relief.grad(x, z, 1.2));
+  const stone = (x, z, s) => free(x, z) && stones.push([x, z, s, r.range(0, 6.28), r.range(0.75, 1.15)]);
+  for (const R of D.roads) {
+    if (!R.slope) continue;
+    for (let i = 1; i < R.p.length; i++) {
+      const [ax, az] = R.p[i - 1], [bx, bz] = R.p[i], l = Math.hypot(bx - ax, bz - az) || 1;
+      const ux = (bx - ax) / l, uz = (bz - az) / l;
+      for (let t = 0; t < l; t += small ? 1.1 : 0.6) {
+        const x = ax + ux * t, z = az + uz * t, o = r.range(-1, 1);
+        const edge = Math.sign(o) * (0.42 + Math.abs(o) * 0.75);
+        stone(x - uz * edge, z + ux * edge, r.range(0.03, 0.1) * (r() < 0.08 ? 2.1 : 1));
+
+        if (r() < 0.16 && trees.some((q) => q.k !== 'bush' && Math.hypot(q.x - x, q.z - z) < 4.5) && free(x, z)) {
+          const n = 4, w = r.range(0.5, 1.1), turn = r.range(-0.5, 0.5), P = [];
+          for (let k = 0; k <= n; k++) {
+            const q = (k / n - 0.5) * 2 * w, b = turn * q + Math.sin(k * 2.1 + t) * 0.07;
+            const X = x - uz * q + ux * b, Z = z + ux * q + uz * b;
+            P.push([X, G.height(X, Z) + 0.022 - 0.05 * (k / n - 0.5) ** 2 * 4, Z]);
+          }
+          for (let k = 1; k <= n; k++) {
+            roots.push(rod(P[k - 1], P[k], 0.022, r() < 0.5 ? '#5b4a38' : '#4b3d2f', 0.028, 5));
+          }
+        }
+      }
+    }
+  }
+
+  const step = small ? 4.2 : 2.6;
+  for (let x = -285; x < 285; x += step) {
+    for (let z = -285; z < 285; z += step) {
+      const X = x + r.range(-1.2, 1.2), Z = z + r.range(-1.2, 1.2), q = r();
+      const k = steep(X, Z);
+      if (k < 0.13 || relief.near(X, Z) < 1.4 || G.walkAt(X, Z) > 0.1 || !free(X, Z)) continue;
+      if (q < 0.1 + k * 0.3) stone(X, Z, r.range(0.05, 0.16));
+    }
+  }
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
+  const at = (x, y, z) => new THREE.Vector3(x, y, z);
+  const im = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1, 0),
+    new THREE.MeshStandardMaterial({ roughness: 0.95 }),
+    stones.length,
+  );
+  im.receiveShadow = true;
+  im.frustumCulled = false;
+  scene.add(im);
+  stones.forEach(([x, z, s, a, k], i) => {
+    im.setMatrixAt(
+      i,
+      m.compose(at(x, G.height(x, z) - s * 0.05, z), q.setFromEuler(e.set(a, a * 1.7, 0)), at(s, s * 0.62, s * k)),
+    );
+    im.setColorAt(i, c.setRGB(0.15 * k, 0.138 * k, 0.118 * k));
+  });
+  if (roots.length) {
+    const g = new THREE.Mesh(merge(roots), mats.bare);
+    g.receiveShadow = true;
+    scene.add(g);
+  }
+  return { stones: stones.length, roots: roots.length };
+}
+
+return { buildTrails: buildTrails };})();
 $m["src/world/plant-trees.js"] = (() => {
 const { EXTRA: EXTRA, HOME: HOME } = $m["src/core/config.js"];
 const { SPOT: SPOT } = $m["src/vehicles/skateboard.js"];
@@ -40926,6 +41122,7 @@ const { buildCustom: buildCustom } = $m["src/world/landmarks.js"];
 const { buildExtras: buildExtras, buildShops: buildShops } = $m["src/world/shops.js"];
 const { buildGrass: buildGrass, buildTrees: buildTrees, makeLawn: makeLawn } = $m["src/world/nature.js"];
 const { buildStreet: buildStreet } = $m["src/world/street.js"];
+const { buildTrails: buildTrails } = $m["src/world/trail-details.js"];
 const { rng: rng } = $m["src/core/utils.js"];
 const { distSeg: distSeg, inside: inside } = $m["src/world/collision.js"];
 
@@ -41088,6 +41285,7 @@ async function plantTrees(
         Math.abs(dx * p.s + dz * p.c) < p.hz + 0.5;
     });
   const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch);
+  buildTrails(scene, G, D, M, trees, (x, z) => near(x, z) < 0.8, touch);
   G.walkAt = walk0;
   for (const b of later) buildCustom(scene, b, M, world, G);
 
@@ -41799,6 +41997,8 @@ $m["src/world/shortcuts.js"] = (() => {const { inside: inside } = $m["src/world/
 
 const ROOM = 270;
 const REACH = 42;
+const HALF = 300;
+const WALLS = [[-151, -1.8], [-149.8, 1.7], [-115.6, 86.2], [-101.5, 104.4]];
 
 const nearest = (line, x, z) => {
   let best = [1e9, 0, 0];
@@ -41811,28 +42011,171 @@ const nearest = (line, x, z) => {
   return best;
 };
 
-function findShortcuts(D, places = []) {
+
+function slopeTrails(roads, relief, houses, blocked, add) {
+  const shops = houses.filter((h) => h.levels < 5);
+  const STEP = 5, X = [], Z = [], link = [], grid = new Map(), at = relief.at;
+  const cell = (x, z) => Math.floor(x / STEP) * 4096 + Math.floor(z / STEP);
+  const join = (a, b) => {
+    const d = Math.hypot(X[a] - X[b], Z[a] - Z[b]);
+    link[a].push([b, d]);
+    link[b].push([a, d]);
+  };
+  const around = (x, z, R, f) => {
+    const n = Math.ceil(R / STEP);
+    for (let i = -n; i <= n; i++) {
+      for (let j = -n; j <= n; j++) for (const k of grid.get(cell(x + i * STEP, z + j * STEP)) || []) f(k);
+    }
+  };
+  for (const r of roads) {
+    if (r.k === 'secondary' || r.k === 'residential') continue;
+    let prev = -1;
+    for (let i = 0; i < r.p.length; i++) {
+      const a = r.p[Math.max(0, i - 1)],
+        b = r.p[i],
+        n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP));
+      for (let k = i ? 1 : n; k <= n; k++) {
+        const x = a[0] + ((b[0] - a[0]) * k) / n, z = a[1] + ((b[1] - a[1]) * k) / n;
+        if (Math.abs(x) > ROOM || Math.abs(z) > ROOM) {
+          prev = -1;
+          continue;
+        }
+        const me = X.push(x) - 1;
+        Z.push(z);
+        link.push([]);
+        if (prev >= 0) join(prev, me);
+        around(x, z, 3.2, (o) => o !== prev && Math.hypot(X[o] - x, Z[o] - z) < 3.2 && join(o, me));
+        const c = cell(x, z);
+        if (!grid.has(c)) grid.set(c, []);
+        grid.get(c).push(me);
+        prev = me;
+      }
+    }
+  }
+
+  const LIMIT = 150,
+    walk = (from) => {
+      const D = new Map([[from, 0]]), ring = Array.from({ length: LIMIT + 1 }, () => []);
+      ring[0].push(from);
+      for (let d = 0; d <= LIMIT; d++) {
+        for (let q = 0; q < ring[d].length; q++) {
+          const a = ring[d][q], da = D.get(a);
+          if (Math.floor(da) < d) continue;
+          for (const [b, l] of link[a]) {
+            const v = da + l;
+            if (v < LIMIT && v < (D.get(b) ?? 1e9)) {
+              D.set(b, v);
+              ring[Math.floor(v)].push(b);
+            }
+          }
+        }
+      }
+      return D;
+    };
+  const cars = roads.filter((r) => r.k === 'secondary' || r.k === 'residential');
+  const overRoad = (a, b) =>
+    cars.some((r) => r.p.some((q, i) => i && cross([X[a], Z[a]], [X[b], Z[b]], r.p[i - 1], q)));
+  const found = [];
+  for (let a = 0; a < X.length; a++) {
+    const [gx, gz] = relief.grad(X[a], Z[a]);
+    let steep = Math.hypot(gx, gz) > 0.07;
+    for (const [i, j] of [[7, 0], [-7, 0], [0, 7], [0, -7]]) {
+      steep ||= Math.hypot(...relief.grad(X[a] + i, Z[a] + j)) > 0.12;
+    }
+    if (!steep) continue;
+    let D = null;
+    around(X[a], Z[a], 46, (b) => {
+      if (b <= a) return;
+      const l = Math.hypot(X[b] - X[a], Z[b] - Z[a]);
+      if (l < 9 || l > 46) return;
+      const dh = Math.abs(at(X[a], Z[a]) - at(X[b], Z[b]));
+      if (dh < 1.1 || dh / l < 0.07) return;
+      D ||= walk(a);
+      const gain = (D.get(b) ?? LIMIT) - l;
+      if (gain < 14 || gain < l * 0.6) return;
+      found.push([gain - l * 0.4 + dh * 3, a, b, l]);
+    });
+  }
+  found.sort((p, q) => q[0] - p[0]);
+  const taken = [];
+  for (const [, a, b, l] of found) {
+    if (taken.length >= 26) break;
+    const mx = (X[a] + X[b]) / 2, mz = (Z[a] + Z[b]) / 2;
+    if (
+      shops.some((h) => nearest(h.p, mx, mz)[0] < 16) ||
+      taken.some((t) =>
+        Math.hypot(t[0] - mx, t[1] - mz) < 25 || Math.hypot(t[2] - X[a], t[3] - Z[a]) < 7 ||
+        Math.hypot(t[4] - X[b], t[5] - Z[b]) < 7
+      )
+    ) continue;
+
+    let close = 0;
+    for (let t = 4; t < l - 4; t += 2) {
+      const x = X[a] + ((X[b] - X[a]) * t) / l, z = Z[a] + ((Z[b] - Z[a]) * t) / l;
+      let d = 9;
+      around(x, z, 4, (k) => d = Math.min(d, Math.hypot(X[k] - x, Z[k] - z)));
+      if (d < 3.4) close++;
+    }
+    if (close > 1 || overRoad(a, b) || blocked([X[a], Z[a]], [X[b], Z[b]])) continue;
+    taken.push([mx, mz, X[a], Z[a], X[b], Z[b]]);
+    add([[X[a], Z[a]], [X[b], Z[b]]], true);
+  }
+
+  for (const r of roads) {
+    if (r.k !== 'steps') continue;
+    const a = r.p[0], b = r.p.at(-1), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (
+      l < 7 || shops.some((h) => nearest(h.p, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2)[0] < 13) || Math.abs(a[0]) > ROOM ||
+      Math.abs(a[1]) > ROOM || r.p.length > 3
+    ) continue;
+    const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    for (const s of [1, -1]) {
+      const P = [[-2.5, 0.6], [1, 3], [l / 2, 3.5], [l - 1, 3], [l + 2.5, 0.6]].map((
+        [t, o],
+      ) => [a[0] + u[0] * t - u[1] * o * s, a[1] + u[1] * t + u[0] * o * s]);
+      if (P.slice(1).some((q, i) => blocked(P[i], q)) || houses.some((h) => nearest(h.p, ...P[2])[0] < 6)) continue;
+      if (roads.some((q) => q !== r && nearest(q.p, ...P[2])[0] < 2.6)) continue;
+      add(P, true);
+      break;
+    }
+  }
+}
+
+const side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+const cross = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+
+function besideStreet(p, D) {
+  const big = D.roads.filter((r) => r.k === 'secondary');
+  const own = p.filter((q) => Math.abs(q[0]) < HALF && Math.abs(q[1]) < HALF);
+  let l = 0;
+  for (let i = 1; i < own.length; i++) l += Math.hypot(own[i][0] - own[i - 1][0], own[i][1] - own[i - 1][1]);
+  return l > 300 && own.every((q) => big.some((r) => nearest(r.p, ...q)[0] < 20));
+}
+
+function findShortcuts(D, places = [], relief = null) {
   const near = (p) => Math.abs(p[0]) < ROOM && Math.abs(p[1]) < ROOM;
   const houses = D.buildings.filter((b) => b.p.some(near));
-  const cross = (a, b, c, d) => {
-    const side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-    return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
-  };
+  const boxes = houses.map((h) => {
+    const x = h.p.map((q) => q[0]), z = h.p.map((q) => q[1]);
+    return [h.p, Math.min(...x) - 1.2, Math.max(...x) + 1.2, Math.min(...z) - 1.2, Math.max(...z) + 1.2];
+  });
   const blocked = (a, b) => {
     for (const f of D.fences) for (let i = 1; i < f.p.length; i++) if (cross(a, b, f.p[i - 1], f.p[i])) return true;
     const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.8);
     for (let i = 0; i <= n; i++) {
       const x = a[0] + ((b[0] - a[0]) * i) / n, z = a[1] + ((b[1] - a[1]) * i) / n;
-      for (const h of houses) {
+      if (WALLS.some((w) => Math.hypot(w[0] - x, w[1] - z) < 1.6)) return true;
+      for (const [ring, x0, x1, z0, z1] of boxes) {
+        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
         for (const [dx, dz] of [[0, 0], [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]]) {
-          if (inside(x + dx, z + dz, h.p)) return true;
+          if (inside(x + dx, z + dz, ring)) return true;
         }
       }
     }
     return false;
   };
   const lines = D.roads.map((r) => r.p), made = [];
-  const add = (p) => {
+  const add = (p, slope = false) => {
 
     const o = [p[0]];
     for (let i = 1; i < p.length; i++) {
@@ -41846,7 +42189,7 @@ function findShortcuts(D, places = []) {
     }
     const line = o.map((q) => q.map((v) => Math.round(v * 10) / 10));
     lines.push(line);
-    made.push({ k: 'path', p: line, trodden: true });
+    made.push({ k: 'path', p: line, trodden: true, slope });
   };
 
   const reach = (p, count, own = null) => {
@@ -41894,10 +42237,11 @@ function findShortcuts(D, places = []) {
     if (r.k !== 'footway' && r.k !== 'path' && r.k !== 'service') continue;
     for (const p of [r.p[0], r.p.at(-1)]) if (near(p)) reach(p, 1, r.p);
   }
+  if (relief) slopeTrails([...D.roads, ...made], relief, houses, blocked, add);
   return made;
 }
 
-return { findShortcuts: findShortcuts };})();
+return { besideStreet: besideStreet, findShortcuts: findShortcuts };})();
 $m["src/render/film.js"] = (() => {
 const { MOOD: MOOD } = $m["src/core/config.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
@@ -43190,7 +43534,7 @@ const { placeCars: placeCars } = $m["src/world/place-cars.js"];
 const { plantTrees: plantTrees } = $m["src/world/plant-trees.js"];
 const { placeSmall: placeSmall } = $m["src/world/place-small.js"];
 const { buildHotel: buildHotel } = $m["src/world/hotel.js"];
-const { findShortcuts: findShortcuts } = $m["src/world/shortcuts.js"];
+const { besideStreet: besideStreet, findShortcuts: findShortcuts } = $m["src/world/shortcuts.js"];
 const { buildStreetSigns: buildStreetSigns, nameStreets: nameStreets } = $m["src/world/streets.js"];
 const { makeFilm: makeFilm } = $m["src/render/film.js"];
 const { makeScene: makeScene } = $m["src/render/scene.js"];
@@ -43212,7 +43556,8 @@ D.streets ??= await fetch('./data/streets.json').then((r) => (r.ok ? r.json() : 
 await new Promise((r) => setTimeout(r, 30));
 loadRelief(D);
 D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17, 220]] });
-D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)]));
+for (const q of D.roads) if (q.k === 'footway' && besideStreet(q.p, D)) q.bike = true;
+D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)], relief));
 
 const { M, R, T, cam, scene, sky, sun, world } = await makeScene({ breath, touch, weak });
 const {
