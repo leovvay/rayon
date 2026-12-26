@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { canvas, clamp, lerp, tex } from '../core/utils.js';
+import { coarse } from '../render/lod.js';
+import { relief } from '../world/terrain.js';
 import { carGeometry, carPaint, SPECS } from './car-models.js';
 
 // Все машины двора. Далёкие рисуются пачкой, ближние становятся настоящими: салон, стёкла, колёса, вмятины, езда.
@@ -63,7 +65,6 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     qt = new THREE.Quaternion(),
     Yax = new V3(0, 1, 0),
     col = new THREE.Color(),
-    zero = new THREE.Matrix4().makeScale(0, 0, 0),
     tmp = new V3();
   const cars = list.map((c, id) => {
     const S = SPECS[c.type],
@@ -147,23 +148,96 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         det,
         lamp.off,
       ];
-    batch[t] = [g.paint, g.glass, g.whole, g.lights].map((q, i) => {
-      const im = new THREE.InstancedMesh(q, mats[i], mine.length);
-      im.userData.live = true;
-      im.castShadow = i === 0;
-      scene.add(im);
-      return im;
+    // три набора: вблизи полная модель, дальше грубее. Клетка упрощения везде около одной точки экрана
+    const n = mine.length, src = [g.paint, g.glass, g.whole, g.lights];
+    const sets = [0, 0.034, 0.09].map((cell) => {
+      const at = () =>
+          new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16).setUsage(THREE.DynamicDrawUsage),
+        body = at(),
+        win = at(),
+        tone = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      const L = src.map((q, i) => {
+        const im = new THREE.InstancedMesh(cell ? coarse(q, cell) : q, mats[i], 1);
+        im.instanceMatrix = i === 1 ? win : body;
+        if (!i) im.instanceColor = tone;
+        im.count = 0;
+        im.visible = false;
+        im.frustumCulled = false; // кого рисовать, решает cull
+        im.userData.live = true;
+        im.castShadow = i === 0;
+        scene.add(im);
+        return im;
+      });
+      return { L, body, win, tone, n: 0 };
     });
+    g.paint.computeBoundingSphere();
+    const b = batch[t] = {
+      sets,
+      M: new Float32Array(n * 16),
+      C: new Float32Array(n * 3),
+      off: new Uint8Array(n), // едет или стоит рядом настоящая машина, в пачке её нет
+      bare: new Uint8Array(n), // сгорела, стёкол нет
+      was: new Int8Array(n).fill(-2),
+      r: g.paint.boundingSphere.radius * 1.3 + g.paint.boundingSphere.center.length(),
+      dirty: true,
+    };
     mine.forEach((o, i) => {
       o.slot = i;
-      batch[t][0].setColorAt(i, col.set(o.color));
+      paint(o, o.color);
       place(o);
     });
-    for (const im of batch[t]) {
-      im.computeBoundingSphere();
-      im.frustumCulled = !mine.some((o) => o.flow);
+    b.mine = mine;
+  }
+  function paint(o, c) {
+    const b = batch[o.type];
+    col.set(c).toArray(b.C, o.slot * 3);
+    b.dirty = true;
+  }
+  // каждый кадр: в пачку попадают только машины, которые видно. all: кадр, где пекутся тени, там нужны все
+  const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere();
+  function cull(cam, all = false) {
+    if (cam) fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const b of Object.values(batch)) {
+      let same = !b.dirty;
+      b.mine.forEach((o, i) => {
+        let k = -1;
+        if (!b.off[i]) {
+          if (all) k = 0;
+          else {
+            const p = o.pos, d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
+            ball.center.set(p.x, p.y + relief.at(p.x, p.z) - relief.e0, p.z);
+            ball.radius = b.r;
+            if (d < 700 && fr.intersectsSphere(ball)) k = d < 30 ? 0 : d < 85 ? 1 : 2;
+          }
+        }
+        if (b.was[i] !== k) {
+          b.was[i] = k;
+          same = false;
+        }
+      });
+      if (same) continue;
+      b.dirty = false;
+      for (const s of b.sets) s.n = 0;
+      b.mine.forEach((o, i) => {
+        const s = b.sets[b.was[i]];
+        if (!s) return;
+        const m = b.M.subarray(i * 16, i * 16 + 16);
+        s.body.array.set(m, s.n * 16);
+        if (b.bare[i]) s.win.array.fill(0, s.n * 16, s.n * 16 + 16);
+        else s.win.array.set(m, s.n * 16);
+        s.tone.array.set(b.C.subarray(i * 3, i * 3 + 3), s.n * 3);
+        s.n++;
+      });
+      for (const s of b.sets) {
+        for (const im of s.L) {
+          im.count = s.n;
+          im.visible = s.n > 0;
+        }
+        if (s.n) s.body.needsUpdate = s.win.needsUpdate = s.tone.needsUpdate = true;
+      }
     }
   }
+  cull(null, true);
   function place(o, hide) {
     {
       const [gx, gz] = world.grad(o.pos.x, o.pos.z, 1.2);
@@ -175,11 +249,11 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         tmp.set(1, 1, 1),
       );
     }
-    for (const [i, im] of batch[o.type].entries()) {
-      im.setMatrixAt(o.slot, hide || (o.wreck && i === 1) ? zero : m4);
-      im.instanceMatrix.needsUpdate = true;
-      if (!hide && !o.flow && im.boundingSphere) im.computeBoundingSphere();
-    }
+    const b = batch[o.type];
+    m4.toArray(b.M, o.slot * 16);
+    b.off[o.slot] = hide ? 1 : 0;
+    b.bare[o.slot] = o.wreck ? 1 : 0;
+    b.dirty = true;
   }
 
   function promote(o) {
@@ -352,7 +426,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     api.sound('glass', at);
     return true;
   }
-  const api = { sound: () => {}, shake: () => {}, mine: () => null, hurt: () => {}, shadows: () => {} };
+  const api = { plow: () => 1, sound: () => {}, shake: () => {}, mine: () => null, hurt: () => {}, shadows: () => {} };
   function crash(o, u, z, nx, nz, imp) { // удар: местная точка и направление внутрь
     if (imp < 1.6) return;
     dent(o, u, 0.62, z, nx, nz, 0.5 + Math.min(0.6, imp * 0.045), Math.min(0.3, 0.02 + imp * 0.018));
@@ -371,6 +445,12 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   }
   function collide(o) {
     const s = Math.sin(o.a), c = Math.cos(o.a), R = o.S.W + 0.04, D = (o.S.f - o.S.r) / 2 - R;
+    const keep = api.plow(o);
+    if (keep < 1) {
+      o.vx *= keep;
+      o.vz *= keep;
+      if (keep < 0.9) crash(o, o.v < 0 ? o.S.r : o.S.f, 0, o.v < 0 ? 1 : -1, 0, 2.2);
+    }
     for (const d of [D, 0, -D]) {
       const x = o.pos.x + s * d, z = o.pos.z + c * d, q = { x, y: o.pos.y + 0.35, z };
       world.resolve(q, R, true);
@@ -493,8 +573,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       }
       o.open = true;
       o.st = 0;
-      batch[o.type][0].setColorAt(o.slot, col.set('#120f0d'));
-      batch[o.type][0].instanceColor.needsUpdate = true;
+      paint(o, '#120f0d');
       if (o.live) {
         o.mat.userData.u.uChar.value = 1;
         o.live.detail.material = charD;
@@ -528,8 +607,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       o.pos.copy(o.home);
       o.a = o.a0;
       o.pos.y = world.height(o.pos.x, o.pos.z, o.pos.y + 1);
-      batch[o.type][0].setColorAt(o.slot, col.set(o.color));
-      batch[o.type][0].instanceColor.needsUpdate = true;
+      paint(o, o.color);
       place(o);
       seat(o);
     },
@@ -561,8 +639,9 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       api.shadows();
     },
     show(v) {
-      for (const L of Object.values(batch)) for (const m of L) m.visible = v;
+      for (const b of Object.values(batch)) for (const s of b.sets) for (const im of s.L) im.visible = v && s.n > 0;
     },
+    cull,
     // место в салоне: водитель, рядом, сзади слева и справа
     seatK(o, k) {
       if (!k) return o.K;
@@ -599,6 +678,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       o.st = st;
       o.vx = o.vz = 0;
       o.v = sp;
+      api.plow(o);
       pose(o, dt);
       seat(o);
     }, // едет кто-то другой

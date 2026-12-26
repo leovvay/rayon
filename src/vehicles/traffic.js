@@ -374,6 +374,8 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     crowd,
     at,
     LEN,
+    LO,
+    HI,
     update(dt, t) {
       dt = Math.min(dt, 0.1);
       clock += dt;

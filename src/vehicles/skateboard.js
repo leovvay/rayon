@@ -1,7 +1,10 @@
-// Скейты и рампа: квотеры, фанбокс, труба. Олли, вращения, кикфлип, грэб, слайд, очки и рекорд на всех
+// Скейты и рампа. Своя доска всегда с собой: олли с зарядом, флипы, шовиты, грайнды по любым граням
+// (их собирает grind.js), прыжки через лестницы, пауэрслайд, очки и рекорд на всех.
+// p.y везде считается от земли, поэтому в полёте прибавляем разницу рельефа.
 import * as THREE from 'three';
 import { box, clamp, merge, paint, rod } from '../core/utils.js';
 import { rigid } from '../world/terrain.js';
+import { makeEdges } from './grind.js';
 
 export const SPOT = { x: -110, z: 236, hu: 17.6, hv: 6 };
 const HH = 1.45,
@@ -203,6 +206,8 @@ function deckMesh(i) {
   }));
 }
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), dummy = () => ({ rotation: { x: 0, y: 0, z: 0 } });
+const GRIP = 0.8, // насколько резко должен уйти склон, чтобы доска оторвалась
+  FLIP = 0.42;
 
 export function makeSkate({ scene, world, G, relief, places }) {
   buildSpot(scene, world);
@@ -212,18 +217,36 @@ export function makeSkate({ scene, world, G, relief, places }) {
     return e === null ? h : e <= y + 0.75 || y === undefined ? Math.max(h, e) : Math.max(h, BASE);
   };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), api = {}, best = { n: '', p: 0 };
-  const S = { api, best, top, boards: [] };
+  const X = SPOT.x, Z = SPOT.z, y0 = BASE;
+  const edges = makeEdges(world, [
+    [X - RAIL.u, Z + RAIL.v, RAIL.y + y0 + 0.03, X + RAIL.u, Z + RAIL.v, RAIL.y + y0 + 0.03, true],
+    [X + F.b, Z + F.v0, F.h + y0, X + F.c, Z + F.v0, F.h + y0, true],
+    [X + F.b, Z + F.v1, F.h + y0, X + F.c, Z + F.v1, F.h + y0, true],
+  ]);
+  const S = { api, best, top, boards: [], edges };
   const slope = (x, z, a, y) => {
     const e = 0.07, sx = Math.sin(a) * e, sz = Math.cos(a) * e, p = top(x + sx, z + sz), q = top(x - sx, z - sz);
     if (p !== null && q !== null) return clamp((p - q) / (2 * e), -3.2, 3.2);
     const g = world.grad(x, z);
-    return clamp((g[0] * sx + g[1] * sz) / e, -0.5, 0.5);
+    return clamp((g[0] * sx + g[1] * sz) / e, -0.8, 0.8);
   };
-  const hard = (x, z) => top(x, z) !== null || G.roadAt(x, z) > 0.3 || G.walkAt(x, z) > 0.35;
-  S.boards = places.map(([x, z, a], i) => {
+  const lay = (x, z) => relief.at(x, z);
+  const hard = (x, z) => top(x, z) !== null || G.roadAt(x, z) > 0.3 || G.walkAt(x, z) > 0.35 || onSteps(x, z) !== null;
+  // лестница под доской или null
+  const onSteps = (x, z) => {
+    for (const f of relief.flights) {
+      if (Math.abs(x - f.x) + Math.abs(z - f.z) > f.l + 4) continue;
+      const dx = f.b[0] - f.a[0], dz = f.b[1] - f.a[1], L = Math.hypot(dx, dz) || 1;
+      const s = ((x - f.a[0]) * dx + (z - f.a[1]) * dz) / L, n = Math.abs((x - f.a[0]) * dz - (z - f.a[1]) * dx) / L;
+      if (s > 0 && s < L && n < 2.2) return f;
+    }
+    return null;
+  };
+  const make = (i, x, z, a) => {
     const g = new THREE.Group(), d = new THREE.Mesh(deckMesh(i), mat);
     d.castShadow = true;
     d.position.y = 0.069;
+    d.rotation.order = 'YXZ';
     g.add(d);
     g.rotation.order = 'YXZ';
     scene.add(rigid(g));
@@ -245,32 +268,53 @@ export function makeSkate({ scene, world, G, relief, places }) {
       up: 0,
       push: 0,
       cam: 0,
+      load: 0,
+      bal: 0,
+      lean: 0,
       air: false,
       vy: 0,
       vx: 0,
       vz: 0,
       ky: 0,
       fl: 0,
+      shuv: 0,
+      grind: null,
       by: null,
     };
+    // st передаётся по сети: до 1 это наклон, дальше доля кикфлипа
     o.pose = (x, y, z, a, st) => {
-      const k = Math.atan(slope(x, z, a, y)), hh = world.height(x, z, y);
-      o.up = Math.max(0, y - hh);
-      const want = o.up > 0.12 ? 0 : k;
-      o.pitch += (want - o.pitch) * (o.up > 0.12 ? 0.12 : 0.45);
+      const gr = o.grind, hh = world.height(x, z, y);
+      o.up = gr ? 0 : Math.max(0, y - hh);
+      const want = gr
+        ? gr.pitch
+        : o.up > 0.12
+        ? (o.load > 0 ? 0 : clamp(o.vy * 0.05, -0.16, 0.2))
+        : Math.atan(slope(x, z, a, y));
+      o.pitch += (want - o.pitch) * (o.up > 0.12 ? 0.14 : 0.45);
       g.position.set(x, y, z);
       const F1 = st > 1.02 ? (st - 1.02) / 0.95 : 0;
-      g.rotation.set(-o.pitch, a, F1 ? 0 : -clamp(st, -1, 1) * 0.12);
-      d.rotation.z = F1 * Math.PI * 2;
-      d.position.y = 0.069 + Math.sin(F1 * Math.PI) * 0.12;
+      g.rotation.set(-o.pitch - (o.pop || 0), a, F1 ? 0 : gr ? gr.roll + o.bal * 0.3 : -clamp(st, -1, 1) * 0.12);
+      d.rotation.z = F1 * Math.PI * 2 * (o.heel ? -1 : 1);
+      d.rotation.y = o.shuv ? o.shuv * o.shuvN : 0;
+      d.position.y = 0.069 + Math.sin(Math.max(F1, o.shuv ? o.shuv / Math.PI : 0) * Math.PI) * 0.12;
     };
     o.drop = () => {
       const p = g.position;
-      o.v = 0;
-      o.air = false;
-      o.push = 0;
-      o.pitch = 0;
-      o.st = 0;
+      api.meter?.(null);
+      api.roll?.(0, true);
+      Object.assign(o, {
+        v: 0,
+        air: false,
+        push: 0,
+        pitch: 0,
+        st: 0,
+        load: 0,
+        bal: 0,
+        grind: null,
+        fl: 0,
+        shuv: 0,
+        pop: 0,
+      });
       const y = world.height(p.x, p.z, p.y);
       for (let i = 0; i < 12; i++) o.pose(p.x, y, p.z, o.a, 0);
     };
@@ -283,7 +327,13 @@ export function makeSkate({ scene, world, G, relief, places }) {
         ky: 0,
         air: false,
         fl: 0,
-        grind: 0,
+        shuv: 0,
+        load: 0,
+        coy: 0,
+        ps: 0,
+        bal: 0,
+        grind: null,
+        loose: null,
         cam: 0,
         was: true,
         at: performance.now(),
@@ -292,26 +342,115 @@ export function makeSkate({ scene, world, G, relief, places }) {
     };
     o.drive = (...q) => drive(o, ...q);
     g.position.set(x, world.height(x, z, 2), z);
-    o.drop();
     return o;
-  });
+  };
   const reset = (o) => {
     o.spin = 0;
     o.flips = 0;
+    o.shuvs = 0;
     o.grab = 0;
     o.slid = 0;
+    o.names = [];
     o.peak = 0;
+    o.gap = null;
     o.y0 = null;
   };
-  const lift = (o, vy, y) => {
+  S.boards = places.map(([x, z, a], i) => {
+    const o = make(i, x, z, a);
+    reset(o);
+    o.drop();
+    return o;
+  });
+  // своя доска: всегда в рюкзаке. у чужих игроков такая же своя
+  const spare = (i) => {
+    const o = make(i, 0, 0, 0);
+    reset(o);
+    o.g.visible = false;
+    return o;
+  };
+  const mine = S.mine = spare(0);
+  mine.own = true;
+  S.deck = () => spare(1 + Math.floor(Math.random() * 6));
+  S.toggle = (p, face, v, air, vy) => {
+    if (api.riding() === mine) {
+      api.leave();
+      api.sound('tick', p);
+      return;
+    }
+    mine.loose = null;
+    mine.g.visible = true;
+    mine.a = face;
+    mine.g.position.copy(p);
+    api.mount(mine);
+    mine.v = clamp(v, 0, 7);
+    if (air) {
+      lift(mine, vy, p.y + lay(p.x, p.z));
+      mine.vx = Math.sin(face) * mine.v;
+      mine.vz = Math.cos(face) * mine.v;
+    }
+    api.sound('bat', p);
+  };
+  mine.stow = () => {
+    if (!mine.loose) mine.g.visible = false;
+  };
+  const lift = (o, vy, Y) => {
     o.air = true;
     o.vy = vy;
-    if (o.y0 === null) o.y0 = y;
+    o.vert = false;
+    if (o.y0 === null) o.y0 = Y;
+    o.peakY = Math.max(o.peakY ?? -1e9, Y);
   };
   const bail = (o, t) => {
-    const vx = o.air ? o.vx : Math.sin(o.h) * o.v, vz = o.air ? o.vz : Math.cos(o.h) * o.v;
+    const go = o.air
+      ? [o.vx, o.vz]
+      : o.grind
+      ? [Math.sin(o.h) * o.gv, Math.cos(o.h) * o.gv]
+      : [Math.sin(o.h) * o.v, Math.cos(o.h) * o.v];
+    const [vx, vz] = go, vy = o.air ? o.vy : 0, y = o.g.position.y;
+    o.loose = { vx: vx * 0.85, vz: vz * 0.85, vy: 1.6, w: (Math.random() - 0.5) * 9, r: 7 + Math.random() * 6, t: 0 };
     api.leave();
-    api.floor(clamp(vx, -6, 6) * 0.8, clamp(vz, -6, 6) * 0.8, t);
+    o.g.position.y = y;
+    api.floor(clamp(vx, -8, 8) * 0.8, clamp(vz, -8, 8) * 0.8, t, vy);
+  };
+  // доска без хозяина: катится, кувыркается, ложится
+  S.update = (dt) => {
+    for (const o of [mine, ...S.boards]) {
+      const q = o.loose;
+      if (!q) continue;
+      q.t += dt;
+      const p = o.g.position, e = lay(p.x, p.z);
+      p.x += q.vx * dt;
+      p.z += q.vz * dt;
+      const x = p.x, z = p.z;
+      world.resolve(p, 0.14);
+      if (Math.hypot(p.x - x, p.z - z) > 0.01) {
+        q.vx *= -0.35;
+        q.vz *= -0.35;
+      }
+      p.y += e - lay(p.x, p.z);
+      q.vy -= G0 * dt;
+      p.y += q.vy * dt;
+      const h = world.height(p.x, p.z, p.y + 0.2);
+      if (p.y <= h) {
+        p.y = h;
+        if (q.vy < -1.4) api.sound('bat', p);
+        q.vy = q.vy < -1.4 ? -q.vy * 0.32 : 0;
+        const k = Math.exp(-dt * 0.9);
+        q.vx *= k;
+        q.vz *= k;
+        q.w *= Math.exp(-dt * 3);
+        q.r *= Math.exp(-dt * 9);
+        o.d.rotation.z += wrap(-o.d.rotation.z) * Math.min(1, dt * 10);
+      } else o.d.rotation.z += q.r * dt;
+      o.a = o.g.rotation.y = wrap(o.g.rotation.y + q.w * dt);
+      o.g.rotation.x = -Math.atan(slope(p.x, p.z, o.a, p.y));
+      o.g.rotation.z = 0;
+      if (q.t > 7 || (q.t > 1 && q.vx ** 2 + q.vz ** 2 < 0.02 && !q.vy)) {
+        o.loose = null;
+        o.d.rotation.z = 0;
+        if (o === mine) q.end = true;
+      }
+    }
   };
   const score = (o) => {
     const L = [];
@@ -322,18 +461,25 @@ export function makeSkate({ scene, world, G, relief, places }) {
       n += turns * 120;
     }
     if (o.flips) {
-      L.push(o.flips > 1 ? 'кикфлип x' + o.flips : 'кикфлип');
+      L.push(o.flips > 1 ? 'флип x' + o.flips : o.heel ? 'хилфлип' : 'кикфлип');
       n += o.flips * 180;
+    }
+    if (o.shuvs) {
+      L.push(o.shuvs > 1 ? 'шовит x' + o.shuvs : 'шовит');
+      n += o.shuvs * 140;
     }
     if (o.grab > 0.2) {
       L.push('грэб');
       n += Math.round(o.grab * 200);
     }
-    if (o.slid > 0.25) {
-      L.push('слайд');
-      n += Math.round(o.slid * 260);
+    if (o.slid > 0.12) {
+      L.push(...o.names);
+      n += Math.round(60 + o.slid * 260);
     }
-    if (o.peak > 0.9) {
+    if (o.gap && o.gap.fall > 0.7) {
+      L.push(`через лестницу, ${o.gap.fall.toFixed(1).replace('.', ',')} м`);
+      n += Math.round(150 + o.gap.fall * 170);
+    } else if (o.peak > 0.9) {
       L.push('вылет ' + o.peak.toFixed(1).replace('.', ',') + ' м');
       n += Math.round(o.peak * 110);
     }
@@ -360,166 +506,349 @@ export function makeSkate({ scene, world, G, relief, places }) {
     }
     if (Math.hypot(o.x - p.x, o.z - p.z) < 70) api.say(who + ' сделал трюк на ' + n + (rec ? ', это рекорд' : ''));
   };
-  function land(o, p, h, hit) {
-    const sn0 = slope(p.x, p.z, o.h, p.y), c = 1 / Math.hypot(1, sn0), sn = sn0 * c, hs = Math.hypot(o.vx, o.vz);
+  function land(o, p, h) {
+    const hs = Math.hypot(o.vx, o.vz);
+    if (hs > 0.6 && !o.vert) { // куда летел, туда и катится
+      const n = Math.atan2(o.vx, o.vz);
+      o.off += wrap(o.h - n);
+      o.h = n;
+    }
+    const sn0 = slope(p.x, p.z, o.h, p.y), c = 1 / Math.hypot(1, sn0), sn = sn0 * c;
+    const hit = Math.max(0, (sn0 * hs - o.vy) * c); // удар поперёк земли: на склон мягко, на ровное жёстко
     p.y = h;
     o.air = false;
     const r = wrap(o.a - o.h), odd = Math.abs(r) > Math.PI / 2, err = Math.abs(odd ? wrap(r - Math.PI) : r);
-    if (hs > 0.2 || o.vert) o.v = Math.max(0, hs * c - hit * sn * 0.96);
-    o.vert = false;
+    if (hs > 0.2 || o.vert) o.v = Math.max(0, hs * c + o.vy * sn * 0.96);
+    o.vert = o.side = false;
     api.sound('bat', p);
-    api.shake(clamp(hit * 0.05, 0, 0.35));
-    o.ky = 0;
-    if ((o.fl > 0 && o.fl < 0.8) || err > 0.95 || hit > 9.5) {
-      bail(o, o.fl > 0 && o.fl < 0.8 ? 'не докрутил флип' : err > 0.95 ? 'криво приземлился' : 'высоковато');
+    if (hit > 6) api.sound('thump', p);
+    api.shake(clamp(hit * 0.05, 0, 0.45));
+    o.ky = sn * o.v;
+    o.squat = clamp(hit * 0.11, 0.2, 1);
+    const raw = (o.fl > 0 && o.fl < 0.78) || (o.shuv > 0 && o.shuv < 2.4);
+    if (raw || err > 0.95 || hit > 11.5) {
+      bail(o, raw ? 'не докрутил доску' : err > 0.95 ? 'криво приземлился' : 'высоковато');
       return true;
     }
-    if (o.fl) {
-      o.flips++;
-      o.fl = 0;
-    }
+    if (o.fl) o.flips++;
+    if (o.shuv) o.shuvs++;
+    o.fl = o.shuv = 0;
+    o.v *= 1 - clamp(err * 0.35 + (hit - 7) * 0.05, 0, 0.5);
     o.off = odd ? Math.PI : 0;
-    o.fix = wrap(o.a - o.h - o.off);
+    if (o.y0 !== null && o.gap) o.gap.fall = o.y0 - p.y - lay(p.x, p.z);
     score(o);
     reset(o);
+    o.peakY = undefined;
+    return false;
+  }
+  const pop = (o, p, up) => {
+    o.side = false;
+    lift(o, up, p.y + lay(p.x, p.z));
+    o.load = 0;
+    o.pop = 0.55;
+    api.sound('bat', p);
+  };
+  const POP = (o) => 3.5 + o.load * 2.3; // тап: полметра, полный заряд: метр шестьдесят
+  function lock(o, q, f, s, p) { // сел на грань
+    const { e, dir } = q,
+      h = Math.atan2(e.ux * dir, e.uz * dir),
+      r = wrap(o.a - h),
+      side = Math.abs(Math.sin(r)) > 0.62;
+    o.gv = Math.max(1.6, Math.hypot(o.vx, o.vz) * (0.55 + 0.45 * q.along));
+    const near = side ? Math.sign(Math.sin(r)) * Math.PI / 2 : Math.abs(r) > Math.PI / 2 ? Math.PI : 0;
+    o.grind = { e, s: q.s, dir, near, pitch: 0, roll: 0, side };
+    o.cam += wrap(h - o.h);
+    o.h = h;
+    o.air = false;
+    if (o.fl > 0.5) o.flips++;
+    if (o.shuv > 1.6) o.shuvs++;
+    o.fl = o.shuv = 0;
+    o.bal = clamp(wrap(r - near) * 0.35, -0.3, 0.3) || 0.06;
+    o.bv = 0;
+    const nm = side ? 'бордслайд' : f > 0.4 ? 'ноузграйнд' : f < -0.4 ? '5-0' : '50-50';
+    o.grind.tip = side ? 0 : f > 0.4 ? -0.2 : f < -0.4 ? 0.2 : 0;
+    if (!o.names.includes(nm)) o.names.push(nm);
+    api.sound(e.steel ? 'steel' : 'bat', p);
+    api.shake(0.12);
+  }
+  const at = new THREE.Vector3();
+  function grind(o, dt, s, p, tap, rel) {
+    const q = o.grind;
+    let e = q.e;
+    const H = (k) => {
+      const w = clamp(k, 0, e.l);
+      return e.ay + ((e.by - e.ay) * w) / e.l + lay(e.ax + e.ux * w, e.az + e.uz * w);
+    };
+    const sl = ((H(q.s + 0.2) - H(q.s - 0.2)) / 0.4) * q.dir, c = 1 / Math.hypot(1, sl);
+    o.gv += (-9.8 * sl * c - (q.side ? 1 : 0.7) * (e.steel ? 0.5 : 1.5)) * dt;
+    q.s += q.dir * o.gv * c * dt;
+    o.slid += dt;
+    // равновесие: чем дольше едешь, тем сильнее тянет, A и D держат
+    const k = 1.5 + o.slid * 0.55;
+    o.bv += (o.bal * k + (Math.random() - 0.5) * 1.6 - s * 6) * dt;
+    o.bv *= Math.exp(-dt * 1.1);
+    o.bal += o.bv * dt;
+    api.meter(o.bal);
+    let end = false;
+    if (q.s < 0 || q.s > e.l) {
+      const y = q.dir > 0 ? e.by : e.ay, n = edges.next(e, q.dir, y);
+      if (n) {
+        const over = q.s < 0 ? -q.s : q.s - e.l, h = Math.atan2(n.e.ux * n.dir, n.e.uz * n.dir);
+        e = q.e = n.e;
+        q.dir = n.dir;
+        q.s = n.dir > 0 ? over : e.l - over;
+        const da = wrap(h - o.h);
+        o.h = h;
+        o.a = wrap(o.a + da);
+        o.cam += da;
+      } else end = true;
+    }
+    const w = clamp(q.s, 0, e.l), ox = p.x, oz = p.z, eb = lay(ox, oz);
+    const gx = e.ax + e.ux * w, gz = e.az + e.uz * w, m = Math.min(1, dt * 16);
+    p.x = ox + Math.sin(o.h) * o.gv * c * dt;
+    p.z = oz + Math.cos(o.h) * o.gv * c * dt;
+    p.x += (gx - p.x) * m;
+    p.z += (gz - p.z) * m;
+    const Y = e.ay + ((e.by - e.ay) * w) / e.l - 0.028;
+    p.y += eb - lay(p.x, p.z);
+    p.y += (Y - p.y) * Math.min(1, dt * 26);
+    q.pitch = q.side ? 0 : (Math.atan(sl) + q.tip) * Math.cos(q.near);
+    q.roll = q.side ? -Math.atan(sl) * Math.sign(Math.sin(q.near)) : 0;
+    o.a = wrap(o.a + wrap(o.h + q.near - o.a) * Math.min(1, dt * 14));
+    if (Math.random() < dt * 26) api.sparks(p, o.h, o.gv, e.steel);
+    // впереди стена или столб
+    at.set(p.x + Math.sin(o.h) * 0.3, p.y + 0.08, p.z + Math.cos(o.h) * 0.3);
+    const ax = at.x, az = at.z;
+    world.resolve(at, 0.1);
+    if (Math.hypot(at.x - ax, at.z - az) > 0.07) {
+      if (o.gv > 4.5) return bail(o, 'влетел'), true;
+      end = true;
+    }
+    if (Math.abs(o.bal) > 1) return bail(o, 'потерял равновесие'), true;
+    if (end || rel || tap || o.gv < 0.5) {
+      const vy = o.gv * sl * c, jump = rel || tap;
+      o.vx = Math.sin(o.h) * o.gv * c;
+      o.vz = Math.cos(o.h) * o.gv * c;
+      if (!end || s) { // в сторону: куда жмёшь, а если никуда, то куда клонит
+        const k2 = s || Math.sign(o.bal), n = s ? 1.7 : 1;
+        o.vx -= Math.cos(o.h) * k2 * n;
+        o.vz += Math.sin(o.h) * k2 * n;
+      }
+      o.side = q.side;
+      o.grind = null;
+      lift(o, vy + (jump ? POP(o) : 0.5), p.y + lay(p.x, p.z));
+      o.noGrab = jump ? 0.3 : 0.22;
+      o.load = 0;
+      api.meter(null);
+      if (jump) {
+        o.pop = 0.4;
+        api.sound('bat', p);
+      }
+    }
+    return false;
+  }
+  function roll(o, dt, f, s, run, p, low, rel) {
+    const steps = onSteps(p.x, p.z), good = hard(p.x, p.z), M = good ? (run ? 8.6 : 6.2) : 2;
+    const k0 = slope(p.x, p.z, o.h, p.y);
+    let push = false;
+    // толчки ногой: доска рвётся вперёд рывками, а не как машина
+    if (f > 0 && o.v < M && Math.abs(k0) < 0.22 && !steps) {
+      const beat = o.push > 0.12 && o.push < 0.5 ? 2.5 : 0.12;
+      o.v = Math.min(M, o.v + (good ? (run ? 4.6 : 3.7) : 2.2) * beat * f * dt);
+      push = true;
+    } else if (f < 0) o.v -= Math.sign(o.v) * Math.min(Math.abs(o.v), 7 * dt);
+    else o.v -= Math.sign(o.v) * Math.min(Math.abs(o.v), (0.1 + Math.abs(o.v) * 0.03) * dt);
+    if (!good) o.v *= Math.exp(-dt * Math.max(0, Math.abs(o.v) - 1.6) * 0.9);
+    // пауэрслайд: C на ходу, доска боком, резина визжит
+    const slip = low && o.v > 1.8 && !steps;
+    if (slip && !o.ps) o.psd = s ? -Math.sign(s) : 1;
+    o.ps = clamp((o.ps || 0) + (slip ? 7 : -7) * dt, 0, 1);
+    if (o.ps > 0.4) {
+      o.v -= Math.min(o.v, 7.5 * o.ps * dt);
+      if (Math.random() < dt * 14) api.dust(p);
+    }
+    o.st += (s - o.st) * Math.min(1, dt * 8);
+    const sp = Math.abs(o.v);
+    const da = -o.st * dt * clamp(sp / 1.5, 0.35, 1) * (2.8 - clamp(sp / 9, 0, 1) * 1.5) * (1 + o.ps * 0.8);
+    o.h += da;
+    api.turn(da);
+    if (rel) {
+      const vk = clamp(o.ky, -1.2, 3);
+      o.vx = Math.sin(o.h) * o.v;
+      o.vz = Math.cos(o.h) * o.v;
+      pop(o, p, POP(o) + vk);
+      return [push, false];
+    }
+    if (steps) { // по ступеням: трясёт, вверх не въехать
+      const up = k0 * Math.sign(o.v) > 0.1;
+      if (up && sp > 3.6) return bail(o, 'ступеньки'), [push, true];
+      o.v *= Math.exp(-dt * (up ? 7 : 0.8));
+      o.rat = (o.rat || 0) + sp * dt;
+      if (o.rat > 0.34) {
+        o.rat = 0;
+        api.sound('bat', p);
+        api.shake(0.28);
+      }
+      if (!up && sp > 7.7) return bail(o, 'разнесло на ступеньках'), [push, true];
+    }
+    const N = Math.max(1, Math.ceil((sp * dt) / 0.05)), e = dt / N;
+    for (let i = 0; i < N && !o.air; i++) {
+      const k = slope(p.x, p.z, o.h, p.y), c = 1 / Math.hypot(1, k), was = o.v;
+      o.v -= 9.8 * k * c * e;
+      const u0 = p.x - X, vv = p.z - Z, ox = p.x, oz = p.z;
+      p.x += Math.sin(o.h) * o.v * c * e;
+      p.z += Math.cos(o.h) * o.v * c * e;
+      const u1 = p.x - X;
+      if (was > 0 && o.v <= 0 && Math.abs(k) > 0.15) { // не доехал до верха: катится обратно
+        o.h += Math.PI;
+        o.off += Math.PI;
+        o.v = -o.v;
+        o.cam += Math.PI;
+      }
+      if (Math.abs(vv) < WV && Math.abs(u0) < LIP && Math.abs(u1) >= LIP && o.v > 1.6) { // вылет с кромки вверх и обратно в рампу
+        const q = Math.sign(u1);
+        lift(o, o.v * (TT / RR) + o.load * 1.2, HH + BASE + lay(p.x, p.z));
+        o.load = 0;
+        o.vert = true;
+        o.vx = -q * 0.5;
+        o.vz = Math.cos(o.h) * o.v * 0.4;
+        p.x = X + q * (LIP - 0.03);
+        p.y = HH + BASE;
+        const n = Math.atan2(-q * Math.max(1.2, o.v * 0.5), o.vz);
+        o.cam += wrap(n - o.h);
+        o.h = n;
+        api.sound('tick', p);
+        break;
+      }
+      const wx = p.x, wz = p.z;
+      world.resolve(p, 0.28, false);
+      const d = Math.hypot(p.x - ox, p.z - oz), w = Math.abs(o.v) * c * e;
+      if (w > 0.004 && d < w * 0.55) {
+        if (Math.abs(o.v) > 4.2) return bail(o, 'влетел'), [push, true];
+        o.v *= -0.2;
+      } else if (Math.hypot(p.x - wx, p.z - wz) > 0.002 && w > 0.004) { // чиркнул по стене: едет вдоль неё
+        const n = Math.atan2(p.x - ox, p.z - oz), t = wrap(n - o.h);
+        if (Math.abs(t) < 0.8 && o.v > 0) {
+          o.h += t * 0.25;
+          o.v *= 0.995;
+        }
+      }
+      const h = world.height(p.x, p.z, p.y + 0.3);
+      if (h - p.y > 0.2 && top(p.x, p.z) === null) {
+        if (Math.abs(o.v) > 4.5) return bail(o, 'споткнулся о ступеньку'), [push, true];
+        o.v *= 0.5;
+        o.squat = 0.5;
+      }
+      // земля ушла из-под колёс быстрее, чем доска успевает падать: полетел
+      const on = onSteps(p.x, p.z), edge = on && !o.on && o.v > 3.4 && slope(p.x, p.z, o.h, p.y) < -0.08; // верхняя ступень: пол обрывается
+      o.on = !!on;
+      const k1 = slope(p.x, p.z, o.h, p.y),
+        c1 = 1 / Math.hypot(1, k1),
+        ky = k1 * c1 * o.v,
+        spot = top(p.x, p.z) !== null;
+      const kink = spot ? h < p.y + o.ky * e - 0.004 && o.ky > 0.5 : o.v > 2.4 && (o.ky - ky > GRIP || edge);
+      if (kink || p.y - h > 0.1) {
+        lift(o, Math.max(spot ? 0 : -0.4, o.ky), p.y + lay(ox, oz));
+        o.coy = 0.16;
+        p.y = Math.max(p.y, h);
+        o.vx = Math.sin(o.h) * o.v * c;
+        o.vz = Math.cos(o.h) * o.v * c;
+      } else {
+        o.ky = spot ? (h - p.y) / e : Math.max(ky, o.ky - 12 * e);
+        p.y = h;
+      }
+    }
+    o.a = wrap(o.a + wrap(o.h + o.off + o.ps * (o.psd || 0) * 1.4 - o.a) * Math.min(1, dt * 14));
+    return [push, false];
+  }
+  function fly(o, dt, f, s, p, tap, rel, low) {
+    if (o.coy > 0 && rel) { // опоздал с прыжком на кромке: засчитываем
+      o.vy = Math.max(o.vy, 0) + POP(o);
+      o.load = o.coy = 0;
+      o.pop = 0.5;
+      api.sound('bat', p);
+    }
+    o.coy = Math.max(0, (o.coy || 0) - dt);
+    o.noGrab = Math.max(0, (o.noGrab || 0) - dt);
+    const N = Math.max(1, Math.ceil(Math.max(Math.hypot(o.vx, o.vz), Math.abs(o.vy)) * dt / 0.07)), e = dt / N;
+    const da = -s * 6.6 * dt;
+    o.a = wrap(o.a + da);
+    o.spin += da;
+    // не крутишь: ноги сами доворачивают доску по ходу, после бордслайда быстрее
+    const hv = Math.hypot(o.vx, o.vz);
+    if (!s && (hv > 1 || o.vert)) {
+      const r = wrap(o.a - (o.vert ? o.h : Math.atan2(o.vx, o.vz))),
+        to = Math.abs(r) > Math.PI / 2 ? wrap(r - Math.PI) : r;
+      if (o.side || (o.vy < 0 && Math.abs(to) < 1.25)) {
+        o.a = wrap(o.a - Math.sign(to) * Math.min(Math.abs(to), dt * (o.side ? 7 : 2.6)));
+      }
+    }
+    o.st = 0;
+    if (tap && !o.fl && !o.shuv && !o.coy) {
+      if (f < -0.4) o.shuv = 0.01, o.shuvN = s < 0 ? -1 : 1;
+      else {
+        o.fl = 0.02;
+        o.heel = f > 0.4;
+      }
+      api.sound('swing', p);
+    }
+    if (o.fl && (o.fl += dt / FLIP) >= 1) {
+      o.flips++;
+      o.fl = 0;
+      api.sound('tick', p);
+    }
+    if (o.shuv && (o.shuv += (dt / 0.4) * Math.PI) >= Math.PI) {
+      o.shuvs++;
+      o.shuv = 0;
+      api.sound('tick', p);
+    }
+    if (low) o.grab += dt;
+    const st = onSteps(p.x, p.z);
+    if (st) o.gap ||= { fall: 0 };
+    for (let i = 0; i < N; i++) {
+      const e0 = lay(p.x, p.z);
+      o.vy -= G0 * e;
+      p.x += o.vx * e;
+      p.z += o.vz * e;
+      const wx = p.x, wz = p.z;
+      world.resolve(p, 0.24, false);
+      const px = p.x - wx, pz = p.z - wz, d = Math.hypot(px, pz);
+      if (d > 0.004) { // стена гасит скорость поперёк себя
+        const nx = px / d, nz = pz / d, vn = o.vx * nx + o.vz * nz;
+        if (vn < -4.6) return bail(o, 'в стену'), true;
+        if (vn < 0) {
+          o.vx -= nx * vn * 1.15;
+          o.vz -= nz * vn * 1.15;
+        }
+      }
+      p.y += e0 - lay(p.x, p.z) + o.vy * e;
+      const Y = p.y + lay(p.x, p.z);
+      o.peak = Math.max(o.peak, Y - o.y0);
+      const h = world.height(p.x, p.z, p.y + 0.3), hs = Math.hypot(o.vx, o.vz);
+      if (!o.vert && !o.noGrab && !(o.fl && o.fl < 0.5) && o.vy < 1.2) {
+        const q = edges.snap(p.x, p.y, p.z, o.vx, o.vz);
+        if (q && q.e.ay > h + 0.1) return lock(o, q, f, s, p), false;
+      }
+      const kg = hs > 0.3 ? slope(p.x, p.z, Math.atan2(o.vx, o.vz), p.y) * hs : 0;
+      if (p.y <= h && o.vy <= kg + 0.01) return land(o, p, h);
+      if (p.y < h) p.y = h;
+    }
     return false;
   }
   function drive(o, dt, f, s, run, p, space, low) {
-    const tap = space && !o.was;
+    const tap = space && !o.was, rel = !space && o.was && o.load > 0;
     o.was = space;
-    const max = run ? 8.2 : 6;
-    let push = false;
     dt = Math.min(dt, 0.05);
-    if (!o.air && !o.grind) {
-      const good = hard(p.x, p.z), M = good ? max : 2;
-      const flat = Math.abs(slope(p.x, p.z, o.h, p.y)) < 0.12;
-      if (f > 0 && o.v < M && flat) {
-        o.v = Math.min(M, o.v + (good ? 3.6 : 2) * f * dt);
-        push = true;
-      } else if (f < 0) o.v -= Math.sign(o.v) * Math.min(Math.abs(o.v), 7 * dt);
-      else o.v -= Math.sign(o.v) * Math.min(Math.abs(o.v), (0.12 + Math.abs(o.v) * 0.035) * dt);
-      if (!good) o.v *= Math.exp(-dt * Math.max(0, Math.abs(o.v) - 1.6) * 0.9);
-      o.st += (s - o.st) * Math.min(1, dt * 8);
-      const da = -o.st * dt * clamp(Math.abs(o.v) / 1.5, 0.35, 1) * (2.7 - clamp(Math.abs(o.v) / 8, 0, 1) * 1.1);
-      o.h += da;
-      api.turn(da);
-      if (tap) {
-        lift(o, 3.7 + clamp(o.ky, -0.5, 3), p.y);
-        o.vx = Math.sin(o.h) * o.v;
-        o.vz = Math.cos(o.h) * o.v;
-        api.sound('bat', p);
-      } else {
-        const N = Math.max(1, Math.ceil((Math.abs(o.v) * dt) / 0.05)), e = dt / N;
-        for (let i = 0; i < N && !o.air; i++) {
-          const k = slope(p.x, p.z, o.h, p.y), c = 1 / Math.hypot(1, k), was = o.v;
-          o.v -= 9.8 * k * c * e;
-          const u0 = p.x - SPOT.x, vv = p.z - SPOT.z, ox = p.x, oz = p.z;
-          p.x += Math.sin(o.h) * o.v * c * e;
-          p.z += Math.cos(o.h) * o.v * c * e;
-          const u1 = p.x - SPOT.x;
-          if (was > 0 && o.v <= 0 && Math.abs(k) > 0.15) {
-            o.h += Math.PI;
-            o.off += Math.PI;
-            o.v = -o.v;
-            o.cam += Math.PI;
-          } // не доехал до верха: катится обратно
-          if (Math.abs(vv) < WV && Math.abs(u0) < LIP && Math.abs(u1) >= LIP && o.v > 1.6) { // вылет с кромки вверх и обратно в рампу
-            const q = Math.sign(u1);
-            lift(o, o.v * (TT / RR), HH + BASE);
-            o.vert = true;
-            o.vx = -q * 0.5;
-            o.vz = Math.cos(o.h) * o.v * 0.4;
-            p.x = SPOT.x + q * (LIP - 0.03);
-            p.y = HH + BASE;
-            const n = Math.atan2(-q * Math.max(1.2, o.v * 0.5), o.vz);
-            o.cam += wrap(n - o.h);
-            o.h = n;
-            api.sound('tick', p);
-            break;
-          }
-          world.resolve(p, 0.28, false);
-          const d = Math.hypot(p.x - ox, p.z - oz), w = Math.abs(o.v) * c * e;
-          if (w > 0.004 && d < w * 0.55) {
-            if (Math.abs(o.v) > 4.2) {
-              bail(o, 'влетел');
-              return 0;
-            }
-            o.v *= -0.2;
-          }
-          const h = world.height(p.x, p.z, p.y + 0.3), y = p.y + o.ky * e;
-          if (h - p.y > 0.24 && top(p.x, p.z) === null) {
-            if (Math.abs(o.v) > 4.5) {
-              bail(o, 'споткнулся о бордюр');
-              return 0;
-            }
-            o.v *= 0.5;
-          }
-          if ((o.ky > 0.5 && y - h > 0.004) || p.y - h > 0.22) {
-            lift(o, Math.max(0, o.ky), p.y);
-            p.y = Math.max(y, h);
-            o.vx = Math.sin(o.h) * o.v * c;
-            o.vz = Math.cos(o.h) * o.v * c;
-          } else {
-            o.ky = (h - p.y) / e;
-            p.y = h;
-          }
-        }
-      }
-      const r = wrap(o.h + o.off - o.a);
-      o.a = wrap(o.a + r * Math.min(1, dt * 14));
-    } else if (o.grind) {
-      const u = p.x - SPOT.x;
-      o.slid += dt;
-      o.gv -= Math.sign(o.gv) * 0.6 * dt;
-      p.x += o.gv * dt;
-      p.z = SPOT.z + RAIL.v;
-      p.y = RAIL.y + BASE;
-      if (Math.random() < 0.25) api.sound('steel', p);
-      if (Math.abs(u) > RAIL.u || tap || Math.abs(o.gv) < 0.4) {
-        o.grind = 0;
-        o.air = true;
-        o.vy = tap ? 3.2 : 0.7;
-        o.vx = o.gv;
-        o.vz = 0;
-      }
-    } else {
-      o.vy -= G0 * dt;
-      const N = Math.max(1, Math.ceil((Math.hypot(o.vx, o.vz) * dt) / 0.08));
-      for (let i = 0; i < N; i++) {
-        p.x += (o.vx * dt) / N;
-        p.z += (o.vz * dt) / N;
-        world.resolve(p, 0.28, false);
-      }
-      p.y += o.vy * dt;
-      o.peak = Math.max(o.peak, p.y - o.y0);
-      const da = -s * 6.6 * dt;
-      o.a = wrap(o.a + da);
-      o.spin += da;
-      o.st = 0;
-      if (tap && !o.fl) {
-        o.fl = 0.02;
-        api.sound('swing', p);
-      }
-      if (o.fl) o.fl = Math.min(1, o.fl + dt / 0.42);
-      if (o.fl >= 1) {
-        o.flips++;
-        o.fl = 0;
-      }
-      if (low) o.grab += dt;
-      const h = world.height(p.x, p.z, p.y + 0.3), u = p.x - SPOT.x, dv = p.z - SPOT.z - RAIL.v;
-      if (
-        o.vy < 0.6 && !o.vert && Math.abs(u) < RAIL.u && Math.abs(dv) < 0.42 && p.y > RAIL.y + BASE - 0.12 &&
-        p.y < RAIL.y + BASE + 0.16 && Math.abs(o.vx) > 1.2
-      ) {
-        o.grind = 1;
-        o.gv = o.vx * 1.02;
-        o.h = o.vx > 0 ? Math.PI / 2 : -Math.PI / 2;
-        api.sound('steel', p);
-        if (o.fl) {
-          o.flips++;
-          o.fl = 0;
-        }
-      } else if (p.y <= h && o.vy <= 0) { if (land(o, p, h, -o.vy)) return 0; }
+    let push = false, out = false;
+    if (space && (tap || o.load > 0) && (!o.air || o.coy > 0)) o.load = Math.min(1, Math.max(o.load, 0.01) + dt / 0.55);
+    else if (o.air && !o.coy && !rel) o.load = 0;
+    if (o.grind) out = grind(o, dt, s, p, false, rel);
+    else if (o.air) out = fly(o, dt, f, s, p, tap, rel, low);
+    else [push, out] = roll(o, dt, f, s, run, p, low, rel);
+    if (out) {
+      api.meter(null);
+      api.roll(0, true);
+      return 0;
     }
     if (o.cam) {
       const q = o.cam * Math.min(1, dt * 4.5);
@@ -527,12 +856,14 @@ export function makeSkate({ scene, world, G, relief, places }) {
       api.turn(q);
     }
     o.push = push ? (o.push + dt / 0.95) % 1 : Math.max(0, o.push > 0.5 ? 0 : o.push - dt * 3);
+    o.pop = Math.max(0, (o.pop || 0) - dt * 3.2);
+    o.squat = Math.max(0, (o.squat || 0) - dt * 2.6);
     o.low = low && o.air;
     o.st = o.fl ? 1.02 + o.fl * 0.95 : clamp(o.st, -1, 1);
     o.pose(p.x, p.y, p.z, o.a, o.st);
-    if (o.fl) o.st = 1.02 + o.fl * 0.95;
     const sp = o.air ? Math.hypot(o.vx, o.vz) : Math.abs(o.grind ? o.gv : o.v);
-    api.roll(o.air ? 0 : sp, hard(p.x, p.z));
+    if (o.grind) api.roll(sp, true, o.grind.e.steel ? 1 : 2);
+    else api.roll(o.air ? 0 : sp, hard(p.x, p.z), o.ps > 0.4 ? 2 : 0);
     return sp;
   }
   return S;
