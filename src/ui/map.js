@@ -230,6 +230,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     }
     return c;
   };
+  let room = 40; // сколько плиток помним: всё, что на экране, и немного рядом
   const TS = 200,
     TK = 2,
     tiles = new Map(),
@@ -244,7 +245,7 @@ export function makeNav({ D, city, homes, places, streets }) {
       if (!make) return null;
       c = paint(0, TK, i * TS - 0.5, j * TS - 0.5, (i + 1) * TS + 0.5, (j + 1) * TS + 0.5);
       tiles.set(k, c);
-      if (tiles.size > 40) tiles.delete(tiles.keys().next().value);
+      if (tiles.size > room) tiles.delete(tiles.keys().next().value);
       return c;
     };
   const ar = city.area;
@@ -252,8 +253,10 @@ export function makeNav({ D, city, homes, places, streets }) {
   const base = () => (whole ||= paint(0, 0.7, ar.x0, ar.z0, ar.x1, ar.z1, true));
   // рисует кусок карты в уже настроенных координатах (метры). n: сколько новых плиток можно сделать за раз
   const ground = (g, x0, z0, x1, z1, fine, n = 1) => {
-    if (!fine || n < 9) { if (!fine || whole) g.drawImage(base(), ar.x0, ar.z0, ar.x1 - ar.x0, ar.z1 - ar.z0); }
+    // пока чёткие плитки не готовы, под ними лежит общая карта: дыр не видно
+    if (!fine || n < 9) g.drawImage(base(), ar.x0, ar.z0, ar.x1 - ar.x0, ar.z1 - ar.z0);
     if (fine) {
+      room = Math.max(24, (Math.ceil((x1 - x0) / TS) + 1) * (Math.ceil((z1 - z0) / TS) + 1) + 8);
       for (let i = Math.floor(x0 / TS); i <= Math.floor(x1 / TS); i++) {
         for (let j = Math.floor(z0 / TS); j <= Math.floor(z1 / TS); j++) {
           const c = tile(i, j, n > 0);
