@@ -2,15 +2,17 @@ import * as THREE from 'three';
 
 // Дальним людям столько треугольников не нужно. Вершины остаются общими, меняется только список треугольников:
 // всё, что попало в одну клетку сетки, сливается в одну точку, а схлопнувшиеся треугольники выбрасываются.
-const done = new WeakMap(), queue = [];
+// done: полная модель → грубая, fineOf: грубая → полная. На самой фигуре ничего не храним: при копировании
+// тела userData превращается в обычный текст, и модель теряется
+const done = new WeakMap(), fineOf = new WeakMap(), queue = [];
 const CELL = 0.034;
 
-function coarse(geo) {
+export function coarse(geo, size = CELL) {
   const P = geo.attributes.position, n = P.count, src = geo.index?.array;
   const cell = new Map(), to = new Uint32Array(n);
   for (let i = 0; i < n; i++) {
-    const k = (Math.round(P.getX(i) / CELL) + 512) * 1048576 + (Math.round(P.getY(i) / CELL) + 512) * 1024 +
-      Math.round(P.getZ(i) / CELL) + 512;
+    const k = (Math.round(P.getX(i) / size) + 512) * 1048576 + (Math.round(P.getY(i) / size) + 512) * 1024 +
+      Math.round(P.getZ(i) / size) + 512;
     const first = cell.get(k);
     if (first === undefined) cell.set(k, i);
     to[i] = first ?? i;
@@ -34,13 +36,12 @@ export function detail(group, far) {
   let ready = true;
   group.traverse((m) => {
     if (!m.isMesh || m.isInstancedMesh || m.geometry.groups.length || m.geometry.morphAttributes.position) return;
-    const fine = m.userData.fine || m.geometry;
+    const fine = fineOf.get(m.geometry) || m.geometry;
     if (!far) {
       m.geometry = fine;
       return;
     }
     if (fine.attributes.position.count < 900) return;
-    m.userData.fine = fine;
     const g = done.get(fine);
     if (g) m.geometry = g;
     else {
@@ -52,5 +53,8 @@ export function detail(group, far) {
 }
 export function lodStep() {
   const g = queue.shift();
-  if (g && !done.has(g)) done.set(g, coarse(g));
+  if (!g || done.has(g)) return;
+  const q = coarse(g);
+  done.set(g, q);
+  if (q !== g) fineOf.set(q, g);
 }

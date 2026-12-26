@@ -5,6 +5,8 @@ import { TOON, TOONPOST } from './comic-style.js';
 
 export function makeFilm({ cam, touch }) {
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: touch || TOON ? 2 : 4 });
+  // глубину читает только комикс. Без него незачем каждый кадр сохранять её на видеокарте
+  rt.resolveDepthBuffer = !!TOON;
   if (TOON) rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
   const post = new THREE.ShaderMaterial({
     depthTest: false,
