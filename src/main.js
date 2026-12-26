@@ -1343,7 +1343,7 @@ function frame(dt) {
   visibility();
   if (grassOn()) lawn(cam.position, t);
   updateWeather({ t, dt, ins, audio, pixels: TH() * display.ratio });
-  talk.update(dt, p, life.sitters);
+  talk.update(dt, p, life.sitters, !editor.on);
   yard.update(t, p, cam.position, talk, audio);
   loaded();
   crew.update(dt, t);

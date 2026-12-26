@@ -6,6 +6,13 @@ export function makeCamera({ seat, cam, world, G, p, autos, life, dir, audio, ed
   const { TW, TH } = display;
   const tmp = new THREE.Vector3();
   let camD = 3;
+  // Один свободный участок у подъезда для примерки. Координаты игрока в мире остаются прежними.
+  const [sx, sz] = PLAYER.start, [tx, tz] = PLAYER.look;
+  const previewYaw = Math.atan2(sx - tx, sz - tz);
+  const fx = -Math.sin(previewYaw), fz = -Math.cos(previewYaw);
+  const x = sx + fx * 3.74, z = sz + fz * 3.74;
+  const fittingRoom = { x, z, y: world.height(x, z, .6), fx, fz, yaw: previewYaw };
+
   // Live first-launch composition. Neither the simulation nor network position is teleported.
   const openingEye = new THREE.Vector3(), openingTarget = new THREE.Vector3();
   function frameBench() {
@@ -23,7 +30,24 @@ export function makeCamera({ seat, cam, world, G, p, autos, life, dir, audio, ed
   ) {
     const { yaw, third, fly, playing } = controls;
     hero.obj.visible = (!fly && tp) || startShow;
-    if (fly) cam.position.copy(p);
+    if (editor.on) { // примерочная: камера стоит перед персонажем
+      const { x: X, y: Y, z: Z, fx, fz, yaw: angle } = fittingRoom;
+      const port = TW() < 760 && TH() > TW();
+      const hy = Y + relief.at(X, Z) - relief.at(p.x, p.z) + (editor.face ? 1.6 : .93) * hero.obj.scale.y;
+      const d = editor.face ? 1.3 : port ? 4.4 : 3.4,
+        need = editor.face ? (port ? 1 : 0.62) : port ? 5 : 2.35,
+        w = TW(),
+        h = TH(),
+        pw = Math.min(430, w * 0.52);
+      hero.obj.visible = true;
+      hero.obj.position.set(X, Y, Z);
+      hero.obj.rotation.set(0, angle + editor.rot, 0);
+      hero.update(dt, 0, t, 0, false, null);
+      cam.fov = 2 * Math.atan(need / 2 / d) * 180 / Math.PI;
+      cam.setViewOffset(w, h, port ? 0 : pw / 2, port ? h * 0.275 : 0, w, h);
+      cam.position.set(X - fx * d, hy, Z - fz * d);
+      dir.set(fx, 0, fz);
+    } else if (fly) cam.position.copy(p);
     else if (tp) {
       if (ride) face = ride.a;
       else if (((hero.gun && hero.aim) || hero.pee) && !flop) face = yaw + Math.PI;
@@ -124,7 +148,7 @@ export function makeCamera({ seat, cam, world, G, p, autos, life, dir, audio, ed
       hero.obj.rotation.y = seat.a + .18 + .11 * Math.sin(t * .47);
       hero.obj.visible = true;
       hero.update(dt, 0, t, 0, false, null);
-    } else if (!playing && !fly && !third && !q) { // на стартовом экране твой чувак стоит перед камерой
+    } else if (!editor.on && !playing && !fly && !third && !q) { // на стартовом экране твой чувак стоит перед камерой
       const fx = -Math.sin(yaw),
         fz = -Math.cos(yaw),
         k = world.ray(p.x, p.z, p.x + fx * 4.4, p.z + fz * 4.4, p.y + 1),
@@ -136,30 +160,6 @@ export function makeCamera({ seat, cam, world, G, p, autos, life, dir, audio, ed
       hero.obj.position.set(x, world.height(x, z, p.y), z);
       hero.obj.rotation.y = yaw + Math.sin(t * 0.5) * 0.35;
       hero.update(dt, 0, t, 0, false, null);
-    }
-    if (editor.on) { // примерочная: камера стоит перед персонажем
-      const fx = -Math.sin(yaw),
-        fz = -Math.cos(yaw),
-        port = TW() < 760 && TH() > TW(),
-        k0 = third || fly ? 0 : 4.4 * world.ray(p.x, p.z, p.x + fx * 4.4, p.z + fz * 4.4, p.y + 1) * 0.85,
-        X = p.x + fx * k0,
-        Z = p.z + fz * k0,
-        Y = fly ? G.height(X, Z) : world.height(X, Z, p.y),
-        hy = Y + (editor.face ? 1.6 : 0.93) * hero.obj.scale.y;
-      const want = editor.face ? 1.3 : port ? 4.4 : 3.4,
-        d = Math.min(want, Math.max(0.9, want * world.ray(X, Z, X - fx * want, Z - fz * want, Y + 1) * 0.95)),
-        need = editor.face ? (port ? 1 : 0.62) : port ? 5 : 2.35,
-        w = TW(),
-        h = TH(),
-        pw = Math.min(430, w * 0.52);
-      hero.obj.visible = true;
-      hero.obj.position.set(X, Y, Z);
-      hero.obj.rotation.set(0, yaw + editor.rot, 0);
-      hero.update(dt, 0, t, 0, false, null);
-      cam.fov = 2 * Math.atan(need / 2 / d) * 180 / Math.PI;
-      cam.setViewOffset(w, h, port ? 0 : pw / 2, port ? h * 0.275 : 0, w, h);
-      cam.position.set(X - fx * d, hy, Z - fz * d);
-      dir.set(fx, 0, fz);
     }
     autos.inside(ride?.car && !third && !fly ? ride : null);
     const handsAt = playing && !fly && !ride && !flop && !life.locked;
