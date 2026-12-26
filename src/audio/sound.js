@@ -89,6 +89,10 @@ export function makeAudio(carPos) {
     inn = 0;
   function init() {
     c = new AudioContext();
+    // айфон: играть и тогда, когда сбоку включён беззвучный режим
+    try {
+      if (navigator.audioSession?.type === 'auto') navigator.audioSession.type = 'playback';
+    } catch { /* старый телефон */ }
     top = c.createGain();
     top.gain.value = 0;
     top.connect(c.destination);
@@ -349,11 +353,16 @@ export function makeAudio(carPos) {
     get on() {
       return on;
     },
+    // после звонка, блокировки или свёрнутой вкладки телефон усыпляет звук
+    wake() {
+      if (!c || !on || c.state === 'running') return;
+      c.resume().catch(() => {});
+    },
     toggle(v = !on) {
       on = v;
       if (on && !c) init();
       if (c) {
-        if (on) c.resume();
+        if (on) this.wake();
         this.dk = 0;
         top.gain.setTargetAtTime(on ? 0.8 : 0, c.currentTime, 0.25);
       }
@@ -433,6 +442,12 @@ export function makeAudio(carPos) {
         for (let i = 0; i < 7; i++) {
           nz(1400 + Math.random() * 3200, 0.9, 'bandpass', 0.3, 0.07, i * 0.07 + Math.random() * 0.04);
         }
+      } else if (kind === 'snap') {
+        nz(900, 0.8, 'bandpass', 0.9, 0.05);
+        for (let i = 1; i < 6; i++) {
+          nz(500 + Math.random() * 2200, 1.4, 'bandpass', 0.5, 0.035, i * 0.045 + Math.random() * 0.03);
+        }
+        nz(190, 0.7, 'lowpass', 0.6, 0.16, 0.05);
       } else if (kind === 'craft') {
         nz(3800, 1.4, 'bandpass', 0.35, 0.22);
         nz(900, 2, 'bandpass', 0.5, 0.05, 0.26);
@@ -971,7 +986,7 @@ export function makeAudio(carPos) {
       }
     },
     // колёса по асфальту
-    roll(v, hard) {
+    roll(v, hard, kind = 0) { // kind: 1 скребёт по железу, 2 по бетону
       if (!on || !c) return;
       if (!rol) {
         if (!v) return;
@@ -986,8 +1001,10 @@ export function makeAudio(carPos) {
         rol = { F, g };
       }
       const t = c.currentTime;
-      rol.g.gain.setTargetAtTime(v > 0.3 ? Math.min(0.13, 0.025 + v * 0.014) * (hard ? 1 : 0.5) : 0, t, 0.05);
-      rol.F.frequency.setTargetAtTime(hard ? 420 + v * 95 : 190, t, 0.08);
+      const loud = v > 0.3 ? Math.min(0.13, 0.025 + v * 0.014) * (hard ? 1 : 0.5) * (kind ? 1.35 : 1) : 0;
+      rol.g.gain.setTargetAtTime(loud, t, kind ? 0.015 : 0.05);
+      rol.F.Q.setTargetAtTime(kind === 1 ? 5 : 0.7, t, 0.03);
+      rol.F.frequency.setTargetAtTime(kind === 1 ? 2300 + v * 160 : kind ? 1250 : hard ? 420 + v * 95 : 190, t, 0.04);
     },
     thud() {
       if (!on) return;
