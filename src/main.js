@@ -16,6 +16,8 @@ import { makeNet } from './online/net.js';
 import { makeLoose } from './gameplay/loose-objects.js';
 import { makeBoom } from './gameplay/explosions.js';
 import { makeTraffic } from './vehicles/traffic.js';
+import { makeBusRide } from './vehicles/bus-ride.js';
+import { makePhone } from './ui/phone.js';
 import { buildMarket } from './world/market.js';
 import { makeZoo } from './npc/animals.js';
 import { makeForest } from './npc/forest.js';
@@ -38,7 +40,9 @@ import { cfg, loadCfg, makeMenu } from './ui/settings.js';
 import { makeBoss } from './online/admin.js';
 import { makeSkate, SPOT } from './vehicles/skateboard.js';
 import { setStyle, TOON } from './render/comic-style.js';
+import { makeBreakable } from './world/breakable.js';
 import { inside } from './world/collision.js';
+import { makeOrchard } from './world/orchard.js';
 import { buildSteps, loadRelief, relief, rigid } from './world/terrain.js';
 import { buildHouses } from './world/build-houses.js';
 import { placeCars } from './world/place-cars.js';
@@ -104,7 +108,7 @@ const { autos, beacons, blackCar, carP, fx, lotG, r } = await placeCars({
   touch,
   world,
 });
-const { city, forest, lawn, near, shops, trees } = await plantTrees({
+const { city, forest, garden, lawn, near, shops, trees } = await plantTrees({
   D,
   G,
   M,
@@ -477,6 +481,11 @@ $('radar').onclick = (e) => {
 $('map').querySelector('button').onclick = mapOff;
 cv.addEventListener('mousedown', (e) => {
   if (playing) {
+    if (phone.on && locked) {
+      if (e.button === 2) phone.back();
+      else phone.ok();
+      return;
+    }
     if (locked && !fly && e.button === 0) hands.use();
     if (e.button === 2) hands.aimOn(true);
     drag = true;
@@ -488,6 +497,10 @@ addEventListener('wheel', (e) => {
   wheelT = performance.now();
   if (wheel.on) {
     wheel.turn(e.deltaY > 0 ? 1 : -1);
+    return;
+  }
+  if (phone.on) {
+    phone.wheel(e.deltaY);
     return;
   }
   hands.next(e.deltaY > 0 ? 1 : -1);
@@ -538,9 +551,14 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey) return;
+  if (phone.on && phone.key(e.code)) {
+    e.preventDefault();
+    return;
+  }
   if (!e.repeat) {
     const dg = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
-    if (dg && talk.on) talk.choose(+dg[1] - 1);
+    if (/^(Digit0|Numpad0|Backquote|IntlBackslash)$/.test(e.code)) board();
+    else if (dg && talk.on) talk.choose(+dg[1] - 1);
     else if (dg && !life.locked) hands.slot(+dg[1] - 1);
     else life.key(e.code);
     if (e.code === 'KeyE' && !fly) {
@@ -586,7 +604,8 @@ addEventListener('keydown', (e) => {
         say('музыка: дальше');
       }
     }
-    if ((e.code === 'KeyT' || e.code === 'KeyN') && voice) micKeep();
+    if (e.code === 'KeyT' && voice) micKeep();
+    if (e.code === 'KeyN' && !fly) phone.toggle();
     if (e.code === 'KeyV') {
       third = !third;
       say(third ? 'от третьего лица' : 'от первого лица');
@@ -677,15 +696,53 @@ setInterval(() => {
   H.toggle('uaz', !!life?.ride && (life.ride === uazCar || life.ride === medCar));
   H.toggle('ride', !!life?.ride);
   H.toggle('car', !!life?.ride?.car);
+  H.toggle('board', !!life?.ride?.pose);
 }, 150);
 const dir = new THREE.Vector3(), tmp = new THREE.Vector3();
 let flop = 0, sled = false, hinted = false;
+// ── реакции тела: толчок раскачивает корпус пружиной, ноги заплетаются, с высоты кувырок ──
+const sway = { x: 0, z: 0, vx: 0, vz: 0, stun: 0, roll: 0, wall: 0, rx: 0, rz: 0 };
+const jolt = (dx, dz, k = 1) => {
+  if (flop > 0 || fly || !playing) return;
+  const l = Math.hypot(dx, dz) || 1;
+  dx /= l;
+  dz /= l;
+  sway.vx += dx * 4.6 * k;
+  sway.vz += dz * 4.6 * k;
+  if (life.ride || life.locked) return;
+  // второй сильный удар подряд, пока не поймал равновесие: падаешь
+  if (sway.stun > 0.2 && k > 0.8 && Math.random() < 0.3) {
+    knocked(3.6, dx * 3.2, dz * 3.2);
+    return;
+  }
+  sway.stun = Math.max(sway.stun, 0.22 + 0.3 * k);
+  vel.x += dx * 2.6 * k;
+  vel.z += dz * 2.6 * k;
+};
+const swayStep = (dt) => {
+  const n = Math.ceil(dt / 0.012), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    sway.vx += (-sway.x * 95 - sway.vx * 9) * h;
+    sway.vz += (-sway.z * 95 - sway.vz * 9) * h;
+    sway.x += sway.vx * h;
+    sway.z += sway.vz * h;
+  }
+  sway.stun = Math.max(0, sway.stun - dt);
+  sway.wall = Math.max(0, sway.wall - dt);
+  sway.roll = flop > 0 || fly || life.ride ? 0 : Math.max(0, sway.roll - dt / 0.82);
+  const live = Math.abs(sway.x) + Math.abs(sway.z) + (Math.abs(sway.vx) + Math.abs(sway.vz)) * 0.1 > 0.004,
+    s = Math.sin(face),
+    c = Math.cos(face);
+  hero.jolt = live ? { f: sway.x * s + sway.z * c, s: sway.x * c - sway.z * s, vf: sway.vx * s + sway.vz * c } : null;
+  hero.roll = sway.roll;
+};
 function move(dt) {
   if (flop > 0) flop = Math.max(0, flop - dt);
   const k = (a, b) => flop > 0 ? 0 : +(keys.has(a) || keys.has(b)),
     live = playing && !flop,
-    f = live ? k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') + stick.f : 0,
-    s = live ? k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + stick.s : 0,
+    wob = life.ride ? 1 : sway.roll > 0.15 ? 0 : 1 - Math.min(0.75, sway.stun * 1.6),
+    f = live ? (k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') + stick.f) * wob : 0,
+    s = live ? (k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + stick.s) * wob : 0,
     run = keys.has('ShiftLeft') || keys.has('ShiftRight') || stick.run;
   const duck = !fly && playing && (keys.has('KeyC') || stick.low);
   low += ((duck ? 1 : 0) - low) * Math.min(1, dt * 10);
@@ -709,6 +766,7 @@ function move(dt) {
     sy = Math.sin(yaw),
     cy = Math.cos(yaw);
   tmp.set(((-sy * f + cy * s) / n) * V, 0, ((-cy * f - sy * s) / n) * V);
+  if (sway.roll > 0.15 && !fly) tmp.set(sway.rx * 4.4, 0, sway.rz * 4.4);
   if (fly) {
     const cp = Math.cos(pitch);
     if (f) tmp.multiplyScalar(cp);
@@ -733,7 +791,7 @@ function move(dt) {
     const v = Math.hypot(vel.x, vel.z) || 1, d = Math.max(0, v - (0.35 + v * 0.05) * dt) / v;
     vel.x = vel.x * d + (cy * s) * 2.2 * dt;
     vel.z = vel.z * d - (sy * s) * 2.2 * dt;
-  } else vel.lerp(tmp, 1 - Math.exp(-dt * (fly ? 5 : air ? 2.2 : 11)));
+  } else vel.lerp(tmp, 1 - Math.exp(-dt * (fly ? 5 : air ? 2.2 : sway.stun > 0 ? 3.2 : 11)));
   if (steep > 0.16 && out1 && S.win.value > 0.5 && !hinted) {
     hinted = true;
     say(touch ? 'горка: кнопка «присесть», и поехали' : 'горка: зажми C, и поехали');
@@ -751,6 +809,7 @@ function move(dt) {
     if (air) {
       vy -= 15 * dt;
       p.y += vy * dt;
+      if (vy < -9.4 && !flop && p.y - world.height(p.x, p.z, p.y) > 2.2) knocked(4.5, vel.x, vel.z);
     }
     const ox = p.x, oz = p.z, N = Math.ceil((vel.length() * dt) / 0.12) || 1;
     for (let i = 0; i < N; i++) {
@@ -769,7 +828,20 @@ function move(dt) {
         vy = 0;
       } else p.y = h > p.y ? Math.min(h, p.y + 0.5) : Math.max(h, p.y - (9 * dt) / N);
     }
+    const was = Math.hypot(vel.x, vel.z);
     speed = Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-4);
+    // с разбега в стену: на бегу отшатнёт, в прыжке приложишься и упадёшь
+    if (!ice && dt > 0.002 && was > 4.7 && speed < 1.5 && !sway.wall && !life.locked) {
+      const nx = -vel.x / was, nz = -vel.z / was;
+      sway.wall = 1.2;
+      audio.hit('thump', p);
+      if (air) knocked(3.4, nx * 2.2, nz * 2.2);
+      else {
+        vel.set(0, 0, 0);
+        jolt(nx, nz, 0.85);
+        shake = Math.max(shake, 0.5);
+      }
+    }
   }
   if (fly || air) {
     p.y += eB - relief.at(p.x, p.z);
@@ -784,8 +856,42 @@ const land = (v) => {
     dip = 0.9;
     low = 1;
     audio.thud();
-    if (v > 11) knocked(3.2);
+    if (v > 11.4) {
+      const hit = Math.min(health - 1, (v - 11) * 9);
+      if (hit > 0) {
+        health -= hit;
+        hpT = 5;
+        red(Math.min(0.8, 0.25 + hit / 90));
+      }
+      if (flop > 0) flop = Math.max(flop, 3.9);
+      else knocked(3.4 + Math.min(2, (v - 11) * 0.15));
+      return;
+    }
   }
+  // с двух метров на бегу: кувырок, стоя: просел на колени
+  const run = Math.hypot(vel.x, vel.z);
+  if (v > 7.4 && run > 2.6) {
+    sway.roll = 1;
+    sway.rx = vel.x / run;
+    sway.rz = vel.z / run;
+    dip = 0.9;
+  } else if (v > 6.6) {
+    dip = Math.max(dip, 0.5);
+    low = Math.max(low, 0.85);
+    sway.stun = Math.max(sway.stun, 0.3);
+  }
+};
+// своя доска: достал на ходу, поехал с той же скоростью
+const board = () => {
+  if (fly || flop > 0 || life.locked || !playing) return;
+  if (life.ride && life.ride !== skate.mine) {
+    say('сначала выйди');
+    return;
+  }
+  const v = Math.hypot(vel.x, vel.z), was = air, up = vy;
+  if (!third) face = yaw + Math.PI;
+  skate.toggle(p, v > 1 ? Math.atan2(vel.x, vel.z) : yaw + Math.PI, v > 1 ? v + 0.8 : 0, was, up);
+  if (life.ride) air = false;
 };
 let health = 100, hpT = 0, armT = 0, fallV = [0, 0];
 const flash = $('hurt'),
@@ -802,6 +908,8 @@ const hurt = (dx, dz) => {
   shake = Math.max(shake, 0.9);
   red(0.55);
   audio.hit('punch', p);
+  jolt(dx, dz, 1);
+  if (flop > 0) return true;
   if (health > 0) return false;
   health = 45;
   knocked(3.6, dx * 4.2, dz * 4.2);
@@ -816,6 +924,7 @@ const shot = (d, dx, dz, pal = false) => {
   shake = Math.max(shake, 0.55);
   red(0.5);
   audio.hit('flesh', p);
+  jolt(dx, dz, Math.min(1.1, 0.35 + d * 0.03));
   if (health > 0) return;
   health = 45;
   if (life.ride) life.leave();
@@ -832,8 +941,7 @@ const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
     shake = Math.max(shake, 0.9);
     red(0.55);
     audio.hit(m === 6 ? 'stab' : 'punch', p);
-    vel.x += dx * 3;
-    vel.z += dz * 3;
+    jolt(dx, dz, m === 5 ? 1.35 : 1);
     if (health > 0) return;
     health = 45;
     knocked(m === 5 ? 5 : 4, dx * 4.4, dz * 4.4);
@@ -871,7 +979,9 @@ const swear = (i = Math.floor(Math.random() * SWEAR.length), quiet = false) => {
 };
 const knocked = (s = 2.4, vx = vel.x * 0.6, vz = vel.z * 0.6) => {
   if (life.ride || fly || flop > 0) return;
-  s = Math.max(s, 3.3);
+  s = Math.max(s, 3.7);
+  sway.roll = sway.stun = 0;
+  if (!third) face = yaw + Math.PI;
   fallV = [vx, vz];
   talk?.close();
   flop = s;
@@ -1052,15 +1162,42 @@ Object.assign(skate.api, {
   turn: (d) => {
     yaw += d;
   },
-  floor: (x, z, t) => {
+  floor: (x, z, t, v = 0) => {
     knocked(3.2, x, z);
+    if (v < -1) {
+      air = true;
+      vy = v;
+    }
     say(t);
   },
   say,
+  riding: () => life.ride,
+  mount: (o) => life.mount(o),
+  meter: (k) => {
+    const o = $('bal');
+    o.hidden = k === null;
+    if (k !== null) o.firstElementChild.style.transform = `rotate(${(-k * 62).toFixed(1)}deg)`;
+  },
+  sparks: (at, h, v, steel) =>
+    fx.burst({ x: at.x, y: at.y + 0.04, z: at.z }, steel ? 3 : 2, {
+      color: steel ? '#ffc46b' : '#b9b3a6',
+      spread: [0.05, 0.02, 0.05],
+      vel: [-Math.sin(h) * v * 0.25, 0.9, -Math.cos(h) * v * 0.25],
+      kick: 1,
+      size: steel ? 0.012 : 0.016,
+    }),
+  dust: (at) =>
+    fx.burst({ x: at.x, y: at.y + 0.02, z: at.z }, 2, {
+      color: '#8f8b82',
+      spread: [0.2, 0.01, 0.2],
+      vel: [0, 0.5, 0],
+      kick: 0.7,
+      size: 0.012,
+    }),
   event: (e) => net.event(e),
   leave: () => life.leave(),
   sound: (k, at) => audio.hit(k, at),
-  roll: (v, h) => audio.roll(v, h),
+  roll: (v, h, k) => audio.roll(v, h, k),
   shake: (k) => {
     shake = Math.max(shake, k);
   },
@@ -1131,6 +1268,12 @@ life = makeLife({
     },
     cam: cam.position,
     say,
+    bail: (vx, vz, v) => {
+      audio.hit('fall', p);
+      health = Math.max(5, health - (v - 5) * 3);
+      hpT = 5;
+      knocked(3.8 + v * 0.05, vx * 0.95, vz * 0.95);
+    },
     tp: (x, y, z, a) => {
       p.set(x, y, z);
       eyeY = y;
@@ -1165,7 +1308,7 @@ const net = makeNet({
     x: p.x,
     y: fly ? p.y - PLAYER.eye : eyeY,
     z: p.z,
-    a: life.ride ? life.ride.a : playing && !third ? yaw + Math.PI : face,
+    a: life.ride && !life.ride.bus ? life.ride.a : playing && !third ? yaw + Math.PI : face,
     low,
     air,
     fly,
@@ -1338,6 +1481,7 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
       red,
       zoo: () => zoo,
       birds: () => birds,
+      trees: (c, R) => breakable.blast(c, R),
       event: (e) => setTimeout(() => net.event(e), 140),
       shake: (k) => {
         shake = Math.max(shake, k);
@@ -1524,6 +1668,7 @@ zoo = makeZoo({
       shake = Math.max(shake, 0.6);
       red(0.4);
       audio.hit('stab', p);
+      jolt(dx, dz, 0.7);
       if (health <= 0) {
         health = 45;
         knocked(4, dx * 3, dz * 3);
@@ -1561,6 +1706,67 @@ const traffic = makeTraffic({
       if (health <= 0) health = 45;
       knocked(3.4 + v * 0.15, vx * 0.95, vz * 0.95);
       say('тебя сбили');
+    },
+  },
+});
+// там, где автобус встаёт у остановки, деревьям не место
+for (const h of traffic.halts) {
+  const off = Math.max(5.2, Math.min(h.off - 3.8, 7.5));
+  for (let u = -26; u <= 10; u += 2) {
+    const q = traffic.at(h.s + u * h.dir, h.dir, off);
+    for (const o of trees) {
+      if (o.e && !o.cut && Math.hypot(o.x - q.x, o.z - q.z) < 2.6) {
+        o.cut = true;
+        forest.hide(o);
+        if (o.c) o.c[0] = o.c[1] = 1e6;
+      }
+    }
+  }
+}
+life.deck = skate.deck;
+const busRide = life.bus = makeBusRide({
+  traffic,
+  life,
+  world,
+  audio,
+  say,
+  talk,
+  api: {
+    p,
+    yaw: () => yaw,
+    turn: (d) => {
+      yaw += d;
+    },
+    look: (a) => {
+      yaw = a + Math.PI;
+      pitch = -0.05;
+    },
+    tp: (x, y, z) => {
+      p.set(x, y, z);
+      eyeY = y;
+      vy = 0;
+      air = false;
+    },
+    bail: (vx, vz, v) => {
+      audio.hit('fall', p);
+      health = Math.max(5, health - (v - 3) * 3);
+      hpT = 5;
+      knocked(3.8 + v * 0.05, vx * 0.95, vz * 0.95);
+    },
+    // что объявить: ближайшее к остановке место на карте
+    near: (h) => {
+      const N0 = {
+          shop: 'Магазин',
+          skate: 'Рампа',
+          garage: 'Гаражи',
+          home: 'Дворы',
+          cop: 'Опорный пункт',
+          kiosk: 'Ларёк',
+        },
+        q = nav.places.filter((o) =>
+          N0[o.kind]
+        ).map((o) => [Math.hypot(o.x - h.x, o.z - h.z), N0[o.kind]]).sort((a, b) => a[0] - b[0])[0];
+      return `Остановка ${q && q[0] < 140 ? q[1] : 'по требованию'}.`;
     },
   },
 });
@@ -1770,6 +1976,30 @@ pack = makePack({
   },
 });
 autos.api.hurt = (o, d) => boom.hurt(o, d);
+const orchard = makeOrchard({
+    scene,
+    world,
+    garden,
+    life,
+    loose,
+    model: hands.fruitModel,
+    sound: (k, at) => audio.hit(k, at),
+    give: (n) => {
+      talk.bag.apple = Math.min(99, (talk.bag.apple | 0) + n);
+      talk.save();
+      audio.hit('rustle', p);
+      say(`яблоки: ${talk.bag.apple}. съесть или кинуть: в карманах`);
+    },
+  }),
+  breakable = makeBreakable({
+    scene,
+    world,
+    forest,
+    trees,
+    fx,
+    api: { sound: (k, at) => audio.hit(k, at), felled: (t) => orchard.felled(t), shadows: () => autos.api.shadows() },
+  });
+autos.api.plow = breakable.plow;
 {
   const gc = {};
   for (const b of bins) {
@@ -2059,6 +2289,62 @@ const wheel = makeWheel({
     audio.hit('tick', p);
   },
 });
+const phone = makePhone({
+  box: $('phone'),
+  audio,
+  talk,
+  nav,
+  say,
+  bus: { buses: busRide.buses, halts: () => traffic.halts, eta: busRide.eta, name: busRide.name },
+  api: {
+    p,
+    touch,
+    stars: () => law.stars,
+    hp: () => health,
+    heal: (n) => {
+      health = Math.min(100, health + n);
+    },
+    alive: () => playing && !flop && !fly,
+    free: () => !life.ride && !life.locked && !life.load && !flop,
+    friends: () =>
+      [...net.others.values()].map((o) => ({
+        name: o.name || 'без имени',
+        x: o.x,
+        z: o.z,
+        d: Math.round(Math.hypot(o.x - p.x, o.z - p.z)),
+      })),
+    hub: (k) => hub.open(k),
+    music: (v) => {
+      if (v !== undefined) music(v);
+      return tunes.on;
+    },
+    track: () => String(tunes.now || ''),
+    skip: () => {
+      const L = tunes.names.filter((k) => !tunes.rage.includes(k) && k !== tunes.now);
+      if (!tunes.on) music(true);
+      tunes.force(L[Math.floor(Math.random() * L.length)]);
+    },
+    photo: (self) => {
+      frame(0.001);
+      if (self) selfie();
+      return R.domElement;
+    },
+    taxi: (x, z) => {
+      const f = $('fade');
+      f.classList.add('on');
+      audio.hit('slam', p);
+      setTimeout(() => {
+        const q = { x: x + 1.5, y: 0, z: z + 1.5 };
+        world.resolve(q, 0.4);
+        q.y = world.height(q.x, q.z, 1);
+        pose(q.x, q.y, q.z, yaw, 0, false);
+        f.classList.remove('on');
+        audio.hit('slam', p);
+        say('приехали. с тебя 10 р, без сдачи');
+      }, 900);
+    },
+  },
+});
 const crowdPage = page($('online')), gamePage = page($('game'));
 let rollI = 0;
 const hub = makeHub({
@@ -2263,6 +2549,8 @@ if (touch) {
     set wantJump(v) {
       wantJump = v;
     },
+    phone: () => phone.toggle(),
+    board,
     get wantTurn() {
       return wantTurn;
     },
@@ -2302,7 +2590,10 @@ let flashK = 0, t = 0, last = 0, ready = false, slow = 0.016, heavy = 0, frames 
 function frame(dt) {
   t += dt;
   move(dt);
-  const ins = !fly && life.inside(p.x, p.z, p.y), ride = life.ride;
+  swayStep(dt);
+  const inBus = life.ride?.bus ? life.ride : null,
+    ins = !fly && (!!inBus || life.inside(p.x, p.z, p.y)),
+    ride = inBus ? null : life.ride;
   shops.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   life.update(dt, t, playing, fly);
   law.update(dt, t);
@@ -2313,6 +2604,9 @@ function frame(dt) {
   autos.update(dt, cam.position);
   fx.update(dt);
   loose.update(dt, p, speed, cam.position);
+  skate.update(dt);
+  breakable.update(dt, p);
+  orchard.update(dt);
   boom.update(dt, cam.position, scene.fog, S.q.win ? 1 : 1.15);
   {
     const o = blackCar;
@@ -2335,7 +2629,7 @@ function frame(dt) {
     life.follow();
     eyeY = p.y;
   }
-  eyeY = air ? p.y : eyeY + (p.y - eyeY) * Math.min(1, dt * 14);
+  eyeY = air || ride?.air || ride?.grind ? p.y : eyeY + (p.y - eyeY) * Math.min(1, dt * (ride?.pose ? 34 : 14));
   dip *= Math.exp(-dt * 3.2);
   const cp = Math.cos(pitch);
   dir.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
@@ -2370,7 +2664,7 @@ function frame(dt) {
   else if (tp) {
     if (ride) face = ride.a;
     else if (((hero.gun && hero.aim) || hero.pee) && !flop) face = yaw + Math.PI;
-    else if (speed > 0.3) {
+    else if (speed > 0.3 && sway.stun <= 0) {
       const a = Math.atan2(vel.x, vel.z);
       let d = a - face;
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -2392,6 +2686,7 @@ function frame(dt) {
       if (!hero.down) {
         hero.obj.rotation.order = 'YXZ';
         hero.down = life.rag.begin(hero.rig, fallV[0], 1.2 + Math.hypot(...fallV) * 0.22, fallV[1], 'punch');
+        if (air && vy < -4) life.rag.plunge(hero.down, fallV[0], vy, fallV[1]);
       }
       const d = hero.down;
       life.rag.step(d, dt);
@@ -2399,8 +2694,13 @@ function frame(dt) {
         d.snd = d.t;
         audio.hit('fall', p);
       }
-      if (flop < 1.75 && d.up < 0) life.rag.rise(d);
-      if (d.up < 0) {
+      // пока летит или катится, вставать рано
+      if (d.up < 0 && flop < life.rag.RISE + 0.1 && d.calm < 0.12 && d.v > 0.9 && d.t < 12) flop = life.rag.RISE + 0.1;
+      if (flop < life.rag.RISE + 0.05 && d.up < 0) life.rag.rise(d);
+      if (d.up >= 0) {
+        p.x = d.at.x;
+        p.z = d.at.z;
+      } else {
         p.x = (d.p[3].x + d.p[4].x) / 2;
         p.z = (d.p[3].z + d.p[4].z) / 2;
       }
@@ -2419,10 +2719,11 @@ function frame(dt) {
       tx = p.x + Math.cos(yaw) * off,
       tz = p.z - Math.sin(yaw) * off,
       ty = eyeY + (ride?.car ? 1.45 : 1.56) - low * 0.45;
+    if (inBus) camD = Math.min(camD, busRide.limit(-dir.x, -dir.z, 1.7));
     const bx = tx - dir.x * want,
       bz = tz - dir.z * want,
-      k = world.ray(p.x, p.z, bx, bz, p.y + 1),
-      dd = want * Math.max(0.16, k * 0.9);
+      k = inBus ? 1 : world.ray(p.x, p.z, bx, bz, p.y + 1),
+      dd = inBus ? busRide.limit(-dir.x, -dir.z, 1.7) : want * Math.max(0.16, k * 0.9);
     camD += (dd - camD) * Math.min(1, dt * (dd < camD ? 30 : 5));
     cam.position.set(tx - dir.x * camD, ty - dir.y * camD, tz - dir.z * camD);
     cam.position.y = Math.max(
@@ -2505,6 +2806,11 @@ function frame(dt) {
     shake *= Math.exp(-dt * 7);
   }
   cam.lookAt(tmp.copy(cam.position).add(dir));
+  if (!tp && !fly && !editor.on && (hero.jolt || sway.roll > 0)) { // от первого лица качает взгляд
+    const s = Math.sin(yaw), c = Math.cos(yaw), k = Math.sin(sway.roll * Math.PI);
+    cam.rotateX((sway.x * s + sway.z * c) * 0.3 - k * 0.55);
+    cam.rotateZ((sway.x * c - sway.z * s) * -0.32 + k * 0.4);
+  }
   const fov = PLAYER.fov + (ride?.car ? Math.min(12, speed * 0.5) : speed > 3.6 && !third ? 4 : 0) -
     hands.zoom * (hands.mode === 8 ? 26 : 18);
   if (!editor.on && Math.abs(cam.fov - fov) > 0.05) {
@@ -2527,6 +2833,7 @@ function frame(dt) {
       Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect),
     );
   }
+  lawn.show(grassOn() && !inBus); // в салоне трава не лезет сквозь пол
   if (grassOn()) lawn(cam.position, t);
   air0.tick(t, dt, ins);
   audio.rain(air0.wet);
@@ -2542,6 +2849,8 @@ function frame(dt) {
   zoo.update(dt, t);
   spook(dt, t);
   traffic.update(dt, t);
+  busRide.carry(dt, cam.position, hero.obj.position);
+  phone.update(dt);
   birds.update(dt, t, p);
   audio.update(cam.position, dir, ins, birds.takeoff, engine(ride));
   audio.duck(net.talking > 0.15 ? 1 : 0);
@@ -2549,8 +2858,8 @@ function frame(dt) {
   [uazCar, medCar].forEach((o, i) => audio.siren(o.beam === 2 && !o.wreck, o.pos, t, i));
   flashK *= Math.exp(-dt * 6);
   const e = post.uniforms.uE;
-  e.value +=
-    (S.q.exposure * (ins ? (S.q.win ? 1.55 : 1.4) : 1) * (1 - 0.42 * woods.dread) - e.value) * Math.min(1, dt * 1.6) +
+  e.value += (S.q.exposure * (ins && !inBus ? (S.q.win ? 1.55 : 1.4) : 1) * (1 - 0.42 * woods.dread) - e.value) *
+      Math.min(1, dt * 1.6) +
     flashK * dt * 14;
   post.uniforms.uT.value = Math.floor(t * 24) / 24;
   if (TOON) {
@@ -2558,10 +2867,37 @@ function frame(dt) {
     post.uniforms.uTn.value.set(k * cam.aspect, k);
   }
   relief.e0 = relief.at(p.x, p.z);
+  cam.updateMatrixWorld(); // иначе при резком повороте машины отстают на кадр
+  autos.cull(cam, R.shadowMap.needsUpdate);
+  paint();
+}
+function paint() {
   R.setRenderTarget(rt);
   R.render(scene, cam);
   R.setRenderTarget(null);
   R.render(pScene, pCam);
+}
+// селфи: камера на вытянутой руке смотрит в лицо
+function selfie() {
+  const a = yaw + Math.PI, s = Math.sin(a), c = Math.cos(a), was = [hero.obj.visible, hero.rig.head.visible, cam.fov];
+  hero.obj.visible = hero.rig.head.visible = true;
+  hero.obj.position.set(p.x, eyeY, p.z);
+  hero.obj.rotation.set(0, a, 0);
+  hero.update(0.001, 0, t, 0, false, null);
+  hero.rig.arms[0].rotation.set(-1.35, 0, 0.25);
+  hero.rig.el[0].rotation.set(-0.15, 0, 0);
+  hero.rig.head.rotation.z = 0.14;
+  const h = eyeY + 1.66 * hero.obj.scale.y;
+  cam.position.set(p.x + s * 0.95 + c * 0.22, h + 0.1, p.z + c * 0.95 - s * 0.22);
+  cam.fov = 52;
+  cam.updateProjectionMatrix();
+  cam.lookAt(p.x - c * 0.05, h - 0.06, p.z + s * 0.05);
+  cam.updateMatrixWorld();
+  hands.hide?.(true);
+  paint();
+  hands.hide?.(false);
+  [hero.obj.visible, hero.rig.head.visible, cam.fov] = was;
+  cam.updateProjectionMatrix();
 }
 const view = (a, d, h) => {
   third = false;
@@ -2742,6 +3078,17 @@ window.district = {
     return tier;
   },
   loose,
+  breakable,
+  garden,
+  knock: (s, x, z) => knocked(s, x, z),
+  jolt,
+  sway,
+  phone,
+  busRide,
+  land: (v) => land(v),
+  get flop() {
+    return flop;
+  },
   boom,
   relief,
   turnTo: (a) => {
