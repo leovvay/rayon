@@ -6,6 +6,7 @@ import { buildCustom } from './landmarks.js';
 import { buildExtras, buildShops } from './shops.js';
 import { buildGrass, buildTrees, makeLawn } from './nature.js';
 import { buildStreet } from './street.js';
+import { buildTrails } from './trail-details.js';
 import { rng } from '../core/utils.js';
 import { distSeg, inside } from './collision.js';
 
@@ -168,6 +169,7 @@ export async function plantTrees(
         Math.abs(dx * p.s + dz * p.c) < p.hz + 0.5;
     });
   const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch);
+  buildTrails(scene, G, D, M, trees, (x, z) => near(x, z) < 0.8, touch);
   G.walkAt = walk0;
   for (const b of later) buildCustom(scene, b, M, world, G);
   // город вокруг двора

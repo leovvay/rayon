@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { relief } from './terrain.js';
 import { S } from '../core/seasons.js';
 import { canvas, lerp, merge, rng, rod, tex } from '../core/utils.js';
 
@@ -700,6 +701,28 @@ export function buildGrass(scene, G, blocked) {
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(
         m.compose(V(x, G.height(x, z) - 0.03, z), q.setFromAxisAngle(up, r() * 6.28), V(s, s * r.range(0.55, 1.1), s))
+          .clone(),
+      );
+    }
+  }
+  // на склонах не косят: сухая трава стоит выше и гуще
+  for (let x = -285; x < 285; x += 1.9) {
+    for (let z = -285; z < 285; z += 1.9) {
+      const X = x + r.range(-0.9, 0.9),
+        Z = z + r.range(-0.9, 0.9),
+        [gx, gz] = relief.grad(X, Z, 1.2),
+        k = Math.hypot(gx, gz);
+      if (
+        k < 0.12 || r() > 0.35 + k * 1.2 || relief.near(X, Z) < 1 ||
+        Math.sin(X * 0.31) + Math.sin(Z * 0.27 + X * 0.1) < -0.5
+      ) {
+        continue;
+      }
+      if (G.roadAt(X, Z) > 0.04 || G.walkAt(X, Z) > 0.08 || blocked(X, Z)) continue;
+      const key = [Math.floor(X / 45), Math.floor(Z / 45)].join(), s = r.range(0.45, 1);
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(
+        m.compose(V(X, G.height(X, Z) - 0.03, Z), q.setFromAxisAngle(up, r() * 6.28), V(s, s * r.range(0.5, 0.95), s))
           .clone(),
       );
     }

@@ -358,6 +358,58 @@ export function buildStreet(scene, D, M, world, G, near) {
   for (const o of [-3.6, 3.6]) along(chain, o, 6, 2.4, 0.13);
   for (const o of [-6.75, 6.75]) along(chain, o, 1.98, 2.0, 0.1);
   for (const q of D.roads) if (q.k === 'residential') along(q.p, 0, 4.4, 1.3, 0.12);
+  // велодорожка вдоль улицы: сплошная линия и значок велосипеда с пешеходом через каждые 40 метров
+  {
+    // точка (u вдоль, v поперёк) от (x, z); высоту берём с земли, она тут чуть неровная
+    const strip = (x, z, a, P, w) => {
+      const c = Math.cos(a), s = Math.sin(a);
+      for (let i = 1; i < P.length; i++) {
+        const [u0, v0] = P[i - 1], [u1, v1] = P[i], l = Math.hypot(u1 - u0, v1 - v0) || 1;
+        const nu = (-(v1 - v0) / l) * w / 2, nv = ((u1 - u0) / l) * w / 2;
+        const E = [[u0 - nu, v0 - nv], [u1 - nu, v1 - nv], [u1 + nu, v1 + nv], [u0 + nu, v0 + nv]].map(([u, v]) => {
+          const X = x + u * c - v * s, Z = z + u * s + v * c;
+          return [X, G.height(X, Z) + 0.03, Z];
+        });
+        for (const k of [0, 2, 1, 0, 3, 2]) Q.w.push(...E[k]);
+      }
+    };
+    const ring = (u, v, R) =>
+      Array.from({ length: 13 }, (_, i) => [u + Math.cos(i * Math.PI / 6) * R, v + Math.sin(i * Math.PI / 6) * R]);
+    for (const q of D.roads) {
+      if (!q.bike) continue;
+      let s = 1, n = 0;
+      for (let i = 1; i < q.p.length; i++) {
+        const A = q.p[i - 1], B = q.p[i], L = len(A, B), a = Math.atan2(B[1] - A[1], B[0] - A[0]);
+        while (s < L) {
+          const x = A[0] + Math.cos(a) * s, z = A[1] + Math.sin(a) * s;
+          if (Math.hypot(x, z) < 292 && G.roadAt(x + Math.sin(a) * 1.7, z - Math.cos(a) * 1.7) < 0.75) {
+            strip(x, z, a, [[-0.62, 0.35], [0.62, 0.35]], 0.1);
+            if (n % 32 === 16) {
+              const w = 0.055, v = -0.75;
+              strip(x, z, a, ring(-0.42, v + 0.25, 0.3), w);
+              strip(x, z, a, ring(0.42, v + 0.25, 0.3), w);
+              strip(
+                x,
+                z,
+                a,
+                [[-0.42, v + 0.25], [-0.15, v - 0.2], [0.28, v - 0.2], [0, v + 0.25], [-0.42, v + 0.25]],
+                w,
+              );
+              strip(x, z, a, [[0, v + 0.25], [-0.2, v - 0.32]], w);
+              strip(x, z, a, [[0.42, v + 0.25], [0.24, v - 0.38], [0.42, v - 0.42]], w);
+              strip(x, z, a, ring(-0.55, 1.05, 0.1), 0.08);
+              strip(x, z, a, [[-0.4, 1.05], [0.05, 1.05], [0.5, 0.88]], 0.13);
+              strip(x, z, a, [[0.05, 1.05], [0.5, 1.22]], 0.1);
+              strip(x, z, a, [[-0.3, 0.8], [-0.3, 1.3]], 0.07);
+            }
+          }
+          s += 1.24;
+          n++;
+        }
+        s -= L;
+      }
+    }
+  }
   for (const q of Z) {
     const n = Math.floor((q.h * 2) / 0.62);
     for (let i = 0; i < n; i++) {

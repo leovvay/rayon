@@ -51,8 +51,19 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   for (const R of D.roads) {
     const w = W[R.k] || 5;
     if (isRoad(R.k)) line(R.p, w, '#ff0000');
-    else if (R.k === 'path') line(dense(R.p, 3), w, '#00d000', 0, 0.35);
-    else line(R.p, w, '#7a6000');
+    else if (R.slope) { // на горке тропа уже, с рваными краями и лысинами там, где притормаживают
+      const d = dense(R.p, 1.6);
+      for (let i = 1; i < d.length; i++) line([d[i - 1], d[i]], r.range(0.65, 1.25), '#00b400', 0, 0.22);
+      line(d, 1.9, '#002c00', 0, 0.4);
+      for (const p of [d[0], d.at(-1)]) {
+        const q = g.createRadialGradient(px(p[0]), px(p[1]), 0, px(p[0]), px(p[1]), 1.7 * K);
+        q.addColorStop(0, 'rgba(0,150,0,1)');
+        q.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = q;
+        g.fillRect(px(p[0]) - 2 * K, px(p[1]) - 2 * K, 4 * K, 4 * K);
+      }
+    } else if (R.k === 'path') line(dense(R.p, 3), w, '#00d000', 0, 0.35);
+    else line(R.p, R.bike ? 3.8 : w, '#7a6000');
   }
   for (const w of walks) line(w.p, w.w, '#909000');
   for (const R of D.roads) {
@@ -154,6 +165,27 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
     for (let i = 0; i < o.length; i++) o[i] = q[i * 4] / 255;
     return blur(o, 2);
   })();
+  // тропа на склоне промыта дождём: ложбинка
+  const wash = (() => {
+    const [cw, gw] = canvas(Q), k = Q / (HALF * 2);
+    gw.fillStyle = '#000';
+    gw.fillRect(0, 0, Q, Q);
+    gw.strokeStyle = '#fff';
+    gw.lineCap = gw.lineJoin = 'round';
+    gw.lineWidth = 1.1 * k;
+    for (const R of D.roads) {
+      if (!R.slope) continue;
+      gw.beginPath();
+      R.p.forEach((
+        p,
+        i,
+      ) => (i ? gw.lineTo((p[0] + HALF) * k, (p[1] + HALF) * k) : gw.moveTo((p[0] + HALF) * k, (p[1] + HALF) * k)));
+      gw.stroke();
+    }
+    const q = gw.getImageData(0, 0, Q, Q).data, o = new Float32Array(Q * Q);
+    for (let i = 0; i < o.length; i++) o[i] = q[i * 4] / 255;
+    return blur(o, 2);
+  })();
   const rb = blur(road, 2), H = new Float32Array(Q * Q), n = T.noise.image.data;
   const ns = (x, y, ch) => n[((((y | 0) & 511) * 512 + ((x | 0) & 511)) * 4) + ch] / 255;
   for (let y = 0; y < Q; y++) {
@@ -164,7 +196,9 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
         a = ns(x * 1.7, y * 1.7, 0),
         e = ns(x * 7, y * 7, 1);
       const bank = smooth(0.02, 0.2, b) * (1 - smooth(0.24, 0.5, b)) * smooth(0.38, 0.75, ns(x * 4, y * 4, 2)) * 0.34;
-      H[i] = (free * (0.05 + a * 0.2 + e * 0.05) + bank) * (1 - walk[i] * 0.75) * (1 - flatM[i]) *
+      H[i] = (free * (0.05 + a * 0.2 + e * 0.05) * (1 - Math.min(1, wash[i] * 1.5) * 0.8) + bank) *
+        (1 - walk[i] * 0.75) *
+        (1 - flatM[i]) *
         smooth(0.5, 1.7, relief.near(((x + 0.5) / Q) * 2 * HALF - HALF, ((y + 0.5) / Q) * 2 * HALF - HALF)) *
         smooth(
           0,
@@ -335,13 +369,16 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
       uFall: S.fall,
       uBloom: S.bloom,
     });
-    s.vertexShader = 'attribute float aSt; varying float vSt; varying vec3 vW;\n' +
-      s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvW = position; vSt = aSt;').replace(
+    s.vertexShader = 'attribute float aSt; varying float vSt, vSl; varying vec3 vW;\n' +
+      s.vertexShader.replace(
+        '#include <fog_vertex>',
+        '#include <fog_vertex>\nvW = position; vSt = aSt; vSl = length(vec2(eAt(position.xz - vec2(1.2, 0.)) - eAt(position.xz + vec2(1.2, 0.)), eAt(position.xz - vec2(0., 1.2)) - eAt(position.xz + vec2(0., 1.2)))) / 2.4;',
+      ).replace(
         '#include <beginnormal_vertex>',
         '#include <beginnormal_vertex>\nobjectNormal = normalize(objectNormal + vec3(eAt(position.xz - vec2(.7, 0.)) - eAt(position.xz + vec2(.7, 0.)), 0., eAt(position.xz - vec2(0., .7)) - eAt(position.xz + vec2(0., .7))) / 1.4);',
       );
     s.fragmentShader =
-      `varying vec3 vW; varying float vSt; uniform highp sampler2D tE; uniform sampler2D tM, tX, tN, tS, tSn, tG, tGn, tAs, tAn, tD, tP, tL; uniform float uWin, uGreen, uFall, uBloom; uniform vec3 uTint; vec3 gN; float gR;\n#define TG(t, k) textureGrad(t, w * (k), dwx * (k), dwy * (k))\n#define TR(t, r, k) textureGrad(t, r * w * (k), r * dwx * (k), r * dwy * (k))\n` +
+      `varying vec3 vW; varying float vSt, vSl; uniform highp sampler2D tE; uniform sampler2D tM, tX, tN, tS, tSn, tG, tGn, tAs, tAn, tD, tP, tL; uniform float uWin, uGreen, uFall, uBloom; uniform vec3 uTint; vec3 gN; float gR;\n#define TG(t, k) textureGrad(t, w * (k), dwx * (k), dwy * (k))\n#define TR(t, r, k) textureGrad(t, r * w * (k), r * dwx * (k), r * dwy * (k))\n` +
       s.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -361,6 +398,10 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
         if (uGreen > 0.) { vec3 g1 = texture2D(tL, w / 1.9).rgb, g2 = texture2D(tL, ro * w / 3.7).rgb; vec3 lv = mix(g1, g2, smoothstep(.35, .65, n2)) * uTint * 1.62 * mix(.72, 1.16, n0) * mix(.8, 1.12, n1); lv = mix(vec3(dot(lv, vec3(.3, .55, .15))) * vec3(1.06, 1., .72), lv, .7); lv = mix(lv, lv * vec3(1.32, 1.1, .8), smoothstep(.5, .72, n0 * .45 + n2 * .55) * .6);
           float worn = smoothstep(.60, .74, n1 * .6 + n2 * .4); lv = mix(lv, gr * vec3(1.15, 1.02, .85), worn * .55);
           gr = mix(gr, lv, uGreen * mix(1., .6, ax.b) * smoothstep(.10, .32, n1 * .55 + n2 * .45)); }
+        // склон: трава суше и клочьями, земля проступает, внизу зеленее
+        if (vSl > .08) { float hill = smoothstep(.10, .34, vSl), soil = smoothstep(.56, .70, n2 * .6 + n3 * .28 + hill * .13) * hill;
+          gr *= mix(vec3(1.), vec3(1.16, 1.03, .80), hill * .7 * smoothstep(.3, .7, n1));
+          gr = mix(gr, vec3(.215, .150, .095) * mix(.65, 1.25, n3) * mix(.8, 1.15, n1), soil * .8); }
         float fl = smoothstep(.72, .80, n3 * .55 + n2 * .45) * uBloom * (1. - ax.b) * smoothstep(.45, .6, n1); vec2 cell = floor(w * 7.); float hs = fract(sin(dot(cell, vec2(12.98, 78.23))) * 4375.5); gr = mix(gr, mix(vec3(.75, .62, .08), vec3(.7, .7, .66), step(.5, fract(hs * 7.))), fl * step(.62, hs) * step(length(fract(w * 7.) - .5), .3));
         vec2 lw = w * 9. + n2 * 2.; vec2 lc = floor(lw); float lh = fract(sin(dot(lc, vec2(41.3, 17.9))) * 9631.7); float lea = step(1. - uFall * (.16 + .75 * smoothstep(.05, .5, ax.g) + .3 * ax.b + .25 * smoothstep(.55, .75, n1)), lh) * step(length((fract(lw) - .5) * vec2(1., 1.5)), .46);
         vec3 leafC = mix(vec3(.50, .29, .05), vec3(.36, .12, .03), fract(lh * 13.)) * mix(.6, 1.1, fract(lh * 31.));

@@ -332,6 +332,10 @@ export function buildSteps(scene, mats, world) {
     };
   relief.plan.forEach(({ s, fl, at, H, hw }, no) => {
     const wide = Math.hypot(s.p[0][0] + 97.7, s.p[0][1] - 104.7) < 2,
+      rosy = Math.hypot(s.p[0][0] + 257, s.p[0][1] - 34) < 9, // в парке ступени из розоватого бетона
+      shop = s.p[0][0] > -80 && s.p[0][0] < 0 && s.p[0][1] > 185 && s.p[0][1] < 235, // у магазина розовые щёки
+      tone = rosy ? ['#b08d82', '#a78378', '#b7968a'] : conc,
+      cheek = rosy ? '#a5847a' : shop ? '#b98a88' : '#8d8a83',
       green = wide ? '#c9bb98' : no % 3 ? '#4c6a58' : '#55708a', // широкая лестница: бетонные щёки и бежевая труба
       put = (g, v, off = 0) => {
         const [x, z, ux, uz] = at(v);
@@ -345,7 +349,7 @@ export function buildSteps(scene, mats, world) {
       const tr = f.tr;
       for (let k = 0; k < f.n; k++) {
         const v = f.a + (k + 0.5) * tr, up = f.h1 > f.h0 ? 1 : -1;
-        L.push(unwarp(put(box(hw * 2, 0.34, tr + 0.03, 0, -0.17, 0, conc[(k + no) % 3]), v), H(v)));
+        L.push(unwarp(put(box(hw * 2, 0.34, tr + 0.03, 0, -0.17, 0, tone[(k + no) % 3]), v), H(v)));
         if (k === 0 || k === f.n - 1) {
           X.push(unwarp(put(box(hw * 2 - 0.04, 0.012, 0.07, 0, 0.004, -up * (tr / 2 - 0.05), '#c0a02c'), v), H(v)));
         }
@@ -359,7 +363,7 @@ export function buildSteps(scene, mats, world) {
         L.push(put(box(hw * 2 + 0.5, 0.3, d + 0.02, 0, -0.33, 0, '#7f7c75'), v));
         for (const e of [-1, 1]) {
           L.push(put(
-            wide ? box(0.4, 1.1, d + 0.005, 0, 0.12, 0, '#a09c93') : box(0.24, 0.62, d + 0.005, 0, -0.12, 0, '#8d8a83'),
+            wide ? box(0.4, 1.1, d + 0.005, 0, 0.12, 0, '#a09c93') : box(0.24, 0.62, d + 0.005, 0, -0.12, 0, cheek),
             v,
             e * (hw + (wide ? 0.2 : 0.12)),
           ));
