@@ -354,29 +354,7 @@ export function buildExtras(scene, D, M, world, G) {
   };
   hoop(-46.8, 19.35, 0.93);
   hoop(-30.9, 31.25, 0.93 + Math.PI);
-  const box4 = [[-42.9, 14.2], [-50.7, 24.5], [-34.8, 36.4], [-27.0, 26.1]];
-  box4.forEach((p, i) => {
-    const q = box4[(i + 1) % 4],
-      l = Math.hypot(q[0] - p[0], q[1] - p[1]),
-      n = Math.round(l / 2.4),
-      a = -Math.atan2(q[1] - p[1], q[0] - p[0]);
-    for (let k = 0; k < n; k++) {
-      if (i === 1 && (k === 3 || k === 4)) continue;
-      const t = (k + 0.5) / n, x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t, w = l / n;
-      put(
-        [
-          box(w - 0.04, 1.0, 0.05, 0, 0.55, 0, k % 2 ? '#5b7284' : '#8d9296'),
-          box(w, 0.06, 0.09, 0, 1.08, 0, '#3f4b55'),
-          box(0.09, 1.2, 0.09, -w / 2, 0.6, 0, '#3f4b55'),
-        ],
-        x,
-        z,
-        a,
-      );
-      const e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
-      world.seg([x - (e[0] * w) / 2, z - (e[1] * w) / 2], [x + (e[0] * w) / 2, z + (e[1] * w) / 2], -5, 0.95, false);
-    }
-  });
+  // бортов вокруг площадки нет: во дворе их никогда не было
   const goal = (x, z, a) => {
     const c = '#b3b5b2';
     put(

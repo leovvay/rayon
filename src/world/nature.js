@@ -345,26 +345,36 @@ export function buildTrees(scene, T, list, small = false) {
         'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
       );
   };
+  const twigMid = new THREE.MeshStandardMaterial({
+    map: T.twigs,
+    alphaTest: 0.2,
+    alphaToCoverage: true,
+    side: THREE.DoubleSide,
+    roughness: 1,
+    vertexColors: true,
+  });
   const twigFar = new THREE.MeshStandardMaterial({
     map: T.twigs,
-    alphaTest: 0.22,
-    alphaToCoverage: true,
+    alphaHash: true, // вдали крона сквозная: прутья редеют крупинками, а не слипаются в тёмный столб
     side: THREE.DoubleSide,
     roughness: 1,
     vertexColors: true,
   });
   S.on((q) => {
     twigFar.color.set(q.twig);
+    twigMid.color.set(q.twig);
     sp.color.set(q.spruce);
     pn.color.set(q.spruce);
     twig.color.set(q.twig);
   });
   // нормаль карточек не переворачиваем с изнанки, иначе половина хвои чёрная
-  for (const m of [twig, twigFar, sp, pn]) {
+  for (const m of [twig, twigMid, twigFar, sp, pn]) {
     m.onBeforeCompile = (s) => {
-      // вдали тонкие прутья в картинке тают, дерево становится голым столбом: возвращаем им плотность
+      // вдали тонкие прутья в картинке тают: чуть возвращаем им плотность
       const keep = m === twigFar
-        ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a *= 1. + max(0., log2(max(max(mq.x, mq.y), 1.))) * .85;\n'
+        ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a = min(.8, diffuseColor.a * (1.1 + max(0., log2(max(max(mq.x, mq.y), 1.))) * .16));\n'
+        : m === twigMid
+        ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a *= 1. + max(0., log2(max(max(mq.x, mq.y), 1.))) * .3;\n'
         : '';
       s.fragmentShader = s.fragmentShader.replace(
         '#include <map_fragment>',
@@ -465,7 +475,11 @@ export function buildTrees(scene, T, list, small = false) {
         add = (geo, i, lo, hi, on = 0) => {
           if (!geo) return;
           const cap = lo === 0 && hi <= N0 ? cap0 : cap1,
-            im = new THREE.InstancedMesh(geo, i === 3 ? foliage : i === 4 ? twigFar : mats[k][i], cap);
+            im = new THREE.InstancedMesh(
+              geo,
+              i === 3 ? foliage : i === 4 ? twigMid : i === 5 ? twigFar : mats[k][i],
+              cap,
+            );
           im.count = 0;
           im.frustumCulled = false;
           im.userData.live = true;
@@ -509,7 +523,7 @@ export function buildTrees(scene, T, list, small = false) {
       }
       add(K.twig, 2, 0, N0, -1);
       add(K.far, 4, N0, N1, -1);
-      add(K.far2, 4, N1, SEE, -1);
+      add(K.far2, 5, N1, SEE, -1);
       add(K.lush, 3, 0, N0, 1);
       add(K.lushFar, 3, N0, N1, 1);
       add(K.lush2, 3, N1, SEE, 1);
@@ -739,20 +753,24 @@ export function buildGrass(scene, G, blocked) {
 // живой газон вокруг игрока: пучки травы, одуванчики, клевер; переставляются, когда отойдёшь
 export function makeLawn(scene, G, blocked, small = false) {
   const [c, g] = canvas(256, 128), r = rng(77);
-  for (let i = 0; i < 90; i++) {
-    const x = r.range(6, 250),
-      h = r.range(26, 112),
-      l = r.range(-26, 26),
+  // травинки растут пятью кустиками, корни на разной высоте: у карточки нет ровного нижнего края
+  for (let i = 0; i < 96; i++) {
+    const n = i % 5,
+      f = (r() + r() + r()) / 1.5 - 1,
+      x = 28 + n * 50 + f * 34,
+      y = 128 - r.range(0, 30) * (1 - Math.abs(f) * 0.4) * (i < 60 ? 1 : 0.3),
+      h = r.range(22, 104) * (y / 128) * (1 - Math.abs(f) * 0.35),
+      l = r.range(-14, 14) + f * 22,
       w = r.range(2.2, 5),
       k = Math.round(r.range(120, 235)),
-      q = g.createLinearGradient(0, 128, 0, 128 - h);
+      q = g.createLinearGradient(0, y, 0, y - h);
     q.addColorStop(0, `rgb(${k * 0.55 | 0},${k * 0.6 | 0},${k * 0.5 | 0})`);
     q.addColorStop(1, `rgb(${k},${k},${k * 0.86 | 0})`);
     g.fillStyle = q;
     g.beginPath();
-    g.moveTo(x - w / 2, 128);
-    g.quadraticCurveTo(x - w / 2 + l * 0.2, 128 - h * 0.6, x + l, 128 - h);
-    g.quadraticCurveTo(x + w / 2 + l * 0.2, 128 - h * 0.55, x + w / 2, 128);
+    g.moveTo(x - w * 0.2, y);
+    g.quadraticCurveTo(x - w / 2 + l * 0.2, y - h * 0.6, x + l, y - h);
+    g.quadraticCurveTo(x + w / 2 + l * 0.2, y - h * 0.55, x + w * 0.2, y);
     g.fill();
   }
   const up = V(0, 1, 0),

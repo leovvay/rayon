@@ -803,7 +803,23 @@ export function buildCustom(scene, b, M, world, G) {
     plane(F, 2.2, 2.2, 11, 1.25, 1.42, glass);
     for (const s of [2.4, 22, 25]) win(F, s, 2.4, 1.8, 1.3);
     world.seg(F.at(9.4, 1.4), F.at(12.6, 1.4));
-    for (let k = 0; k < 14; k++) put(F, 0.05, 6, 0.04, 1 + k * 1.9, 3, 0.05, '#8d815e');
+    // стены обшиты профлистом: частые рёбра по всему кругу, у окон и витрины прерываются
+    P.forEach((p, i) => {
+      const f = frame(p, P[(i + 1) % P.length], P);
+      if (f.l < 0.5) return;
+      const n = Math.max(2, Math.round(f.l / 0.42));
+      for (let k = 1; k < n; k++) {
+        const s = (f.l * k) / n,
+          gap = !i && (Math.abs(s - 11) < 1.75 || [2.4, 22, 25].some((q) => Math.abs(s - q) < 1.02));
+        const c = k % 9 ? '#e3cf98' : '#b7a36d';
+        if (!gap) put(f, 0.13, 5.4, 0.05, s, 3.25, 0.05, c);
+        else if (Math.abs(s - 11) < 1.75) put(f, 0.13, 3, 0.05, s, 4.45, 0.05, c);
+        else {
+          put(f, 0.13, 1.1, 0.05, s, 1.1, 0.05, c);
+          put(f, 0.13, 2.75, 0.05, s, 4.55, 0.05, c);
+        }
+      }
+    });
   } else if (b.id === 119) {
     body(4.4, '#595e63');
     const F = frame(P[3], P[0], P);

@@ -159,15 +159,15 @@ export async function plantTrees(
   G.walkAt = (x, z) => Math.max(walk0(x, z), G.trodAt(x, z)); // на протоптанном трава не растёт
   await breath(38);
   const forest = buildTrees(scene, T, trees, touch);
-  buildGrass(scene, G, (x, z) => near(x, z) < 0.6);
   // у стен отмостка, у подъездов плиты: там трава не растёт
   const slab = (x, z) =>
     (Math.abs(x - SPOT.x) < SPOT.hu + 0.1 && Math.abs(z - SPOT.z) < SPOT.hv + 0.1) ||
     world.plats.some((p) => {
       const dx = x - p.x, dz = z - p.z;
-      return Math.abs(dx) + Math.abs(dz) < 6 && Math.abs(dx * p.c - dz * p.s) < p.hx + 0.35 &&
+      return Math.abs(dx) + Math.abs(dz) < (p.hx + p.hz) * 1.5 + 1 && Math.abs(dx * p.c - dz * p.s) < p.hx + 0.35 &&
         Math.abs(dx * p.s + dz * p.c) < p.hz + 0.5;
     });
+  buildGrass(scene, G, (x, z) => near(x, z) < 0.6 || slab(x, z));
   const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch);
   buildTrails(scene, G, D, M, trees, (x, z) => near(x, z) < 0.8, touch);
   G.walkAt = walk0;

@@ -88,6 +88,7 @@ export function makeOrchard({ scene, world, garden, life, loose, give, sound, mo
       for (let k = 0; k < 8; k++) {
         const o = model();
         o.position.setFromMatrixPosition(t.fruit[k * 3]);
+        o.scale.setScalar(0.75);
         const b = loose.add(o, {
           h: [0.045, 0.045, 0.045],
           m: 0.05,

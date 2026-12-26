@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { box, merge, rng, rod } from '../core/utils.js';
+import { box, merge, paint, rng, rod } from '../core/utils.js';
 import { EXTRA } from '../core/config.js';
+import { smashList } from './smashable.js';
 
 const V = THREE.Vector3;
 export function buildProps(scene, D, M, world, G, info) {
@@ -9,6 +10,8 @@ export function buildProps(scene, D, M, world, G, info) {
     const h = y(x, z) + dy;
     for (const p of parts) arr.push(p.rotateY(a).translate(x, h, z));
   };
+  const S = smashList(world); // что можно сломать
+  info.smash = S.all;
 
   // забор садика: бордовые прутья, разрывы там, где проходит дорога или дорожка
   const bar = '#6d2b2b';
@@ -28,8 +31,10 @@ export function buildProps(scene, D, M, world, G, info) {
             box(w, 0.04, 0.035, 0, 0.28, 0, bar),
           ];
         for (let q = 1; q < 17; q++) P.push(box(0.018, 1.6, 0.018, -w / 2 + (w * q) / 17, 0.98, 0, bar));
-        put(L, P, ...c, -Math.atan2(b[1] - a[1], b[0] - a[0]));
+        const n0 = L.length, s0 = world.segs.length, A = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+        put(L, P, ...c, A);
         world.seg(s, e, -5, 1.6, false);
+        S.mark('fence', L, n0, s0, { x: c[0], z: c[1], y: y(...c), a: A, top: 1.7 });
       }
     }
   };
@@ -51,7 +56,8 @@ export function buildProps(scene, D, M, world, G, info) {
       for (let q = 1; q < 7; q++) {
         P.push(rod([-w / 2 + (w * q) / 7, 0.2, 0], [-w / 2 + (w * q) / 7, 0.58, 0], 0.007, g, 0.007, 4));
       }
-      put(L, P, ...c, -Math.atan2(b[1] - a[1], b[0] - a[0]) + r.range(-0.03, 0.03));
+      const n0 = L.length, s0 = world.segs.length, A = -Math.atan2(b[1] - a[1], b[0] - a[0]) + r.range(-0.03, 0.03);
+      put(L, P, ...c, A);
       world.seg(
         [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n],
         [a[0] + ((b[0] - a[0]) * (k + 1)) / n, a[1] + ((b[1] - a[1]) * (k + 1)) / n],
@@ -59,6 +65,7 @@ export function buildProps(scene, D, M, world, G, info) {
         0.3,
         false,
       );
+      S.mark('low', L, n0, s0, { x: c[0], z: c[1], y: y(...c), a: A, top: 0.6 });
     }
   }
 
@@ -162,12 +169,27 @@ export function buildProps(scene, D, M, world, G, info) {
     return P;
   };
   for (const b of info.benches) {
-    put(b.blue ? L : W, b.blue ? blue() : bench(), b.x, b.z, b.a);
+    const arr = b.blue ? L : W, n0 = arr.length, s0 = world.segs.length;
+    put(arr, b.blue ? blue() : bench(), b.x, b.z, b.a);
     world.obb(b.x, b.z, 0.95, 0.28, b.a, 0.5);
+    S.mark('bench', arr, n0, s0, {
+      x: b.x,
+      z: b.z,
+      y: y(b.x, b.z),
+      a: b.a,
+      top: 0.95,
+      bench: b,
+      // доски по одной, ножки вместе
+      pieces: b.blue
+        ? [[0, 1], [1, 2], [2, 3], [3, 5], [5, 9], [9, 13]]
+        : [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6]],
+    });
     if (b.urn !== false) {
       const u = [b.x + Math.cos(b.a) * 1.4, b.z - Math.sin(b.a) * 1.4];
+      const n1 = C.length;
       put(C, urn(), ...u, b.a);
       world.circle(...u, 0.26);
+      S.mark('urn', C, n1, world.segs.length, { x: u[0], z: u[1], y: y(...u), a: b.a, c: world.circles.at(-1) });
     }
   }
   info.binGeo = (c) => merge(bin(c));
@@ -286,16 +308,19 @@ export function buildProps(scene, D, M, world, G, info) {
     const q = new THREE.Mesh(merge(arr), m);
     q.castShadow = q.receiveShadow = true;
     scene.add(q);
+    S.bake(arr, q);
   }
 }
 
 // небольшие постройки: подстанция, гаражи, веранды
 export function buildShed(scene, b, ring, M, world, style) {
   const L = [],
+    D = [], // железо подстанции: ворота, жалюзи, таблички
+    power = b.kind === 'service',
     h = style === 'veranda' ? 2.7 : b.kind === 'garages' ? 2.5 : 3.3,
     wallC = {
       garages: '#8a8781',
-      service: '#a39a86',
+      service: b.id === 130 ? '#a39a86' : '#86b3ae', // подстанция за домом: бирюзовая краска по кирпичу
       warehouse: '#8d9194',
       veranda: '#a98f62',
     }[style === 'veranda' ? 'veranda' : b.kind] || '#9a968c';
@@ -336,9 +361,41 @@ export function buildShed(scene, b, ring, M, world, style) {
         );
       }
     }
-    if (b.kind === 'service' && l > 3) {
-      add(box(1.5, 2.1, 0.06, -l * 0.2, 1.15, 0.03, '#48706f'));
-      if (l > 5) add(box(1.2, 0.5, 0.05, l * 0.25, 2.5, 0.02, '#3c3a35'));
+    if (power) {
+      const put = (...a) => D.push(box(...a)),
+        n0 = D.length,
+        gate = (u) => { // двустворчатые ворота трансформаторной: рёбра, жалюзи, замок, жёлтый треугольник
+          put(1.86, 2.36, 0.08, u, 1.3, 0.02, '#3b5f60');
+          for (const q of [-1, 1]) {
+            put(0.84, 2.2, 0.05, u + q * 0.44, 1.28, 0.07, '#4f8280');
+            for (let k = 0; k < 7; k++) {
+              put(0.6, 0.035, 0.05, u + q * 0.44, 1.98 + k * 0.05 - 0.16, 0.1, '#335554', 0.6);
+            }
+            for (let k = 0; k < 7; k++) put(0.6, 0.035, 0.05, u + q * 0.44, 0.42 + k * 0.05, 0.1, '#335554', 0.6);
+            put(0.05, 0.16, 0.05, u + q * 0.83, 0.6, 0.09, '#2c3b3b');
+            put(0.05, 0.16, 0.05, u + q * 0.83, 2.0, 0.09, '#2c3b3b');
+            const t = new THREE.CylinderGeometry(0.15, 0.15, 0.012, 3).rotateX(Math.PI / 2);
+            D.push(
+              paint(t.clone().scale(1.14, 1.14, 1).translate(u + q * 0.44, 1.42, 0.1), '#1d1c18'),
+              paint(t.translate(u + q * 0.44, 1.42, 0.105), '#dcb428'),
+            );
+            put(0.022, 0.1, 0.012, u + q * 0.44 + 0.012, 1.455, 0.115, '#1d1c18', 0, 0, -0.35);
+            put(0.022, 0.1, 0.012, u + q * 0.44 - 0.012, 1.385, 0.115, '#1d1c18', 0, 0, -0.35);
+          }
+          put(0.12, 0.09, 0.07, u, 1.12, 0.12, '#22282a');
+          put(2.1, 0.12, 0.7, u, 0.06, 0.3, '#8b8983');
+        };
+      if (l > 4.4) { for (const u of l > 8 ? [-l * 0.27, l * 0.27] : [-l * 0.18]) gate(u); }
+      else if (l > 2.4) gate(0);
+      if (l > 5) {
+        for (const u of l > 8 ? [0] : [l * 0.28]) {
+          put(1.1, 0.62, 0.05, u, 2.62, 0.02, '#2e4a4b');
+          for (let k = 0; k < 6; k++) put(1.0, 0.05, 0.06, u, 2.38 + k * 0.095, 0.05, '#5a8f8c', 0.6);
+        }
+      }
+      add(box(l + 0.24, 0.34, 0.24, 0, 0.17, -0.08, '#6d6a63')); // цоколь
+      add(box(l + 0.24, 0.16, 0.26, 0, h - 0.08, -0.08, '#d5d6cf')); // белёный пояс под крышей
+      for (const g of D.slice(n0)) g.rotateY(a).translate(x, 0, z);
     }
   });
   const sh = new THREE.Shape(ring.map((p) => new THREE.Vector2(p[0], -p[1])));
@@ -353,7 +410,12 @@ export function buildShed(scene, b, ring, M, world, style) {
   const n = top.attributes.position.count;
   top.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.13), 3));
   L.push(top.index ? top.toNonIndexed() : top);
-  const m = new THREE.Mesh(merge(L), b.kind === 'service' ? M.brick : M.concrete);
+  const m = new THREE.Mesh(merge(L), power ? M.brick : M.concrete);
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
+  if (D.length) {
+    const k = new THREE.Mesh(merge(D), M.prop);
+    k.castShadow = k.receiveShadow = true;
+    scene.add(k);
+  }
 }

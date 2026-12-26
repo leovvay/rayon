@@ -42,7 +42,8 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   const isRoad = (k) => !['footway', 'path', 'steps', 'cycleway'].includes(k);
   // R: асфальт. G: протоптано. B: колея, мокрый асфальт
   g.fillStyle = '#ff0000';
-  for (const p of [...D.parking, ...EXTRA.paved]) {
+  const court = D.play.filter((q) => q.k === 'pitch' && Math.hypot(...q.p[0]) < 150).map((q) => q.p); // асфальт под кольцами
+  for (const p of [...D.parking, ...EXTRA.paved, ...court]) {
     g.beginPath();
     p.forEach((q, i) => (i ? g.lineTo(px(q[0]), px(q[1])) : g.moveTo(px(q[0]), px(q[1]))));
     g.fill();
