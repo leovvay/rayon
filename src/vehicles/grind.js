@@ -7,10 +7,10 @@ const CELL = 6, key = (i, j) => i * 4096 + j;
 export function makeEdges(world, extra = []) {
   let grid = null;
   const list = [];
-  const add = (ax, az, ay, bx, bz, by, steel) => {
+  const add = (ax, az, ay, bx, bz, by, steel, of = null) => {
     const l = Math.hypot(bx - ax, bz - az);
     if (l < 0.7) return;
-    const e = { ax, az, ay, bx, bz, by, l, ux: (bx - ax) / l, uz: (bz - az) / l, steel };
+    const e = { ax, az, ay, bx, bz, by, l, ux: (bx - ax) / l, uz: (bz - az) / l, steel, of };
     list.push(e);
     const n = Math.ceil(l / (CELL / 2));
     let was = -1;
@@ -34,7 +34,7 @@ export function makeEdges(world, extra = []) {
         nx = (mx / d) * 0.13;
         nz = (mz / d) * 0.13;
       }
-      add(s.ax + nx, s.az + nz, s.y1, s.bx + nx, s.bz + nz, s.y1, s.y1 > 0.82);
+      add(s.ax + nx, s.az + nz, s.y1, s.bx + nx, s.bz + nz, s.y1, s.y1 > 0.82, s);
     }
     for (const p of world.plats) {
       const at = (u, v) => [p.x + u * p.c + v * p.s, p.z - u * p.s + v * p.c],
@@ -66,6 +66,7 @@ export function makeEdges(world, extra = []) {
       let best = null;
       if (v < 1.1) return null;
       near(x, z, (e) => {
+        if (e.of?.gone) return;
         const s = (x - e.ax) * e.ux + (z - e.az) * e.uz;
         if (s < -0.15 || s > e.l + 0.15) return;
         const along = (vx * e.ux + vz * e.uz) / v;
@@ -85,7 +86,7 @@ export function makeEdges(world, extra = []) {
       const x = dir > 0 ? e.bx : e.ax, z = dir > 0 ? e.bz : e.az;
       let best = null;
       near(x, z, (q) => {
-        if (q === e) return;
+        if (q === e || q.of?.gone) return;
         for (const d of [1, -1]) {
           const X = d > 0 ? q.ax : q.bx, Z = d > 0 ? q.az : q.bz, Y = d > 0 ? q.ay : q.by;
           const gap = Math.hypot(X - x, Z - z), c = (q.ux * e.ux + q.uz * e.uz) * d * dir;
