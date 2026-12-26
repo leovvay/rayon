@@ -3,6 +3,7 @@ import { $, boot, breath, touch, weak } from './core/boot.js';
 import * as THREE from 'three';
 import { PEOPLE } from './characters/residents.js';
 import { makePerson } from './characters/figure.js';
+import { makeOccupants } from './vehicles/occupants.js';
 import { S, SEASONS } from './core/seasons.js';
 import { EXTRA, NET, PLAYER } from './core/config.js';
 import { box, clamp, rng } from './core/utils.js';
@@ -53,7 +54,6 @@ import { findShortcuts } from './world/shortcuts.js';
 import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
 import { makeScene } from './render/scene.js';
-import { makeSnap } from './ui/item-snapshots.js';
 import { touchControls } from './ui/touch-controls.js';
 
 {
@@ -720,6 +720,7 @@ setInterval(() => {
   H.toggle('board', !!life?.ride?.pose);
 }, 150);
 const dir = new THREE.Vector3(), tmp = new THREE.Vector3();
+let brisk = 1; // во сколько раз быстрее обычного встаёт
 let flop = 0, sled = false, hinted = false;
 // ── реакции тела: толчок раскачивает корпус пружиной, ноги заплетаются, с высоты кувырок ──
 const sway = { x: 0, z: 0, vx: 0, vz: 0, stun: 0, roll: 0, wall: 0, rx: 0, rz: 0 };
@@ -822,11 +823,11 @@ function move(dt) {
     p.y = clamp(p.y, G.height(p.x, p.z) + 0.5, 140);
     speed = 0;
   } else {
-    if (wantJump && !air) {
+    if (wantJump && !air && !flop) {
       vy = PLAYER.jump;
       air = true;
     }
-    wantJump = false;
+    if (!flop) wantJump = false;
     if (air) {
       vy -= 15 * dt;
       p.y += vy * dt;
@@ -1007,6 +1008,7 @@ const knocked = (s = 2.4, vx = vel.x * 0.6, vz = vel.z * 0.6) => {
   fallV = [vx, vz];
   talk?.close();
   flop = s;
+  brisk = 1;
   shake = Math.max(shake, 1);
   stick.f = stick.s = 0;
   stick.run = stick.lock = false;
@@ -1186,6 +1188,8 @@ Object.assign(skate.api, {
   },
   floor: (x, z, t, v = 0) => {
     knocked(3.2, x, z);
+    brisk = 1.9; // со скейта падают часто: полежал полсекунды и вскочил
+    flop = 0.7 + life.rag.RISE / brisk;
     if (v < -1) {
       air = true;
       vy = v;
@@ -1648,6 +1652,7 @@ const medics = makeMedics({
   api: { p, dummy: new THREE.Vector3(), quiet: () => !law.stars && law.state === 'post' },
 });
 life.busy = (f) => !!medics?.job && medics.job.f === f && medics.state === 'work';
+const crews = makeOccupants({ autos, light: () => S.k === 'summer', lite: touch });
 const corpses = makeCorpses({ scene, world, life, medics, talk, audio, player: () => p, lite: touch });
 life.bury = corpses.bury;
 if (medics) nav.medic = () => (medics.state === 'idle' ? null : medCar.pos);
@@ -1943,8 +1948,6 @@ const warHud = () => {
   warB.classList.toggle('low', health < 35);
 };
 hands.link(boom, loose, guns);
-// картинка вещи для карманов: снимаем саму модель
-const { snap } = makeSnap({ R, scene });
 pack = makePack({
   box: $('pack'),
   scene,
@@ -1956,7 +1959,6 @@ pack = makePack({
   boom,
   net,
   api: {
-    snap,
     pt: (e) => TP(e),
     p,
     say,
@@ -1997,7 +1999,7 @@ pack = makePack({
     },
   },
 });
-autos.api.hurt = (o, d) => boom.hurt(o, d);
+autos.api.hurt = (o, d, soft) => boom.hurt(o, soft ? Math.min(d, Math.max(0, o.hp - 26)) : d);
 const orchard = makeOrchard({
     scene,
     world,
@@ -2287,6 +2289,7 @@ const jobs = makeJobs({
   zoo,
   hands,
   api: {
+    touch,
     goal: (s) => {
       const o = $('goal');
       if (o.textContent !== s) o.textContent = s;
@@ -2620,6 +2623,8 @@ function frame(dt) {
   life.update(dt, t, playing, fly);
   law.update(dt, t);
   medics?.update(dt);
+  crews.seat(uazCar, law.aboard(), t);
+  if (medics) crews.seat(medCar, medics.aboard(), t);
   corpses.update(dt);
   guns.update(dt, p, cam.position);
   armT -= dt;
@@ -2716,9 +2721,21 @@ function frame(dt) {
         d.snd = d.t;
         audio.hit('fall', p);
       }
+      // нажал прыжок лёжа: вскакивает раньше
+      if (wantJump && d.up < 0 && d.t > 0.5 && !air) {
+        brisk = 1.9;
+        flop = life.rag.RISE / brisk;
+      }
+      wantJump = false;
+      const need = life.rag.RISE / brisk;
       // пока летит или катится, вставать рано
-      if (d.up < 0 && flop < life.rag.RISE + 0.1 && d.calm < 0.12 && d.v > 0.9 && d.t < 12) flop = life.rag.RISE + 0.1;
-      if (flop < life.rag.RISE + 0.05 && d.up < 0) life.rag.rise(d);
+      if (d.up < 0 && flop < need + 0.1 && d.calm < 0.12 && d.v > (brisk > 1 ? 2.6 : 0.9) && d.t < 12) {
+        flop = need + 0.1;
+      }
+      if (flop < need + 0.05 && d.up < 0) {
+        d.brisk = brisk;
+        life.rag.rise(d);
+      }
       if (d.up >= 0) {
         p.x = d.at.x;
         p.z = d.at.z;

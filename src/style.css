@@ -2339,6 +2339,55 @@ html:not(.boss) dl .mine {
   padding: 11px;
   font-size: 13px;
 }
+/* низкий экран: телефон шире и ниже, все значки видны без прокрутки */
+@media (max-height: 430px) {
+  .touch #phone {
+    width: 300px;
+    bottom: calc(var(--sb) + 10px);
+    max-height: calc(100% - 20px);
+  }
+  .touch #phone .body.grid {
+    grid-template-columns: repeat(4, 1fr);
+    align-content: start;
+    padding: 4px 6px;
+  }
+  .touch #phone .grid button {
+    padding: 8px 0 7px;
+  }
+}
+/* и карманы: ячейки меньше, вещи и сборка рядом */
+@media (max-height: 430px) and (min-width: 640px) {
+  #pack {
+    padding-top: 12px;
+    padding-bottom: calc(var(--sb) + 8px);
+  }
+  #pack .scroll {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 22px;
+    align-content: start;
+  }
+  #pack .scroll h3 {
+    margin: 8px 0 6px;
+  }
+  #pack .scroll h3:first-child {
+    margin-top: 0;
+  }
+  #pack .hand,
+  #pack .hand .cell {
+    width: 84px;
+  }
+  #pack .belt,
+  #pack .grid {
+    gap: 4px;
+  }
+  #pack .grid {
+    grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  }
+  #pack .act {
+    margin-top: 6px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   #phone {
     transition: none;
