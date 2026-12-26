@@ -339,7 +339,7 @@ export function makeRagdoll(world) {
         return d;
       }
       // встаёт по ключевым позам
-      d.up = Math.min(1, d.up + dt / RISE);
+      d.up = Math.min(1, d.up + (dt * (d.brisk || 1)) / RISE);
       const k = d.up, { g } = d.rig, f = d.from, K = d.keys;
       let n = 0;
       while (n < K.length - 1 && k > K[n][0]) n++;
