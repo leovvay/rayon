@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { box, canvas, halve, merge, tex } from '../core/utils.js';
 
 // Улицы: из кусков дорог собираем цельные улицы, даём им имена, ставим указатели на перекрёстках и таблички на домах.
-// Все названия придуманные. Настоящие сюда не вписываем: по ним легко найти, где это.
+// Если рядом с картой лежит data/streets.json, названия берём оттуда. Если нет, придумываем сами.
 const NAMES = [
   ['улица', 'Панельная'], // главная дорога двора
   ['проспект', 'Кассетный'], // большая улица у остановки
@@ -139,7 +139,34 @@ function chains(pieces) {
   return out;
 }
 
+const KIND = { улица: 'ул.', проспект: 'пр.', бульвар: 'бул.', проезд: 'пр-д', переулок: 'пер.' };
+const brief = (t) => t.replace(/улица|проспект|бульвар|проезд|переулок/, (k) => KIND[k]);
+
+// Названия с карты: куски одной улицы собираем вместе, подпись у неё одна
+function realStreets(raw) {
+  const groups = new Map(), list = [];
+  for (const [ru, by, rank, w, ...q] of raw) {
+    const p = [];
+    for (let i = 0, x = 0, z = 0; i < q.length; i += 2) p.push([(x += q[i]) / 10, (z += q[i + 1]) / 10]);
+    const g = groups.get(ru) || groups.set(ru, { ru, by, parts: [] }).get(ru);
+    g.parts.push({ p, w: w / 10, rank });
+  }
+  let id = 0;
+  for (const { ru, by, parts } of groups.values()) {
+    const mine = [], big = parts.some((q) => q.rank === 2);
+    for (const s of chains(parts).sort((a, b) => b.len - a.len)) {
+      const marks = [0.1, 0.3, 0.5, 0.7, 0.9].map((k) => s.p[Math.floor(k * (s.p.length - 1))]);
+      s.twin = mine.find((t) => marks.filter((m) => project(t.p, ...m)[0] < 60).length > 2);
+      mine.push(Object.assign(s, { id, big, name: brief(ru), kind: '', plate: by, label: brief(ru) }));
+    }
+    list.push(...mine);
+    id++;
+  }
+  return list.sort((a, b) => b.rank - a.rank || b.len - a.len);
+}
+
 export function nameStreets({ D, city, home }) {
+  if (D.streets) return finder(realStreets(D.streets), 90);
   const inYard = (p) => p.every((q) => Math.max(Math.abs(q[0]), Math.abs(q[1])) < YARD),
     pieces = [
       ...city.roads.filter((r) => r.c < 3 && r.p.length > 1 && !inYard(r.p)).map((r) => ({
@@ -180,10 +207,14 @@ export function nameStreets({ D, city, home }) {
   for (const s of list) {
     if (s.twin) Object.assign(s, { id: s.twin.id, name: s.twin.name, kind: s.twin.kind, label: s.twin.label });
   }
+  return finder(list, 45);
+}
+
+function finder(list, reach) {
   return {
     list,
     // на какой улице стоим: ближайшая не дальше max метров
-    at(x, z, max = 45) {
+    at(x, z, max = reach) {
       let best = null, d = max;
       for (const s of list) {
         const q = project(s.p, x, z)[0] - s.w / 2;
@@ -248,7 +279,7 @@ function atlas(streets, lite) {
   const cell = {};
   const uv = (x, y, w, h) => [x / c.width, 1 - (y + h) / c.height, (x + w) / c.width, 1 - y / c.height];
   names.forEach((s, i) => {
-    const x = (i % COLS) * CW, y = Math.floor(i / COLS) * CH, full = `${s.kind} ${s.name}`;
+    const x = (i % COLS) * CW, y = Math.floor(i / COLS) * CH, full = s.plate || `${s.kind} ${s.name}`;
     let f = 40;
     do g.font = `600 ${f--}px "Helvetica Neue", Arial, sans-serif`; while (g.measureText(full).width > CW - 40);
     g.fillText(full, x + CW / 2, y + CH / 2 + 2);
