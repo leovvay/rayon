@@ -115,6 +115,11 @@ export function touchControls(
     wide();
     say(g.wantTurn ? 'экран боком' : 'экран не крутится');
   });
+  tap('tPhone', () => {
+    rest();
+    g.phone();
+  });
+  tap('tSkate', () => g.board());
   tap('tPack', () => {
     rest();
     hub.open('инвентарь');
