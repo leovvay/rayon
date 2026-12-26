@@ -801,7 +801,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     void cross?.offsetWidth;
     cross?.classList.add(dead ? 'dead' : 'hit');
   };
-  let pend = null;
+  let pend = null, props = null; // props: лавки и заборы, которые можно разнести
   function strike() {
     eye.copy(api.eye());
     api.dir(dir);
@@ -919,6 +919,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
       api.shake(c.glass ? 0.6 : 0.4);
       api.crime?.('car', c.at);
+      return;
+    }
+    if (props?.hit(eye, dir, bt ? 2.2 : 1.8, bt ? 1.5 : kn ? 0.25 : 0.7)) {
+      if (bt) audio.hit('bat', eye);
+      api.shake(0.4);
       return;
     }
     const h = trace(eye, tmp.copy(eye).addScaledVector(dir, 1.35).clone());
@@ -1165,7 +1170,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     get burns() {
       return soot.filter((m) => !m.userData.old && !m.userData.small).length;
     },
-    link(b, l, g) {
+    link(b, l, g, s) {
+      props = s;
       boomer = b;
       loose = l;
       guns = g;
