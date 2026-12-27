@@ -15,6 +15,7 @@ const ICON = {
   задания: 'M6 4h12v16H6ZM9 8.500h6M9 12h6M9 15.500h4',
   музыка:
     'M9 17.500V6l10-2v11.500M9 17.500a2.500 2 0 1 1-5 0 2.500 2 0 0 1 5 0ZM19 15.500a2.500 2 0 1 1-5 0 2.500 2 0 0 1 5 0Z',
+  фонарик: 'M8 3h8v4l-2 3v10h-4V10L8 7ZM8 7h8M12 13v2.500',
   карта: 'M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2ZM9 4v14M15 6v14',
 };
 
@@ -193,6 +194,7 @@ export function makePhone({ box, audio, talk, nav, bus, say, api }) {
     }),
     задания: null,
     карта: null,
+    фонарик: null,
   };
   const home = () => ({
     t: '',
@@ -267,8 +269,8 @@ export function makePhone({ box, audio, talk, nav, bus, say, api }) {
   };
   function draw() {
     if (!on) return;
-    const now = new Date();
-    time.textContent = `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const h = api.hour();
+    time.textContent = `${Math.floor(h)}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`;
     if (call) {
       head.textContent = call.name;
       body.className = 'body call';
