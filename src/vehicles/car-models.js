@@ -575,6 +575,18 @@ export function carGeometry(o) {
     }).translate(0, 0, -0.8);
     hat.push(paint(g, '#ffffff'));
   }
+  const TW = mod && !o.med, capX = ws[1] - 0.2;
+  if (TW) { // корпуса зеркал в цвет кузова: обтекаемые спереди, срезаны сзади
+    for (const z of [1, -1]) {
+      const g = new THREE.SphereGeometry(1, 16, 12), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) {
+        const X = P.getX(i), Y = P.getY(i), Z = P.getZ(i), q = (v) => Math.sign(v) * Math.pow(Math.abs(v), 0.6);
+        P.setXYZ(i, X < 0 ? X * 0.022 : X * 0.085, q(Y) * 0.068 + 0.012 * Z * z, q(Z) * 0.108);
+      }
+      g.computeVertexNormals();
+      hat.push(paint(g.translate(capX, belt + 0.115, z * (wBelt + 0.135)), '#ffffff'));
+    }
+  }
   const shell = merge([
     ...hat,
     body((x, k) => !((k >= 9 && k <= 14) && x > xi0 && x < xi1)),
@@ -960,8 +972,15 @@ export function carGeometry(o) {
         );
       }
     }
-    D.push(box(0.09, 0.11, 0.18, ws[1] - 0.2, belt + 0.09, z * (wBelt + 0.1), blk));
-    if (okt) D.push(box(0.1, 0.075, 0.185, ws[1] - 0.192, belt + 0.112, z * (wBelt + 0.101), '#625c4e'));
+    if (TW) {
+      const u = z * (wBelt + 0.135);
+      D.push(
+        box(0.05, 0.03, 0.12, capX + 0.015, belt + 0.045, z * (wBelt + 0.03), blk, z * -0.25),
+        box(0.012, 0.112, 0.19, capX - 0.02, belt + 0.115, u, blk),
+        box(0.008, 0.094, 0.17, capX - 0.027, belt + 0.115, u, '#93a3ad'),
+        box(0.03, 0.014, 0.07, capX + 0.066, belt + 0.112, z * (wBelt + 0.19), '#c98a3a', 0, z * 0.45),
+      );
+    } else D.push(box(0.09, 0.11, 0.18, ws[1] - 0.2, belt + 0.09, z * (wBelt + 0.1), blk));
   }
   D.push(
     box(0.02, 0.11, 0.5, X + (old ? 0.165 : mod && !o.med ? 0.035 : 0.13), okt ? 0.49 : 0.46, 0, '#8f8f8a'),
@@ -976,6 +995,38 @@ export function carGeometry(o) {
     ),
     rod([r + 0.12, 0.27, -0.5], [r - 0.14, 0.26, -0.5], 0.024, '#3a3a3a'),
   );
+  if (TW) { // чёрная кайма вокруг лобового и заднего стекла, стоп-сигнал и дворник
+    const at = (x, k) => {
+      const T = interp(gh, x),
+        c = Math.min(0.055, Math.max(0.002, (T - belt) / 2)),
+        w = wY(Math.max(T - c, Math.max(Math.min(wb, T - 0.004), Math.min(T - 0.075, roof - 0.085))));
+      return [x, T + 0.005 - 0.004 * Math.abs(k), (w - c) * 0.925 * k];
+    };
+    const inn = (q) => [Math.max(q[0], gh[0][0] + 0.02), Math.min(q[1], gh.at(-1)[0] - 0.02)];
+    for (const [q, e] of [[inn(ws), 1], [inn(rs), -1]]) {
+      const n = 8,
+        cut = gh.map((v) => v[0]).filter((x) => x > q[0] && x < q[1]),
+        xs = [...new Set([...Array(n + 1).keys()].map((i) => lerp(q[0], q[1], i / n)).concat(cut))].sort((a, b) =>
+          a - b
+        );
+      for (let i = 1; i < xs.length; i++) {
+        for (const k of [1, -1]) D.push(rod(at(xs[i - 1], k), at(xs[i], k), 0.013, blk));
+      }
+      for (const x of q) {
+        for (const [a, b] of [[-1, -0.5], [-0.5, 0], [0, 0.5], [0.5, 1]]) D.push(rod(at(x, a), at(x, b), 0.013, blk));
+      }
+      if (e < 0) {
+        const t = at(q[1] - 0.03, 0);
+        D.push(box(0.03, 0.018, 0.26, t[0], t[1] + 0.012, 0, '#5a0f10'));
+        if (o.tail) {
+          const a = at(q[0] + 0.02, 0.05), b = at(lerp(q[0], q[1], 0.32), 0.6);
+          a[0] -= 0.02;
+          b[0] -= 0.02;
+          D.push(rod(a, b, 0.008, blk), box(0.04, 0.04, 0.05, ...a, blk));
+        }
+      }
+    }
+  }
   const wsx = ws[1] + 0.03;
   D.push(
     rod([wsx, belt + 0.03, 0.1], [wsx - 0.25, belt + 0.19, 0.5], 0.007, blk),
