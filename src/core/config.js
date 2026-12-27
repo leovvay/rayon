@@ -257,14 +257,15 @@ export const EXTRA = {
     ['hatch', '#8f9396'],
     ['wagon', '#6b7075'],
     ['suv', '#26292c'],
-    ['audi', '#a7a499'],
-    ['suv', '#0c0d0e'],
+    ['gelik', '#0d0e10', { open: true, dirt: 0.12, snow: 0.35 }],
+    ['lambo', '#e9a400', { open: true, dirt: 0.06, snow: 0.3 }],
     ['taxi', '#f2b807'],
     ['skyline', '#1b3f9c', { tag: 'skyline', open: true, dirt: 0.12, snow: 0.3 }],
-    ['lambo', '#e9a400', { open: true, dirt: 0.06, snow: 0.3 }],
-    ['gelik', '#0d0e10', { open: true, dirt: 0.12, snow: 0.35 }],
+    null, // тут выезд от гаражей: не занимать
+    null,
     null,
   ],
+  lampsBack: [[39.4, -84.2], [44.0, -90.2]], // фонари за гаражами
   lotFar: [
     null,
     ['rally', '#eceeee', { tag: 'rally', open: true, dirt: 0.3, snow: 0.3 }],
