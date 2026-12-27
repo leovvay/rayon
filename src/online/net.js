@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { rigid } from '../world/terrain.js';
 import { canvas, clamp, tex } from '../core/utils.js';
-import { makeHero } from '../characters/hero.js';
+import { makeHero, warmHero } from '../characters/hero.js';
+import { later } from '../core/bits.js';
+import { detail } from '../render/lod.js';
+import { touch } from '../core/boot.js';
 import { cleanLook } from '../characters/appearance.js';
 import { makeRelay } from './relay.js';
 import { NET } from '../core/config.js';
@@ -148,7 +151,7 @@ const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v,
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
 export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss }) {
-  const others = new Map(), born = Date.now();
+  const others = new Map(), dressing = new Map(), born = Date.now();
   let room = null,
     relay = null,
     sent = 0,
@@ -198,20 +201,51 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     o.veh = null;
   };
   const drop = (id) => {
+    dressing.get(id)?.stop();
+    dressing.delete(id);
     const o = others.get(id);
     if (!o) return;
     others.delete(id);
     o.hero.free();
     if (o.tag) o.tag.removeFromParent();
     unseat(o);
-    if (o.out) {
-      o.out.disconnect();
-      o.end.disconnect();
+    quiet(o);
+  };
+  // сжатие и громкость считаются, даже когда человек молчит, поэтому держим их только на время разговора
+  const quiet = (o) => {
+    if (!o.out) return;
+    o.out.disconnect();
+    o.end.disconnect();
+    o.out =
+      o.end =
+      o.pan =
+      o.vol =
+        null;
+  };
+  // одежда нового игрока готовится кусочками между кадрами; пока не готова, его не видно, а старый вид остаётся
+  const ready = (q, key, look) => {
+    let d = dressing.get(q.peer);
+    if (d?.key !== key) {
+      d?.stop();
+      dressing.set(q.peer, d = { key, ok: false });
+      const me = d;
+      d.stop = later(warmHero(look), () => {
+        me.ok = true;
+        if (dressing.get(q.peer) !== me) return;
+        const o = others.get(q.peer);
+        if (o) o.raw = null;
+        read(me.q);
+      });
     }
+    d.q = q;
+    if (d.ok) dressing.delete(q.peer);
+    return d.ok;
   };
   const read = (q) => { // всё чужое проверяем: это просто данные
     const P = q.presence, g = P.g;
     if (q.sameTab || q.kind !== 'viewer' || !Array.isArray(g)) return;
+    let o = others.get(q.peer);
+    if (o?.raw === P) return; // от него ничего нового
     const v = [
       num(g[0], -2100, 2100),
       num(g[1], -20, 200),
@@ -223,32 +257,41 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     ];
     if (v.includes(null)) return;
     if (P.w) boss?.read(P.w);
-    const L = cleanLook(P.l), key = L.join();
-    let o = others.get(q.peer);
+    const raw = String(P.l), same = o?.rawLook === raw, L = same ? null : cleanLook(P.l), key = same ? o.key : L.join();
+    if (!o && others.size > 23) return;
+    if ((!o || o.key !== key) && !ready(q, key, L) && !o) return;
+    const put = !o || (o.key !== key && !dressing.has(q.peer));
     if (!o) {
-      if (others.size > 23) return;
       o = { x: v[0], y: v[1], z: v[2], a: v[3], sp: 0, low: 0, seq: -1, name: '', at: 0, loud: 0 };
       others.set(q.peer, o);
     }
-    if (o.key !== key) {
+    o.raw = P;
+    if (put) {
       o.hero?.free();
       o.key = key;
+      o.rawLook = raw;
+      o.step = 0;
       o.hero = makeHero(T, L);
       o.hero.obj.traverse((m) => {
         m.frustumCulled = true;
       });
       scene.add(rigid(o.hero.obj));
     }
-    const nm = nick(P.n);
-    if (nm !== o.name) {
-      o.name = nm;
-      label(o);
+    if (P.n !== o.rawName) {
+      o.rawName = P.n;
+      const nm = nick(P.n);
+      if (nm !== o.name) {
+        o.name = nm;
+        label(o);
+      }
     }
     o.j = num(P.j, 0, 1e14) ?? 0;
     {
       const n = performance.now(), B = o.buf ||= [], l = B.at(-1);
       if (!l || l.v.some((q, i) => q !== v[i])) {
-        if (l && n - l.t > 260) B.push({ t: n - 105, v: l.v });
+        const gap = l ? n - l.t : 1e4;
+        if (gap > 420) B.push({ t: n - 105, v: l ? l.v : v });
+        else o.gap = (o.gap || 105) + (gap - (o.gap || 105)) * 0.12; // как часто от него приходит
         B.push({ t: n, v });
         if (B.length > 12) B.shift();
       }
@@ -318,9 +361,11 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     o.seq = last;
     if (o.at > ctx.currentTime + 0.9) o.at = ctx.currentTime + 0.25;
   }
-  // показываем чужих с задержкой 0,17 с и ведём ровно между двумя посылками, без рывков
+  // показываем чужих с задержкой 0,17 с (реже шлёт, значит больше) и ведём ровно между двумя посылками, без рывков
   const past = (o) => {
-    const B = o.buf, T = performance.now() - 170;
+    const B = o.buf;
+    o.lag = (o.lag || 170) + (clamp((o.gap || 105) * 1.6, 170, 420) - (o.lag || 170)) * 0.02;
+    const T = performance.now() - o.lag;
     if (!B?.length) return o.v;
     let i = B.length - 1;
     while (i > 0 && B[i].t > T) i--;
@@ -332,7 +377,23 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     q[3] = A.v[3] + Math.atan2(Math.sin(C.v[3] - A.v[3]), Math.cos(C.v[3] - A.v[3])) * k;
     return q;
   };
-  const count = () => onCount(room && (!relay || relay.up) ? others.size + 1 : 0);
+  let told = -1;
+  const count = () => {
+    const n = room && (!relay || relay.up) ? others.size + 1 : 0;
+    if (n !== told) onCount(told = n);
+  };
+  // кто сколько стоит: рядом полная фигура, дальше полегче; в толпе полных только несколько ближних
+  const [NEAR, MID, FULL] = touch ? [4.5, 12, 2] : [7.5, 19, 4];
+  let turn = 0;
+  const trim = (cam) => {
+    const A = [...others.values()];
+    if (!A.length) return;
+    const o = A[turn++ % A.length], D = (q) => Math.hypot(cam.x - q.x, cam.y - q.y, cam.z - q.z), d = D(o);
+    if (!o.hero.obj.visible) return;
+    const wide = o.step ? 0 : 1.2, rank = A.reduce((n, q) => n + (q !== o && D(q) < d - (o.step ? 0 : 1)), 0);
+    o.step = d < NEAR + wide && rank < FULL ? 0 : d < MID + (o.step === 2 ? 0 : 2) ? 1 : 2;
+    detail(o.hero.obj, o.step);
+  };
   async function toggleMic() {
     if (mic) {
       mic.stream.getTracks().forEach((t) => t.stop());
@@ -493,6 +554,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     taken: () => [...others.values()].filter((o) => o.j < born).map((o) => +o.key.split(',')[0]),
     update(dt, t, cam, dir) {
       if (room && performance.now() - sent > 80) push(false);
+      trim(cam);
       for (const o of others.values()) {
         const [x, y, z, a, f, r, st] = past(o),
           far = Math.hypot(x - o.x, y - o.y, z - o.z) > 9,
@@ -526,6 +588,9 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
         }
         const cd = Math.hypot(cam.x - o.x, cam.z - o.z);
         H.visible = cd < 170 && (cd > 1.6 || net.live()) && Math.abs(cam.y - o.y) < 45;
+        H.matrixWorldAutoUpdate = H.visible;
+        // за спиной или далеко: фигуру не гнём, она просто стоит где надо
+        const back = !H.visible || (cd > 5 && (o.x - cam.x) * dir.x + (o.z - cam.z) * dir.z < -cd * 0.35);
         if (seat && veh) { /* пассажира ставим ниже, когда машина уже на месте */ }
         else if (veh?.car && (life.ride !== veh || life.seat)) {
           veh.by = o;
@@ -572,7 +637,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
             H.rotation.set(0, o.a, 0);
           }
         }
-        if (!seat && !o.rag) o.hero.update(dt, veh ? 0 : o.sp, t, o.low, !!(f & 6), veh);
+        if (!seat && !o.rag && !back) o.hero.update(dt, veh ? 0 : o.sp, t, o.low, !!(f & 6), veh);
         o.loud *= Math.exp(-dt * 5);
         if (o.tag) {
           o.tag.position.set(o.x, o.y + 2.12 - o.low * 0.4, o.z);
@@ -580,6 +645,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
           o.tag.scale.set(1.5 * s, 0.28 * s, 1);
           o.tag.visible = H.visible;
         }
+        if (o.out && ctx.currentTime > o.at + 4) quiet(o);
         if (o.pan) {
           const X = o.x - cam.x, Z = o.z - cam.z, D = Math.hypot(X, Z) || 1, near = clamp(1 - (D - 4) / 26, 0, 1);
           o.pan.pan.value = clamp((X * -dir.z + Z * dir.x) / D, -1, 1) * 0.4 * near * Math.min(1, D / 2);

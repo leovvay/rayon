@@ -1,6 +1,8 @@
 // Комната без своего сервера: открытые ретрансляторы MQTT через WebSocket. Ходят только ник, вид и место в игре, зашифровано ключом из этой страницы.
 // Сидим сразу на двух: один отвалится или закрыт в чьей-то стране, люди всё равно увидят друг друга.
-const enc = new TextEncoder(), dec = new TextDecoder(), LIVE = 9000, GAP = 105;
+const enc = new TextEncoder(), dec = new TextDecoder(), LIVE = 9000;
+// вдвоём шлём почти десять раз в секунду, в толпе реже: иначе каждый новый человек грузит всех остальных
+const GAP = (n) => 105 + Math.max(0, Math.min(16, n - 6)) * 6;
 const str = (s) => {
   const b = enc.encode(s);
   return [b.length >> 8, b.length & 255, ...b];
@@ -236,7 +238,7 @@ async function makeRelay({ urls, name }) {
     timer = setTimeout(() => {
       timer = 0;
       out(false);
-    }, Math.max(0, GAP - (Date.now() - last)));
+    }, Math.max(0, GAP(peers.size) - (Date.now() - last)));
   };
   const onState = () => {
     const up = B.some((q) => q.up);
