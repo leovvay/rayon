@@ -248,7 +248,9 @@ export const EXTRA = {
   snowCover: 0.62, // 1 = всё в снегу, 0.4 = много проталин с травой
   parkedCars: 0.5,
   garageId: 125, // гаражи у стоянки: четверо ворот и железный с краю
-  dad: 6.5, // машина бати у подъезда: метры вбок, цвет
+  // у ворот родителей: метры вдоль ряда гаражей и от ворот
+  dad: [16.3, 4.3],
+  p911: [18.9, 4.2],
   dadColor: '#9d998f', // золотисто-серый металлик
   // стоянка у гаражей: два ряда, null это пустое место
   lotNear: [
@@ -258,14 +260,14 @@ export const EXTRA = {
     ['audi', '#a7a499'],
     ['suv', '#0c0d0e'],
     ['taxi', '#a9adb0'],
-    null,
+    ['skyline', '#1b3f9c', { tag: 'skyline', open: true, dirt: 0.12, snow: 0.3 }],
     ['van', '#c9cbca'],
     null,
     null,
   ],
   lotFar: [
     null,
-    null,
+    ['rally', '#eceeee', { tag: 'rally', open: true, dirt: 0.3, snow: 0.3 }],
     ['lada', '#b9a883'],
     ['van', '#8f9599'],
     null,
