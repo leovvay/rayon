@@ -109,6 +109,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       return q;
     });
     all.push({
+      n: i,
       bus: b,
       kind,
       route,
@@ -259,20 +260,171 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     f.st = 'wait';
   };
 
+  // ── кто за рулём ──
+  const cast = crowd.map((f) => f.o);
+  all.filter((c) => c.o).forEach((c, i) => {
+    c.men = [{ ...cast[i % cast.length] }];
+    if (i % 3 === 1) c.men.push({ ...cast[(i + 3) % cast.length] });
+  });
+  let look = 0, seen = [];
+  const riders = (t, dt) => { // сидящих видно только в ближних машинах
+    if ((look -= dt) < 0) {
+      look = 0.4;
+      seen = all.filter((c) => c.men && c.o.live && c.d < (lite ? 38 : 75)).sort((a, b) => a.d - b.d).slice(
+        0,
+        lite ? 2 : 5,
+      );
+    }
+    for (const c of all) {
+      if (c.men && (seen.includes(c) || c.o.inside?.length)) api.seat(c.o, seen.includes(c) ? c.men : [], t);
+    }
+  };
+  const YELL = ['Ты чё творишь?!', 'Э, это моя тачка!', 'Помогите, грабят!', 'Всё, забирай, только не бей!'];
+  // человек вылезает и бежит прочь
+  const flee = (x, z, a, line) => {
+    const f = crowd.find((q) => q.gone && q.st !== 'out') || crowd.find((q) => q.gone);
+    if (!f) return null;
+    show(f, x, z);
+    f.a = a;
+    const d = doors[Math.floor(Math.random() * doors.length)];
+    trip(f, d[0], d[1]);
+    f.st = 'home';
+    f.mood = { k: 'run', t: 5 + Math.random() * 4, w: 0 };
+    if (line) api.shout(f, line);
+    return f;
+  };
+  const leave = (c) => {
+    const o = c.o, n = c.men?.length || 0;
+    api.seat(o, [], 0);
+    if (o.wreck || !n) return;
+    const mine = api.mine() === o;
+    for (let k = 0; k < n; k++) {
+      const q = autos.W(o, 0.1, 0, (k ? 1 : -1) * (o.S.W + 0.75));
+      const f = flee(q.x, q.z, o.a, k ? '' : mine ? YELL[Math.floor(Math.random() * YELL.length)] : 'Ты куда прёшь?!');
+      if (f && mine && !k) api.crime('jack', f.g.position, f);
+    }
+  };
+  // ── угнанный автобус: дальше он живёт как большая машина ──
+  const seize = (c) => {
+    if (c.own) return c.own;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), eye = [4.98, 1.98, -0.62];
+    const B = c.own = {
+      car: true,
+      big: c,
+      type: 'bus',
+      name: 'руль',
+      pos: V(c.x, c.y, c.z),
+      a: c.a,
+      v: c.v,
+      vx: Math.sin(c.a) * c.v,
+      vz: Math.cos(c.a) * c.v,
+      w: 0,
+      st: 0,
+      lean: 0,
+      dive: 0,
+      hp: 100,
+      open: true,
+      used: true,
+      live: null,
+      broken: new Set(),
+      lost: new Set(),
+      segs: c.segs,
+      S: { W: BUS.W, f: BUS.f, r: BUS.r, B: 0, B0: BUS.doors[0], belt: 1.2, wr: 1, acc: 0.42, grip: 5, base: 6 },
+      K: { name: 'за руль', seat: eye[1] - 1.76, back: eye[0] - 0.13, side: -eye[2], eye, max: 13, fast: 19 },
+    };
+    c.stop = null;
+    c.out = false;
+    c.idle = 0;
+    return B;
+  };
+  const jack = (c) => {
+    const first = !c.own, B = seize(c);
+    if (first) {
+      const at2 = (u, w) => autos.W(B, u, 0, w), q = at2(4.9, -BUS.W - 0.8);
+      const f = flee(q.x, q.z, c.a, YELL[Math.floor(Math.random() * 3)]);
+      if (f) api.crime('jack', f.g.position, f);
+      crowd.filter((e) => e.st === 'ride' && e.bus === c).forEach((e, i) => {
+        if (i > 2) {
+          e.st = 'in';
+          e.t = 15 + i * 4;
+          return;
+        }
+        const p = at2(BUS.doors[(i + 1) % 3], BUS.W + 0.8);
+        flee(p.x, p.z, c.a, '');
+      });
+    }
+    return B;
+  };
+  const own = (c, dt) => { // без расписания: стоит, катится или едет под кем-то
+    const B = c.own, mine = B === api.mine(), move = Math.abs(B.vx) + Math.abs(B.vz) > 0.01;
+    if (mine || B.by) c.idle = 0;
+    else {
+      if (move) autos.coast(B, dt);
+      c.idle += dt;
+    }
+    for (const s of c.segs) s.car = mine || B.by || move ? B : undefined;
+    if (!B.by) B.pos.y = world.height(B.pos.x, B.pos.z, B.pos.y + 0.6);
+    c.x = B.pos.x;
+    c.y = B.pos.y;
+    c.z = B.pos.z;
+    c.a = B.a;
+    c.v = Math.abs(B.v);
+    c.brk = c.v > 1 && (B.dive || 0) < -0.01;
+    c.open = clamp(c.open - dt, 0, 1);
+    if (c.idle > 90 && Math.hypot(c.x - A.x, c.z - A.z) > 170) { // бросили: парк забирает и пускает по маршруту
+      const e =
+        Math.hypot(at(LO, 1, 0).x - A.x, at(LO, 1, 0).z - A.z) > Math.hypot(at(HI, 1, 0).x - A.x, at(HI, 1, 0).z - A.z);
+      for (const s of c.segs) s.car = undefined;
+      c.own = null;
+      c.s = e ? LO + 2 : HI - 2;
+      c.dir = e ? 1 : -1;
+      c.off = c.lane;
+      c.v = 0;
+      c.last = null;
+    }
+  };
+
   // ── ход ──
   let clock = 0, honk = 0, first = true;
   const obstacles = [];
+  const paintBus = (c, dt) => {
+    const v = c.own ? c.own.v : c.v;
+    c.d = Math.hypot(c.x - api.cam.x, c.z - api.cam.z);
+    c.bus.g.visible = c.d < 330;
+    if (!c.bus.g.visible) return;
+    c.y = world.height(c.x, c.z, c.own ? c.y + 0.6 : 1);
+    c.bus.g.position.set(c.x, c.y, c.z);
+    c.bus.g.rotation.y = c.a - Math.PI / 2;
+    for (const w of c.bus.wheels) w.rotation.z -= (v * dt) / c.bus.R;
+    c.bus.open(c.open);
+    c.bus.brake(c.brk || c.stop);
+  };
+  const ram = (c) => { // не успел затормозить
+    if (c.own && c.own === api.mine()) return;
+    if (c.v > 2 && Math.abs(A.y - c.y) < 1.6) {
+      const [u, w] = local(c, A.x, A.z);
+      if (u > c.r && u < c.f + 0.5 && Math.abs(w) < (c.bus ? BUS.W : 0.85) + 0.32) {
+        api.struck(Math.sin(c.a) * c.v, Math.cos(c.a) * c.v, c.v);
+      }
+    }
+  };
   const drive = (c, dt) => {
+    if (c.own) {
+      own(c, dt);
+      paintBus(c, dt);
+      ram(c);
+      return true;
+    }
     const h = c.o;
     if (h && (api.mine() === h || h.by || h.wreck || h.burning || h.hp < 60 || Math.abs(h.vx) + Math.abs(h.vz) > 0.6)) {
-      if (api.mine() === h && c.v > 2) say('эй, это моя тачка!');
       h.flow = false;
+      leave(c);
       return false;
     }
     // что впереди
     let room = 1e9, me = false;
     for (const q of all) {
-      if (q === c || q.dir !== c.dir || Math.abs(q.off - c.off) > 2.4) continue;
+      if (q === c || q.own || q.dir !== c.dir || Math.abs(q.off - c.off) > 2.4) continue;
       const g = (q.s - c.s) * c.dir;
       if (g > 0) room = Math.min(room, g + q.r - c.f - GAP);
     }
@@ -344,32 +496,21 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     c.x = q.x;
     c.z = q.z;
     c.a = q.a;
-    const d = Math.hypot(q.x - api.cam.x, q.z - api.cam.z);
-    if (h) autos.glide(h, q.x, q.z, q.a, c.v, dt, d < 330);
-    else {
+    if (h) {
+      c.d = Math.hypot(q.x - api.cam.x, q.z - api.cam.z);
+      autos.glide(h, q.x, q.z, q.a, c.v, dt, c.d < 330);
+    } else {
       box4(c);
-      c.bus.g.visible = d < 330;
-      if (c.bus.g.visible) {
-        c.y = world.height(q.x, q.z, 1);
-        c.bus.g.position.set(q.x, c.y, q.z);
-        c.bus.g.rotation.y = q.a - Math.PI / 2;
-        for (const w of c.bus.wheels) w.rotation.z -= (c.v * dt) / c.bus.R;
-        c.bus.open(c.open);
-        c.bus.brake(c.brk || c.stop);
-      }
+      paintBus(c, dt);
     }
-    c.d = d;
-    // не успел затормозить
-    if (c.v > 2 && Math.abs(A.y - c.y) < 1.6) {
-      const [u, w] = local(c, A.x, A.z);
-      if (u > c.r && u < c.f + 0.5 && Math.abs(w) < (c.bus ? BUS.W : 0.85) + 0.32) {
-        api.struck(Math.sin(c.a) * c.v, Math.cos(c.a) * c.v, c.v);
-      }
-    }
+    ram(c);
     return true;
   };
   return {
     all,
+    riders,
+    seize,
+    jack,
     halts,
     crowd,
     at,
@@ -390,13 +531,20 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
           obstacles.push({ x: o.pos.x, z: o.pos.z, r: 1, o });
         }
       }
+      for (const c of all) {
+        if (!c.own || c.own === api.mine()) continue;
+        for (const u of [-4.6, 0, 4.6]) {
+          obstacles.push({ x: c.x + Math.sin(c.a) * u, z: c.z + Math.cos(c.a) * u, r: 1.4 });
+        }
+      }
       for (const f of life.folk) {
         if (!f.gone && !f.down && Math.abs(f.g.position.y) < 1.5) {
           obstacles.push({ x: f.g.position.x, z: f.g.position.z, r: 0.3 });
         }
       }
       for (let i = all.length; i--;) if (!drive(all[i], dt)) all.splice(i, 1);
-      const loud = all.filter((c) => c.d < 90).sort((a, b) => a.d - b.d);
+      riders(t, dt);
+      const loud = all.filter((c) => c.d < 90 && !(c.own && !c.own.by)).sort((a, b) => a.d - b.d);
       for (const k of [0, 1]) audio.road(k, loud[k]);
       for (const f of crowd) {
         if (f.st === 'in' && (f.t -= dt) < 0) {

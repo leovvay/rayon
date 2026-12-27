@@ -79,6 +79,7 @@ function interior(kind) {
   );
   for (let k = 0; k < 9; k++) L.push(box(0.03, 0.04, 0.016, -2.38 + k * 0.12, 2.54, -1.122, '#b3261e'));
   // водитель: свитер, кепка, руки на руле
+  const seat = L.length;
   {
     const X = 5.0, Y = FLOOR + 0.55, Z = -0.62, skin = '#b98a6c', wool = kind === 'trolley' ? '#5a3a34' : '#39454f';
     const put = (g, c, x, y, z) => L.push(paint(g, c).toNonIndexed().translate(X + x, Y + y, Z + z));
@@ -103,10 +104,17 @@ function interior(kind) {
     const wheel = new THREE.TorusGeometry(0.22, 0.016, 6, 24).rotateY(Math.PI / 2).rotateZ(0.6);
     L.push(paint(wheel, '#15171a').toNonIndexed().translate(X + 0.36, Y + 0.3, Z));
   }
-  const m = new THREE.Mesh(
-    merge(L),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#2b2a26', emissiveIntensity: 1 }),
-  );
+  const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.75,
+      emissive: '#2b2a26',
+      emissiveIntensity: 1,
+    }),
+    wheel = L.pop(),
+    pilot = new THREE.Mesh(merge(L.splice(seat)), mat),
+    m = new THREE.Mesh(merge([...L, wheel]), mat);
+  m.add(pilot);
+  m.pilot = pilot;
   m.visible = false;
   return m;
 }
@@ -128,6 +136,29 @@ export function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
       for (const o of [...f.l, ...f.kn, ...f.arms, ...f.el, f.head]) o.rotation.set(0, 0, 0);
     }
   };
+  const room = (c) => {
+    const q = rooms[c.kind] ||= interior(c.kind);
+    c.bus.g.add(q);
+    q.visible = true;
+    q.pilot.visible = !c.own;
+  };
+  // за руль: водителя за дверь, пассажиры сами
+  let wheel = null;
+  const take = (c) => {
+    const first = !c.own, B = traffic.jack(c);
+    if (R) {
+      clear();
+      R = null;
+    }
+    room(c);
+    wheel = c;
+    life.seat = 0;
+    life.ride = B;
+    A.copy(B.pos);
+    api.look(B.a);
+    audio.hit(first ? 'thump' : 'tick', A);
+    say(first ? `${name(c)} теперь твой` : `${name(c)}: за рулём`);
+  };
   const board = (c, i) => {
     if (talk.bag.rub >= FARE) {
       talk.bag.rub -= FARE;
@@ -135,9 +166,7 @@ export function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
       audio.hit('clink', A);
       say(`${name(c)}: талон ${FARE} р, пробит`);
     } else say(`${name(c)}: едешь зайцем`);
-    rooms[c.kind] ||= interior(c.kind);
-    c.bus.g.add(rooms[c.kind]);
-    rooms[c.kind].visible = true;
+    room(c);
     R = { bus: true, c, u: BUS.doors[i], w: 0.35, a: c.a, v: 0, st: 0, K: { seat: 0 }, drive: step, drop: () => off() };
     last = { x: c.x, z: c.z, a: c.a };
     was = c.stop;
@@ -187,12 +216,45 @@ export function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
         y: () => c.y,
         rad: 1.5,
         label: () => `сесть в ${name(c)}`,
-        test: () => !life.ride && c.open > 0.6 && c.v < 0.3,
+        test: () => !life.ride && !c.own && c.open > 0.6 && c.v < 0.3,
         act: () => board(c, i),
       })
     );
   }
+  for (const c of buses) { // дверь водителя слева спереди
+    for (const side of [-1, 1]) {
+      const at = () => (c.x === undefined ? [1e6, 1e6] : W(c, 4.9, side * (BUS.W + 0.7)));
+      life.spots.push({
+        get x() {
+          return at()[0];
+        },
+        get z() {
+          return at()[1];
+        },
+        y: () => c.y,
+        rad: 1.5,
+        label: () => (c.own ? 'сесть за руль: ' : 'угнать ') + name(c),
+        test: () => !life.ride && !c.own?.by && c.v < 2 && (side < 0 || !!c.own),
+        act: () => take(c),
+      });
+    }
+  }
   return {
+    take,
+    // стоим у кабины
+    get cab() {
+      return !!R && R.u > 3.5 && !R.c.own;
+    },
+    jack() {
+      if (!R || R.u <= 3.5 || R.c.own) return false;
+      take(R.c);
+      return true;
+    },
+    // чужой угнанный автобус на нашей улице
+    big: (n) => {
+      const c = buses[n % buses.length];
+      return c ? traffic.seize(c) : null;
+    },
     get on() {
       return R;
     },
@@ -208,6 +270,7 @@ export function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
     },
     // через сколько секунд этот автобус будет на остановке (примерно: ход и стоянки)
     eta(c, h) {
+      if (c.own) return 1e6; // угнали
       const { LO, HI } = traffic, E = c.dir > 0 ? HI : LO, O = c.dir > 0 ? LO : HI;
       const far = h.dir !== c.dir
         ? Math.abs(E - c.s) + Math.abs(E - h.s) // доедет до конца и вернётся
@@ -226,7 +289,16 @@ export function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
     // после хода транспорта: везём игрока вместе с автобусом
     carry(dt, cam, body) {
       clock += dt;
+      if (wheel && life.ride !== wheel.own) {
+        rooms[wheel.kind].visible = false;
+        wheel = null;
+      }
       if (!R) return;
+      if (R.c.own) { // из-под нас угнали
+        life.ride = null;
+        off();
+        return;
+      }
       const c = R.c;
       if (life.ride !== R) {
         rooms[c.kind].visible = false;

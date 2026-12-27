@@ -260,7 +260,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   }
 
   function promote(o) {
-    if (o.live) return;
+    if (o.live || o.big) return;
     const g = G(o.type),
       root = new THREE.Group(),
       body = new THREE.Group(),
@@ -418,7 +418,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     }
   }
   function smash(o, id, vel = [0, 0, 0]) {
-    if (o.broken.has(id)) return false;
+    if (o.big || o.broken.has(id)) return false;
     promote(o);
     const q = G(o.type).panes.find((e) => e.id === id);
     if (!q) return false;
@@ -435,6 +435,11 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   const api = { plow: () => 1, sound: () => {}, shake: () => {}, mine: () => null, hurt: () => {}, shadows: () => {} };
   function crash(o, u, z, nx, nz, imp) { // удар: местная точка и направление внутрь
     if (imp < 1.6) return;
+    if (o.big) { // автобусу всё нипочём: гремит и трясётся
+      api.sound('crash', o.pos, imp);
+      if (o === api.mine()) api.shake(Math.min(0.8, imp / 18));
+      return;
+    }
     dent(o, u, 0.62, z, nx, nz, 0.5 + Math.min(0.6, imp * 0.045), Math.min(0.3, 0.02 + imp * 0.018));
     // от аварий машина мнётся и дымит, но не горит: горит она от огня, пуль и взрывов
     api.hurt(o, imp > 5 ? (imp - 4) * 0.7 : 0, true);
@@ -528,7 +533,8 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.7 + Math.abs(vf) * 0.09) * dt);
       if (brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5.5 * dt);
       o.st += (st - o.st) * Math.min(1, dt * (st ? 4.5 : 7));
-      const yaw = (-vf / 2.5) * Math.tan(o.st * lerp(0.6, 0.13, clamp(Math.abs(vf) / 24, 0, 1))) * (brake ? 1.35 : 1);
+      const yaw = (-vf / (o.S.base || 2.5)) * Math.tan(o.st * lerp(0.6, 0.13, clamp(Math.abs(vf) / 24, 0, 1))) *
+        (brake ? 1.35 : 1);
       o.w += (yaw - o.w) * Math.min(1, dt * 9);
     } else {
       const d = Math.hypot(vf, vl), k = d ? Math.max(0, d - 4.2 * dt) / d : 0;
@@ -676,11 +682,19 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       }
       return L[k];
     },
+    // автобус без водителя докатывается сам
+    coast(o, dt) {
+      step(o, dt, 0, 0, false, false);
+    },
     exit(o, k = 0) {
       if (!k) o.st = 0;
-      o.live.paint.castShadow = true;
-      api.shadows();
-      const w = o.S.W + 0.5, sd = [[0.1, -w], [0.1, w], [-0.7, -w], [-0.7, w]];
+      if (!o.big) {
+        o.live.paint.castShadow = true;
+        api.shadows();
+      }
+      const w = o.S.W + 0.5,
+        d = o.S.B0 || 0,
+        sd = o.big ? [[d, w + 0.3], [d, -w - 0.3]] : [[0.1, -w], [0.1, w], [-0.7, -w], [-0.7, w]];
       for (const [u, z] of [sd[k], sd[k ^ 1], [o.S.r - 0.6, 0]]) {
         const q = W(o, u, 0, z), k = q.clone();
         world.resolve(k, 0.32);
@@ -690,7 +704,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     },
     ghost(o, x, y, z, a, st, dt, sp) {
       promote(o);
-      if (!o.open) smash(o, 'fl');
+      if (!o.big && !o.open) smash(o, 'fl');
       o.used = true;
       o.pos.set(x, y, z);
       o.a = a;
@@ -698,7 +712,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       o.vx = o.vz = 0;
       o.v = sp;
       api.plow(o);
-      pose(o, dt);
+      if (!o.big) pose(o, dt);
       seat(o);
     }, // едет кто-то другой
     glide(o, x, z, a, v, dt, seen) {
