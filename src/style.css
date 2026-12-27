@@ -590,35 +590,13 @@ dd {
 .touch #legend dl {
   display: none;
 }
-#legend > div {
-  min-width: 230px;
-}
-#legend h3 {
-  margin: 0 0 8px;
-  font-size: 15px;
-}
-#legend > div p {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  margin: 0;
-  padding: 4px 0;
-}
-#legend > div span {
-  opacity: .65;
-}
-#legend .loud b::after {
-  content: ' говорит';
-  font-weight: 400;
-  color: #7fd08a;
-}
 #legend dl {
-  margin: 12px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255,255,255,.16);
+  margin: 0;
 }
 .touch #net {
   pointer-events: auto;
+  padding: 12px;
+  margin: -12px;
 }
 #pad #tBeam {
   display: none;
@@ -1931,10 +1909,129 @@ html:not(.boss) dl .mine {
 .pane .rows h3 {
   display: none;
 }
-.pane .rows .loud b::after {
-  content: ' говорит';
-  font-weight: 400;
+#players {
+  position: fixed;
+  left: 50%;
+  top: 12vh;
+  transform: translateX(-50%);
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(480px, calc(100% - 32px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: 4px;
+  background: rgba(10,11,12,.88);
+  color: #eceeee;
+  font-size: 15px;
+}
+#players[hidden] {
+  display: none;
+}
+#players [hidden],
+.pane .rows [hidden] {
+  display: none !important;
+}
+#players h3 {
+  margin: 0 0 10px;
+  font-size: 17px;
+}
+#players .rows {
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#players .rows p {
+  margin: 0 0 3px;
+  padding: 8px 12px;
+  background: rgba(255,255,255,.07);
+}
+#players .rows p,
+.pane .rows .people p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rows .people i {
+  width: 10px;
+  font-style: normal;
+  color: #b9bebf;
+}
+.touch .rows .people i,
+.pane .rows .people i {
+  display: none;
+}
+.rows .people b,
+#players .me b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rows .people em {
+  visibility: hidden;
+  font-style: normal;
   color: #8fd18a;
+}
+.rows .people .loud em {
+  visibility: visible;
+}
+.rows .people span,
+#players .me span {
+  color: #b9bebf;
+  white-space: nowrap;
+}
+.rows .people .mute b {
+  color: #9a9fa0;
+}
+#players .rows .sel {
+  background: rgba(236,238,238,.22);
+}
+#players button,
+.pane .rows .people button {
+  width: 132px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  background: rgba(255,255,255,.12);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#players button[aria-pressed=true],
+.pane .rows .people button[aria-pressed=true] {
+  background: #a5261f;
+  color: #fff;
+}
+#players .none,
+#players .foot p {
+  margin: 0;
+  color: #b9bebf;
+}
+#players .rows .none {
+  background: none;
+}
+#players .foot {
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+}
+#players .foot p {
+  font-size: 13px;
+}
+.touch #players {
+  top: calc(var(--st) + 10px);
+  max-height: calc(100% - var(--st) - var(--sb) - 20px);
+}
+.touch #players button {
+  min-height: 42px;
+}
+#start:not(.off) ~ #players,
+.hub #players {
+  display: none;
 }
 #wheel {
   position: fixed;

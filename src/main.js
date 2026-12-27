@@ -40,6 +40,7 @@ import { makeAudio } from './audio/sound.js';
 import { makeTunes } from './audio/music.js';
 import { makeJobs } from './gameplay/quests.js';
 import { makeHub, makeWheel, page } from './ui/pause-menu.js';
+import { makePlayers } from './ui/players.js';
 import { cfg, loadCfg, makeMenu } from './ui/settings.js';
 import { makeBoss } from './online/admin.js';
 import { makeSkate, SPOT } from './vehicles/skateboard.js';
@@ -459,6 +460,7 @@ const flyB = (on) => $('tFly').setAttribute('aria-pressed', on),
 const pause = () => {
   hub?.close(false);
   wheel?.close(false);
+  players?.close();
   pack?.hide();
   playing = false;
   $('legend').classList.remove('on');
@@ -478,9 +480,10 @@ if (!voice) document.querySelectorAll('.voice').forEach((o) => o.remove());
 const who = $('who'), chip = $('net'), micB = $('mic');
 chip.onclick = (e) => {
   e.stopPropagation();
-  legend();
+  if (players.on) players.close();
+  else players.open();
 };
-let locked = false, drag = false, wheelT = 0;
+let locked = false, drag = false, wheelT = 0, qT = 0;
 document.addEventListener('pointerlockchange', () => {
   const l = document.pointerLockElement === cv;
   if (locked && !l && playing && !hub.on) hub.open('карта');
@@ -493,6 +496,7 @@ const freeze = () => {
     hands.trig(false);
     hands.aimOn(false);
     wheel.close(false);
+    players.close();
     talk.close();
     if (document.pointerLockElement) document.exitPointerLock();
   },
@@ -507,6 +511,10 @@ $('radar').onclick = (e) => {
 $('map').querySelector('button').onclick = mapOff;
 cv.addEventListener('mousedown', (e) => {
   if (playing) {
+    if (players.on) {
+      if (e.button === 0) players.hit();
+      return;
+    }
     if (phone.on && locked) {
       if (e.button === 2) phone.back();
       else phone.ok();
@@ -521,6 +529,10 @@ cv.addEventListener('mousedown', (e) => {
 addEventListener('wheel', (e) => {
   if (!playing || fly || hub.on || Math.abs(e.deltaY) < 4 || performance.now() - wheelT < 180) return;
   wheelT = performance.now();
+  if (players.on) {
+    players.turn(e.deltaY > 0 ? 1 : -1);
+    return;
+  }
   if (wheel.on) {
     wheel.turn(e.deltaY > 0 ? 1 : -1);
     return;
@@ -577,6 +589,10 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey) return;
+  if (players.on && (e.repeat ? /^Digit|^Numpad|^Arrow|^Enter/.test(e.code) : players.key(e.code))) {
+    e.preventDefault();
+    return;
+  }
   if (phone.on && phone.key(e.code)) {
     e.preventDefault();
     return;
@@ -612,7 +628,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyH') giveUp();
     if (e.code === 'Tab') {
       e.preventDefault();
-      if (!fly && !life.locked && !life.load) wheel.open();
+      wheel.close(false);
+      players.open();
     }
     if (e.code === 'KeyZ') legend(true);
     if (e.code === 'KeyG') pack.pee();
@@ -638,7 +655,14 @@ addEventListener('keydown', (e) => {
     }
     if (e.code === 'Space' && !fly) wantJump = true;
     if (e.code === 'KeyY') toFly();
-    if (e.code === 'KeyQ' && !fly) hands.next();
+    // Q коротко: следующее оружие, подержал: колесо
+    if (e.code === 'KeyQ' && !fly) {
+      clearTimeout(qT);
+      qT = setTimeout(() => {
+        qT = 0;
+        if (keys.has('KeyQ') && !fly && !life.locked && !life.load && !hub.on) wheel.open();
+      }, 190);
+    }
     if (e.code === 'KeyR') hands.reload();
     if (e.code === 'KeyX' && !fly) hands.spit();
     if (e.code === 'KeyB' && !fly) swear();
@@ -652,12 +676,20 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   keys.delete(e.code);
   if (boot.on) return;
-  if (e.code === 'Tab') wheel.close();
+  if (e.code === 'Tab') players.close();
+  if (e.code === 'KeyQ') {
+    if (wheel.on) wheel.close();
+    else if (qT && playing && !hub.on && !fly) hands.next();
+    clearTimeout(qT);
+    qT = 0;
+  }
   if (e.code === 'KeyZ') legend(false);
 });
 addEventListener('blur', () => {
   keys.clear();
-  if (!boot.on) wheel.close(false);
+  if (boot.on) return;
+  wheel.close(false);
+  players.close();
 });
 
 // мигалки: только маячки, с сиреной, выключить
@@ -686,44 +718,11 @@ const torch = () => {
   audio.hit('tick', p);
   say(lit ? (N.n.value > 0.3 ? 'фонарик включён' : 'фонарик включён, но сейчас и так светло') : 'фонарик выключен');
 };
-// легенда кнопок: Tab показать, Tab убрать
+// легенда кнопок: пока держишь Z
 const legendEl = $('legend'), legend = (v = !legendEl.classList.contains('on')) => legendEl.classList.toggle('on', v);
 {
-  const o = document.createElement('div');
-  o.className = 'on';
-  legendEl.append(o, document.querySelector('#start dl:not(.t)').cloneNode(true));
+  legendEl.append(document.querySelector('#start dl:not(.t)').cloneNode(true));
 }
-// кто сейчас на сервере: видно, пока держишь Tab, на телефоне по нажатию на «онлайн»
-let rollT = 0;
-const roll = (now, box = legendEl.firstChild, live = legendEl.classList.contains('on')) => {
-  if (!live || now - rollT < 0.4 && now >= rollT) return;
-  rollT = now;
-  const L = [...net.others.values()].sort((a, b) =>
-      Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)
-    ),
-    row = (a, b, c) => {
-      const o = document.createElement('p'), i = document.createElement('b'), j = document.createElement('span');
-      i.textContent = a;
-      j.textContent = b;
-      if (c) o.className = 'loud';
-      o.append(i, j);
-      return o;
-    },
-    h = document.createElement('h3');
-  h.textContent = 'на сервере: ' + (L.length + 1);
-  box.replaceChildren(
-    h,
-    row(me.name || 'без имени', 'ты'),
-    ...L.map((o) => {
-      const d = Math.hypot(o.x - p.x, o.z - p.z);
-      return row(
-        o.name || 'без имени',
-        d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(d) + ' м',
-        o.loud > 0.05,
-      );
-    }),
-  );
-};
 setInterval(() => {
   const H = document.documentElement.classList;
   H.toggle('uaz', !!life?.ride && (life.ride === uazCar || life.ride === medCar));
@@ -1366,7 +1365,7 @@ const net = makeNet({
     name: me.name,
   }),
   onCount: (n) => {
-    chip.textContent = n > 1 ? `онлайн: ${n}` : n ? 'онлайн, пока один' : 'играешь один';
+    chip.textContent = n > 1 ? `онлайн: ${n}${touch ? '' : ', Tab'}` : n ? 'онлайн, пока один' : 'играешь один';
     micB.hidden = !voice || !n || !navigator.mediaDevices?.getUserMedia;
   },
   onEvent: (
@@ -2518,6 +2517,7 @@ const wheel = makeWheel({
     audio.hit('tick', p);
   },
 });
+const players = makePlayers({ box: $('players'), touch, net, me, voice, at: () => p });
 const phone = makePhone({
   box: $('phone'),
   audio,
@@ -2599,11 +2599,7 @@ const hub = makeHub({
     инвентарь: { show: () => pack.show(), hide: () => pack.hide() },
     онлайн: {
       show: () => {
-        const L = crowdPage.box('кто на сервере');
-        const f = () => {
-          rollT = 0;
-          roll(performance.now() / 1000, L, true);
-        };
+        const L = players.rows(crowdPage.box('кто на сервере')), f = () => L.draw();
         f();
         rollI = setInterval(f, 700);
         if (voice) {
@@ -2895,7 +2891,7 @@ function frame(dt) {
   nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density);
   signs.update(cam.position);
-  roll(t);
+  players.update(t);
   tunes.update(
     t,
     audio.on && !!audio.tap.c && document.visibilityState === 'visible',
@@ -3294,6 +3290,7 @@ window.district = {
   corpses,
   hub,
   wheel,
+  players,
   jobs,
   crew,
   zoo,
