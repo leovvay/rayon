@@ -169,7 +169,7 @@ export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
       f.body?.rotation.set(0.12, 0, 0);
       return;
     }
-    if (o.kind === 'alk') {
+    if (o.kind === 'alk' && !(f.stand?.pose === 'squat' && walk < 0.05 && !f.back)) {
       const s = Math.sin(t * 0.9 + f.no * 2),
         q = Math.sin(t * 0.37 + f.no),
         sip = Math.max(0, Math.sin(t * 0.31 + f.no * 3) - 0.86) * 7;

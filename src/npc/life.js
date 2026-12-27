@@ -641,7 +641,16 @@ export async function makeLife(
     arcs = paths.map((P) => {
       const S = [0];
       for (let i = 1; i < P.length; i++) S.push(S[i - 1] + dist(P[i], P[i - 1]));
-      return { P, S, L: S.at(-1) };
+      const X = P.map((q) => q[0]), Z = P.map((q) => q[1]);
+      return {
+        P,
+        S,
+        L: S.at(-1),
+        x0: Math.min(...X),
+        x1: Math.max(...X),
+        z0: Math.min(...Z),
+        z1: Math.max(...Z),
+      };
     }).filter((q) => q.L > 14);
   arcs.sort((a, b) => {
     const m = (q) => Math.min(...q.P.map((v) => dist(v, [api.p.x, api.p.z])));
@@ -845,8 +854,48 @@ export async function makeLife(
       else f.trim = null;
     }
   }
+  // прохожих немного, зато они всегда рядом: ушёл далеко, появляется поблизости, но не на глазах
+  let flowT = 0;
+  function flow(dt) {
+    if ((flowT -= dt) > 0) return;
+    flowT = 0.25;
+    const { cam, p } = api, look = api.dir();
+    let f = null, far = 78;
+    for (const q of folk) {
+      if (!q.path || q.own || q.gone || q.down || q.mood || q.task || q.talking || q.med || q.home || q.dead) continue;
+      const g = q.g.position, d = Math.hypot(g.x - p.x, g.z - p.z);
+      if (d > far && !(q.g.visible && seen(g.x - cam.x, g.z - cam.z, look, 95))) {
+        far = d;
+        f = q;
+      }
+    }
+    if (!f) return;
+    const L = arcs.filter((q) => p.x > q.x0 - 60 && p.x < q.x1 + 60 && p.z > q.z0 - 60 && p.z < q.z1 + 60);
+    for (let n = 0; n < 24 && L.length; n++) {
+      const q = L[Math.floor(r() * L.length)], s = r() * q.L;
+      let i = 1;
+      while (i < q.S.length - 1 && q.S[i] < s) i++;
+      const a = q.P[i - 1], b = q.P[i], k = (s - q.S[i - 1]) / (q.S[i] - q.S[i - 1] || 1);
+      const x = lerp(a[0], b[0], k), z = lerp(a[1], b[1], k), d = Math.hypot(x - p.x, z - p.z);
+      if (d < 24 || d > 72 || seen(x - cam.x, z - cam.z, look, 64)) continue;
+      if (folk.some((e) => !e.gone && Math.hypot(e.g.position.x - x, e.g.position.z - z) < 5)) continue;
+      f.path = q;
+      f.s = s;
+      f.back = 0;
+      // идёт в мою сторону, чтобы встретиться
+      f.d = (b[0] - a[0]) * (p.x - x) + (b[1] - a[1]) * (p.z - z) > 0 ? 1 : -1;
+      f.a = Math.atan2((b[0] - a[0]) * f.d, (b[1] - a[1]) * f.d);
+      f.g.position.set(x, world.height(x, z, 1), z);
+      return;
+    }
+  }
+  const seen = (dx, dz, look, R) => {
+    const d = Math.hypot(dx, dz), l = Math.hypot(look.x, look.z) || 1;
+    return d < R && (dx * look.x + dz * look.z) / (d * l || 1) > 0.35;
+  };
   function folkUpdate(dt, t) {
     trim();
+    flow(dt);
     const bike = veh.includes(life.ride) ? life.ride.g.position : null;
     for (const f of sitters) {
       const p = f.g.position, dx = api.p.x - p.x, dz = api.p.z - p.z;
@@ -1027,6 +1076,7 @@ export async function makeLife(
     f.s = f.path.S[bi];
   };
   const mood = (f, k, t) => {
+    if (f.skate && f.task) f.skate();
     if (f.sit || f.down || (f.o.safe && k !== 'fear') || f.task || f.stand?.y !== undefined) return;
     if (f.mood?.k === 'mad' && k === 'fear') return;
     f.mood = { k, t, cd: 0.5, sw: 0, side: 1, w: 0, s: r() < 0.5 ? 1 : -1 };
@@ -1352,6 +1402,14 @@ export async function makeLife(
       return f;
     },
     suit,
+    // сам поскользнулся: падает, но никого не винит
+    slip(f, vx, vz) {
+      f.g.rotation.order = 'YXZ';
+      f.down = rag.begin({ g: f.g, head: f.head, arms: f.arms, el: f.el, l: f.l, kn: f.kn }, vx, 0.9, vz, 'punch');
+      f.down.hold = 1.3;
+      f.c[0] = 1e6;
+      f.c[2] = 0;
+    },
     talk: (f, k) => api.talk?.bark(f, k),
     granny(f) {
       api.talk?.close();

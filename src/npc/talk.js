@@ -1140,7 +1140,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
       f.script = scriptOf(f);
       f.greet = null;
       f.talking = true;
-      nameEl.textContent = S[f.script].name;
+      nameEl.textContent = f.o?.nick || S[f.script].name;
       el.classList.add('on');
       document.documentElement.classList.add('talking');
       go('0');
