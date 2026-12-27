@@ -203,6 +203,16 @@ dd {
   width: 36px;
   height: 36px;
 }
+#pad #tAim {
+  display: none;
+  width: 50px;
+  height: 50px;
+  right: calc(var(--sr) + 186px);
+  bottom: calc(var(--sb) + 98px);
+}
+.gun:not(.ride) #pad #tAim {
+  display: block;
+}
 #pad #tItem {
   width: 66px;
   height: 34px;
@@ -613,7 +623,6 @@ dd {
   width: 30px;
   height: 30px;
   margin: -15px;
-  display: none;
   pointer-events: none;
   z-index: 1;
 }
@@ -628,10 +637,12 @@ dd {
   background: #fff;
   box-shadow: 0 0 3px #000;
 }
-.gun #cross {
-  display: block;
+html:not(.gun) #cross::before {
+  transform: scale(.8);
+  opacity: .85;
 }
 #start:not(.off) ~ #cross,
+.hub #cross,
 .ride #cross {
   display: none;
 }
@@ -2063,8 +2074,8 @@ html:not(.boss) dl .mine {
 }
 #wheel .it {
   position: relative;
-  width: calc(var(--w) * .15);
-  height: calc(var(--w) * .15);
+  width: calc(var(--w) * var(--i, .15));
+  height: calc(var(--w) * var(--i, .15));
   pointer-events: none;
   transform: translate(calc(var(--x) * var(--w)), calc(var(--y) * var(--w)));
   filter: drop-shadow(0 2px 3px rgba(0,0,0,.7));
@@ -2085,6 +2096,11 @@ html:not(.boss) dl .mine {
   font-size: 13px;
   color: #fff;
   text-shadow: 0 0 4px #000, 0 1px 2px #000;
+}
+#wheel .it .long {
+  width: 125%;
+  margin-left: -12.5%;
+  filter: drop-shadow(0 0 1px rgba(255,255,255,.75)) brightness(1.25);
 }
 #wheel .mid {
   display: grid;
@@ -2525,4 +2541,229 @@ html:not(.boss) dl .mine {
     right: calc(var(--sr) + 26px);
     top: calc(var(--st) + 66px);
   }
+}
+
+/* ── оружейный ── */
+#armory[hidden],
+#war .vest[hidden] {
+  display: none;
+}
+#war .vest {
+  margin-top: 4px;
+}
+#war .vest i {
+  background: #6f9fd0;
+}
+#armory {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  box-sizing: border-box;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(300px, 1fr) minmax(320px, 1.1fr);
+  gap: 18px clamp(20px, 4vw, 56px);
+  padding: calc(var(--st) + 22px) calc(var(--sr) + clamp(16px, 5vw, 72px)) calc(var(--sb) + 20px) calc(var(--sl) +
+    clamp(16px, 5vw, 72px));
+  background: rgba(12,13,14,.86);
+  color: #eceeee;
+}
+#armory header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+#armory h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
+#armory header p {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+#armory button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#armory button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+#armory .x {
+  min-width: 52px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid rgba(255,255,255,.35);
+  background: none;
+  font-size: 14px;
+}
+#armory .list {
+  overflow-y: auto;
+  touch-action: pan-y;
+  display: grid;
+  gap: 3px;
+  align-content: start;
+}
+#armory .gun {
+  display: grid;
+  grid-template-columns: 132px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 4px 14px 4px 8px;
+  background: rgba(255,255,255,.07);
+  text-align: left;
+}
+#armory .gun[aria-pressed=true] {
+  background: #eceeee;
+  color: #15181a;
+}
+#armory .gun .pic {
+  width: 132px;
+  height: 50px;
+  object-fit: contain;
+}
+#armory .gun span {
+  font-variant-numeric: tabular-nums;
+}
+#armory .gun .own {
+  opacity: .65;
+}
+#armory .info {
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#armory .info .pic {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  max-height: 34vh;
+  object-fit: contain;
+}
+#armory h3 {
+  margin: 10px 0 0;
+  font-size: 30px;
+  line-height: 1.1;
+}
+#armory .info p {
+  margin: 8px 0 14px;
+  max-width: 52ch;
+  line-height: 1.45;
+  color: #c9cdce;
+}
+#armory .bar {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 320px);
+  align-items: center;
+  margin: 7px 0;
+  font-size: 14px;
+}
+#armory .bar i {
+  height: 7px;
+  background: linear-gradient(90deg, #eceeee calc(var(--v) * 100%), rgba(255,255,255,.16) 0);
+}
+#armory .go {
+  margin-top: 12px;
+  min-width: 230px;
+  min-height: 48px;
+  padding: 10px 20px;
+  background: #d8a43a;
+  color: #17130a;
+  font-weight: 700;
+  font-size: 16px;
+}
+#armory .go:disabled {
+  background: rgba(255,255,255,.14);
+  color: #b9bebf;
+  cursor: default;
+}
+#armory .info .left {
+  margin: 12px 0 0;
+  font-size: 14px;
+}
+#armory .info .said {
+  margin: 12px 0 0;
+  color: #eceeee;
+}
+@media (max-height: 480px) {
+  #armory {
+    grid-template-columns: minmax(230px, .9fr) minmax(0, 1.2fr);
+    gap: 8px 20px;
+    padding-top: calc(var(--st) + 10px);
+    padding-bottom: calc(var(--sb) + 8px);
+  }
+  #armory h2,
+  #armory h3 {
+    font-size: 21px;
+  }
+  #armory h3 {
+    margin: 2px 0 0;
+  }
+  #armory .gun {
+    grid-template-columns: 78px 1fr auto;
+    min-height: 46px;
+    gap: 8px;
+    font-size: 14px;
+  }
+  #armory .gun .pic {
+    width: 78px;
+    height: 34px;
+  }
+  #armory .info .pic {
+    max-height: 92px;
+  }
+  #armory .info p {
+    margin: 3px 0 5px;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  #armory .bar {
+    margin: 3px 0;
+    font-size: 12px;
+    grid-template-columns: 76px 1fr;
+  }
+  #armory .go {
+    margin-top: 6px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  #armory {
+    grid-template: auto auto minmax(0, 1fr) / 1fr;
+  }
+  #armory .info {
+    order: 1;
+    overflow: visible;
+  }
+  #armory .list {
+    order: 2;
+  }
+}
+/* оптика СВД: чёрное поле, круг и сетка */
+#scope {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 0 43vmin, rgba(0,0,0,.75) 44.5vmin, #000 46vmin);
+}
+#scope svg {
+  width: 92vmin;
+  height: 92vmin;
+  fill: none;
+  stroke: #0a0b0b;
+  stroke-width: .7;
+}
+.aimed #cross {
+  visibility: hidden;
 }

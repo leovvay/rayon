@@ -6,7 +6,7 @@ import { makePerson } from './characters/figure.js';
 import { makeOccupants } from './vehicles/occupants.js';
 import { S, SEASONS } from './core/seasons.js';
 import { EXTRA, NET, PLAYER } from './core/config.js';
-import { box, clamp, rng } from './core/utils.js';
+import { box, canvas, clamp, rng, tex } from './core/utils.js';
 import { buildGround } from './world/ground.js';
 import { work } from './core/bits.js';
 import { makeHero } from './characters/hero.js';
@@ -41,6 +41,7 @@ import { makeTunes } from './audio/music.js';
 import { makeJobs } from './gameplay/quests.js';
 import { makeHub, makeWheel, page } from './ui/pause-menu.js';
 import { makePlayers } from './ui/players.js';
+import { makeArmory } from './ui/gun-shop.js';
 import { cfg, loadCfg, makeMenu } from './ui/settings.js';
 import { makeBoss } from './online/admin.js';
 import { makeSkate, SPOT } from './vehicles/skateboard.js';
@@ -459,6 +460,7 @@ const flyB = (on) => $('tFly').setAttribute('aria-pressed', on),
   };
 const pause = () => {
   hub?.close(false);
+  armory?.close(false);
   wheel?.close(false);
   players?.close();
   pack?.hide();
@@ -486,7 +488,7 @@ chip.onclick = (e) => {
 let locked = false, drag = false, wheelT = 0, qT = 0;
 document.addEventListener('pointerlockchange', () => {
   const l = document.pointerLockElement === cv;
-  if (locked && !l && playing && !hub.on) hub.open('карта');
+  if (locked && !l && playing && !hub.on && !armory.on) hub.open('карта');
   locked = l;
 });
 const freeze = () => {
@@ -527,7 +529,7 @@ cv.addEventListener('mousedown', (e) => {
   }
 });
 addEventListener('wheel', (e) => {
-  if (!playing || fly || hub.on || Math.abs(e.deltaY) < 4 || performance.now() - wheelT < 180) return;
+  if (!playing || fly || hub.on || armory.on || Math.abs(e.deltaY) < 4 || performance.now() - wheelT < 180) return;
   wheelT = performance.now();
   if (players.on) {
     players.turn(e.deltaY > 0 ? 1 : -1);
@@ -555,13 +557,19 @@ addEventListener('mousemove', (e) => {
     wheel.move(e.movementX, e.movementY);
     return;
   }
-  if (!playing || hub.on || !(locked || drag)) return;
+  if (!playing || hub.on || armory.on || !(locked || drag)) return;
   if (Math.abs(e.movementX) > 400) return;
-  const sn = 0.0021 * (cfg.sens / 100) * (1 - hands.zoom * 0.45);
+  const sn = 0.0021 * (cfg.sens / 100) * (1 - hands.slow);
   yaw -= e.movementX * sn;
   pitch = clamp(pitch - e.movementY * sn * (cfg.invY ? -1 : 1), -1.45, 1.45);
 });
 addEventListener('keydown', (e) => {
+  if (armory.on) {
+    if (e.metaKey || e.ctrlKey) return;
+    if (!e.repeat || e.code.startsWith('Arrow')) armory.key(e.code);
+    e.preventDefault();
+    return;
+  }
   if (hub.on) {
     const typing = /^(password|text)$/.test(e.target.type || '');
     if (e.repeat || (typing && e.code !== 'Escape')) return;
@@ -649,7 +657,7 @@ addEventListener('keydown', (e) => {
     }
     if (e.code === 'KeyT' && voice) micKeep();
     if (e.code === 'KeyN' && !fly) phone.toggle();
-    if (e.code === 'KeyV') {
+    if (e.code === 'KeyV' && !peek) {
       third = !third;
       say(third ? 'от третьего лица' : 'от первого лица');
     }
@@ -934,7 +942,7 @@ const board = () => {
   skate.toggle(p, v > 1 ? Math.atan2(vel.x, vel.z) : yaw + Math.PI, v > 1 ? v + 0.8 : 0, was, up);
   if (life.ride) air = false;
 };
-let health = 100, hpT = 0, armT = 0, fallV = [0, 0];
+let armor = 0, health = 100, hpT = 0, armT = 0, fallV = [0, 0];
 const flash = $('hurt'),
   red = (k) => {
     flash.style.opacity = k;
@@ -960,6 +968,12 @@ const hurt = (dx, dz) => {
 // пуля: хп уходит, на нуле падаешь, но никогда не умираешь
 const shot = (d, dx, dz, pal = false) => {
   if (flop > 0 || fly || !playing) return;
+  if (armor > 0) { // броник берёт две трети
+    const a = Math.min(armor, d * 0.66);
+    armor -= a;
+    d -= a;
+    if (armor <= 0) say('броник пробит');
+  }
   health -= d;
   hpT = 6;
   shake = Math.max(shake, 0.55);
@@ -1123,7 +1137,7 @@ const standAt = () => {
   market.spots.slice(0, touch ? 2 : 5).forEach((q, i) => {
     L.push({ x: q.x, z: q.z, a: q.a, k: [1, 5, 8, 7, 2][i], talk: 1 });
   });
-  for (const [i, k] of [[0, 5], [1, 9], [4, 7], [7, 3], [9, 1], [12, 7], [13, 8]]) {
+  for (const [i, k] of [[0, 5], [1, 9], [4, 7], [7, 3], [9, 1], [12, 7], [13, 8], [14, 2]]) {
     const c = shops.clerks[i];
     if (c) L.push({ shop: c.shop, x: c.x, y: c.y, z: c.z, a: c.a, k: k === 9 ? 10 : k, talk: 1 });
   }
@@ -1295,6 +1309,7 @@ life = makeLife({
     first: () => !third,
     flop: () => flop > 0 || !playing || fly,
     dir: () => new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)),
+    armory: () => armory.open(),
     heal: (f) => {
       if (health >= 100) {
         talk.over(f, 'Здоровый ты, не мешай работать.');
@@ -1478,6 +1493,7 @@ const hands = makeHands({
     crime: (...a) => law?.crime(...a),
     yaw: () => yaw,
     pitch: () => pitch,
+    recoil: (dx, dz, k) => jolt(dx, dz, k),
     kick: (u, s) => {
       pitch = Math.min(1.45, pitch + u);
       yaw += s;
@@ -1623,12 +1639,14 @@ const nav = makeNav({
       { x: mainAt.o.x, z: mainAt.o.z, kind: 'home' },
       ...(shops.portals[0] ? [{ x: shops.portals[0].a[0], z: shops.portals[0].a[2], kind: 'shop' }] : []),
       { x: SPOT.x, z: SPOT.z, kind: 'skate' },
+      ...shops.portals.filter((q) => q.in.endsWith('оружейный')).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'gun' })),
     ],
   }),
   fade = $('fade'),
   war = $('war'),
   warS = war.querySelector('p'),
-  warB = war.querySelector('div');
+  warB = war.querySelector('div'),
+  warV = war.querySelector('.vest');
 law = makeLaw({
   autos,
   life,
@@ -2040,16 +2058,18 @@ nav.blips = () =>
 }
 let warK = '';
 const warHud = () => {
-  const n = law.stars, k = [n, Math.ceil(health / 2), hands.mode > 6, law.hot].join();
+  const n = law.stars, k = [n, Math.ceil(armor / 2), Math.ceil(health / 2), hands.mode > 6, law.hot].join();
   if (k === warK) return;
   warK = k;
   document.documentElement.classList.toggle('hunt', n > 0 && boss.on);
-  war.classList.toggle('on', n > 0 || health < 100 || hands.mode > 6);
+  war.classList.toggle('on', n > 0 || health < 100 || armor > 0 || hands.mode > 6);
   warS.innerHTML = `<b>${'★'.repeat(n)}</b>${'★'.repeat(5 - n)}`;
   warS.style.visibility = n ? '' : 'hidden';
   warS.classList.toggle('far', n > 0 && !law.hot);
   warB.firstElementChild.style.width = Math.max(0, health) + '%';
   warB.classList.toggle('low', health < 35);
+  warV.hidden = armor <= 0;
+  warV.firstElementChild.style.width = armor + '%';
 };
 hands.link(boom, loose, guns, { hit: (...a) => smash.hit(...a) });
 pack = makePack({
@@ -2575,21 +2595,63 @@ const phone = makePhone({
     },
   },
 });
+// закрыли меню: вернуть мышь в игру
+const back = (go) => {
+  document.activeElement?.blur?.();
+  keys.clear();
+  if (!go || !playing || touch) return;
+  lock();
+  setTimeout(() => {
+    if (playing && !locked && !hub.on && !armory.on) say('кликни, чтобы смотреть мышкой');
+  }, 500);
+};
+// оружейный: прилавок и то, что висит на стенах
+const scopeEl = $('scope');
+let scopeK = 0;
+const armory = makeArmory({
+  box: $('armory'),
+  bag: talk.bag,
+  hands,
+  audio,
+  say,
+  api: {
+    p,
+    touch,
+    save: () => talk.save(),
+    armor: () => armor,
+    vest: () => {
+      armor = 100;
+    },
+    freeze,
+    back,
+  },
+});
+// стволы на стене вешаем, когда зашли первый раз: свет в подвале свой, от улицы не зависит
+const hang = () => {
+  const [c, g] = canvas(128, 128), q = g.createRadialGradient(48, 34, 2, 64, 64, 70);
+  q.addColorStop(0, '#ffffff');
+  q.addColorStop(0.25, '#d9d4c8');
+  q.addColorStop(0.7, '#8a857a');
+  q.addColorStop(1, '#3a3833');
+  g.fillStyle = q;
+  g.fillRect(0, 0, 128, 128);
+  const M = new THREE.MeshMatcapMaterial({ vertexColors: true, matcap: tex(c, { repeat: false }), fog: false });
+  M.color.setScalar(1.7);
+  for (const q of shops.racks.splice(0)) {
+    const m = guns.model(q.k);
+    m.material = M;
+    m.castShadow = false;
+    m.position.set(...q.at);
+    m.rotation.set(0, q.ry, q.rz);
+    q.g.add(m);
+  }
+};
 const crowdPage = page($('online')), gamePage = page($('game'));
 let rollI = 0;
 const hub = makeHub({
   bar: $('hub'),
   info: () => `${me.name || 'без имени'}, ${talk.bag.rub} р`,
-  onClose: (back) => {
-    document.activeElement?.blur?.();
-    keys.clear();
-    if (back && playing && !touch) {
-      lock();
-      setTimeout(() => {
-        if (playing && !locked && !hub.on) say('кликни, чтобы смотреть мышкой');
-      }, 500);
-    }
-  },
+  onClose: back,
   tabs: {
     карта: {
       show: () => nav.show(p, yaw, { touch, turned: () => turned, car: () => !!life.ride?.car }),
@@ -2821,7 +2883,16 @@ const GEAR = [0, 5, 10, 16, 23, 40],
     return { f: 30 + k * 46 + g * 3, c: 230 + k * 300, g: 0.13 };
   };
 let flashK = 0, t = 0, last = 0, ready = false, slow = 0.016, heavy = 0, frames = 0;
+let peek = false, aimed = false; // peek: на время прицела перешли в первое лицо
 function frame(dt) {
+  if (hands.optics && third) {
+    third = false;
+    peek = true;
+  } else if (peek && !hands.optics) {
+    third = true;
+    peek = false;
+  }
+  if (touch && aimed !== hands.aiming) $('tAim').setAttribute('aria-pressed', aimed = hands.aiming);
   t += dt;
   move(dt);
   swayStep(dt);
@@ -3063,14 +3134,20 @@ function frame(dt) {
     cam.rotateZ((sway.x * c - sway.z * s) * -0.32 + k * 0.4);
   }
   const fov = PLAYER.fov + (ride?.car ? Math.min(12, speed * 0.5) : speed > 3.6 && !third ? 4 : 0) -
-    hands.zoom * (hands.mode === 8 ? 26 : 18);
+    hands.narrow;
   if (!editor.on && Math.abs(cam.fov - fov) > 0.05) {
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 6);
     cam.updateProjectionMatrix();
   }
   hero.rig.head.visible = !(ride && !tp && !fly && playing);
   cam.updateMatrixWorld();
+  if (shops.racks.length && p.y > 127) hang();
   hands.update(dt, t, handsAt, !third);
+  const sc = handsAt ? hands.scope : 0;
+  if (sc !== scopeK) {
+    scopeEl.style.opacity = scopeK = sc;
+    document.documentElement.classList.toggle('aimed', sc > 0.5);
+  }
   pack.update(dt, S.q.win > 0);
   if (lodN++ % 8 === 0) lodUpdate();
   {
@@ -3291,6 +3368,7 @@ window.district = {
   hub,
   wheel,
   players,
+  armory,
   jobs,
   crew,
   zoo,
