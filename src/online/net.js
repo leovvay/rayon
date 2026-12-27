@@ -156,6 +156,14 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
   try {
     for (const k of JSON.parse(localStorage.getItem('rayon.mute') || '[]').slice(0, 60)) hushed.add('n:' + k);
   } catch { /* хранилища нет */ }
+  // громкость каждого: «имя → во сколько раз». Живёт только у меня в браузере
+  let loudness = {};
+  try {
+    const q = JSON.parse(localStorage.getItem('rayon.voices') || '{}');
+    if (q && typeof q === 'object') {
+      for (const [k, v] of Object.entries(q).slice(0, 60)) if (v >= 0.05 && v <= 2) loudness[k] = +v;
+    }
+  } catch { /* хранилища нет */ }
   const others = new Map(), dressing = new Map(), born = Date.now();
   let room = null,
     relay = null,
@@ -292,6 +300,11 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     }
     o.j = num(P.j, 0, 1e14) ?? 0;
     if (hushed.size && !o.mute && (hushed.has('j:' + o.j) || (o.name && hushed.has('n:' + o.name)))) o.mute = true;
+    if (o.named !== o.name) { // узнали по имени: ставим прошлую громкость
+      o.named = o.name;
+      o.k = (Object.hasOwn(loudness, o.name) && loudness[o.name]) || o.k || 1;
+      if (o.vol) o.vol.gain.value = 1.25 * vox * o.k;
+    }
     {
       const n = performance.now(), B = o.buf ||= [], l = B.at(-1);
       if (!l || l.v.some((q, i) => q !== v[i])) {
@@ -339,7 +352,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       c.ratio.value = 5;
       c.attack.value = 0.004;
       c.release.value = 0.2;
-      m.gain.value = 1.25 * vox;
+      m.gain.value = 1.25 * vox * (o.k || 1);
       o.vol = m;
       g.connect(c).connect(m);
       if (p) m.connect(p).connect(ctx.destination);
@@ -533,7 +546,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     wake,
     setVox(v) {
       vox = v;
-      for (const o of others.values()) if (o.vol) o.vol.gain.value = 1.25 * v;
+      for (const o of others.values()) if (o.vol) o.vol.gain.value = 1.25 * v * (o.k || 1);
     },
     poke() {
       lastKey = '';
@@ -562,6 +575,19 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
           'rayon.mute',
           JSON.stringify([...hushed].filter((k) => k[0] === 'n').map((k) => k.slice(2)).slice(-60)),
         );
+      } catch { /* хранилища нет */ }
+    },
+    // одному тише или громче
+    level(o, k) {
+      o.k = k;
+      if (o.vol) o.vol.gain.setTargetAtTime(1.25 * vox * k, ctx.currentTime, 0.03);
+      if (o.name) {
+        delete loudness[o.name];
+        if (k !== 1) loudness[o.name] = k;
+        loudness = Object.fromEntries(Object.entries(loudness).slice(-60));
+      }
+      try {
+        localStorage.setItem('rayon.voices', JSON.stringify(loudness));
       } catch { /* хранилища нет */ }
     },
     get relay() {
