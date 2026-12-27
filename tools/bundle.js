@@ -12,7 +12,7 @@ const LIBS = {
 const IMPORT = /import\s*(?:\*\s*as\s+(\w+)|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"];?/g;
 const REEXPORT = /export\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"];?/g;
 const EXPORT_LIST = /export\s*\{([^}]*)\};?/g;
-const EXPORT_DECL = /^export ((?:async )?function|const|let|class) ([\w$]+)/gm;
+const EXPORT_DECL = /^export ((?:async )?function\*?|const|let|class) ([\w$]+)/gm;
 
 // «a as b, c» → [['a', 'b'], ['c', 'c']]
 const names = (list) =>
