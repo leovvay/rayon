@@ -748,7 +748,7 @@ export function makeLife(
     f.sh = new THREE.Mesh(blobG, blob);
     f.sh.position.y = 0.03;
     if (extra.stand?.y) f.g.position.y = extra.stand.y;
-    if (o.riot || o.med) f.gone = true;
+    if (o.riot || o.wave || o.med) f.gone = true;
     f.g.add(f.sh);
     scene.add(rigid(f.g));
     return f;

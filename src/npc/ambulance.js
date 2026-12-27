@@ -490,7 +490,7 @@ export function makeMedics({ scene, autos, life, world, nav, talk, say, api }) {
       for (let i = away.length - 1; i >= 0; i--) {
         const { f, t } = away[i];
         if (clock < t) continue;
-        if (f.o.riot || !f.gone) {
+        if (f.o.riot || f.o.wave || !f.gone) {
           away.splice(i, 1);
           continue;
         }
