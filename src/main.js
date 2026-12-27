@@ -8,6 +8,7 @@ import { S, SEASONS } from './core/seasons.js';
 import { EXTRA, NET, PLAYER } from './core/config.js';
 import { box, clamp, rng } from './core/utils.js';
 import { buildGround } from './world/ground.js';
+import { work } from './core/bits.js';
 import { makeHero } from './characters/hero.js';
 import { makePack } from './gameplay/inventory.js';
 import { makeEditor } from './ui/character-editor.js';
@@ -2143,7 +2144,7 @@ autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
 {
   const gc = {};
   for (const b of bins) {
-    const c = b[3] || ['#23282a', '#26352b', '#2a2d2f'][bins.indexOf(b) % 3],
+    const c = b[3] || ['#3a4043', '#2f5a3c', '#34475a'][bins.indexOf(b) % 3],
       m = new THREE.Mesh(gc[c] ||= propInfo.binGeo(c), M.bare),
       y = G.height(b[0], b[1]);
     m.position.set(b[0], y + 0.64, b[1]);
@@ -2865,6 +2866,7 @@ function frame(dt) {
       audio.step(speed > 3.6, ins || G.roadAt(p.x, p.z) > 0.6);
     }
   }
+  work(touch ? 3 : 4);
   net.update(dt, t, cam.position, dir);
   if (life.seat && life.ride) {
     life.follow();
