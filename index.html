@@ -945,7 +945,7 @@ html:not(.gun) #cross::before {
 #start.off ~ #snd {
   display: none;
 }
-html:not(.boss) dl .mine {
+html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   display: none;
 }
 .hunt #pad #tGive {
@@ -1444,6 +1444,58 @@ html:not(.boss) dl .mine {
 }
 .pane .rows h3 {
   display: none;
+}
+#power {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sb, 0px) + 96px);
+  transform: translateX(-50%);
+  z-index: 3;
+  max-width: calc(100% - 24px);
+  color: #eceeee;
+  font-size: 14px;
+  text-align: center;
+  text-shadow: 0 1px 3px #000;
+}
+#power[hidden] {
+  display: none;
+}
+#power p {
+  margin: 0 0 6px;
+}
+#power div {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+#power button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 3px;
+  background: rgba(10,11,12,.72);
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  touch-action: none;
+}
+#power kbd {
+  margin-right: 7px;
+  font: inherit;
+  font-weight: 700;
+  color: #9cc4ff;
+}
+.touch #power {
+  top: calc(var(--st, 0px) + 100px);
+  bottom: auto;
+}
+.touch #power button {
+  min-height: 44px;
+  padding: 6px 10px;
+}
+#players .grab,
+.pane .rows .people .grab {
+  width: 70px;
 }
 #players {
   position: fixed;
@@ -2361,7 +2413,7 @@ html:not(.boss) dl .mine {
   stroke-linejoin: round;
   pointer-events: none;
 }
-#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam) {
+#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam, #tForce) {
   right: calc(var(--sr) + var(--r));
   bottom: calc(var(--sb) + var(--b) + var(--up));
 }
@@ -2439,6 +2491,15 @@ html:not(.boss) dl .mine {
 #pad #tGive {
   --r: 342px;
 }
+#pad #tForce {
+  --s: 48px;
+  --r: 96px;
+  --b: 152px;
+  display: none;
+}
+.boss:not(.ride) #pad #tForce {
+  display: block;
+}
 #pad :is(#tHome, #tRot) {
   left: calc(var(--sl) + var(--l));
   top: calc(var(--st) + 50px);
@@ -2462,12 +2523,25 @@ html:not(.boss) dl .mine {
   display: none;
 }
 .gun:not(.ride) #pad :is(#tHit2, #tAim, #tLoad),
+.gun:is(.board, .car) #pad :is(#tHit, #tAim, #tLoad),
 .gun #pad .shot,
 .car #pad #tBrake,
 .uaz #pad #tBeam,
 .hunt #pad #tGive,
 .board #pad :is(#tJump, #tLow) {
   display: block;
+}
+.gun.car #pad #tHit {
+  --r: 112px;
+  --b: 118px;
+}
+.gun.car #pad #tAim {
+  --r: 184px;
+  --b: 164px;
+}
+.gun.car #pad #tLoad {
+  --r: 200px;
+  --b: 100px;
 }
 .nofire2 #pad #tHit2 {
   display: none;
@@ -2577,7 +2651,7 @@ html:not(.boss) dl .mine {
 #gunbar [hidden] {
   display: none;
 }
-:is(.ride, .talking, .packed, .hub, .edit, .setup) #start.off ~ #gunbar {
+:is(.ride:not(.board, .car), .talking, .packed, .hub, .edit, .setup) #start.off ~ #gunbar {
   display: none;
 }
 .touch #radar {
@@ -3314,6 +3388,7 @@ html:not(.boss) dl .mine {
     <dt>0 или Ё</dt><dd>достать и убрать скейт</dd>
     <dt>на скейте</dt><dd>держать и отпустить Пробел: прыжок; в воздухе Пробел: флип, с S шовит; A D: вращение, баланс на перилах; C: занос, грэб</dd>
     <dt class="mine">H</dt><dd class="mine">сбросить звёзды</dd>
+    <dt class="mine">Enter</dt><dd class="mine">поднять чувака на мушке силой; Shift+Enter: уронить всех вокруг</dd>
   </dl>
   <dl class="t">
     <dt>слева</dt><dd>идти, дотяни до «бег» и отпусти: бежит сам</dd>
@@ -3338,6 +3413,7 @@ html:not(.boss) dl .mine {
 <div id="scope" aria-hidden="true"><svg viewBox="-100 -100 200 200"><path d="M-3 7 0 0 3 7M-3 14 0 9 3 14M-3 21 0 16 3 21M-3 28 0 23 3 28"/><path d="M-44 0h34M10 0h34M0 100V30"/><path d="M-40-3v6M-32-3v6M-24-3v6M-16-3v6M16-3v6M24-3v6M32-3v6M40-3v6M-36-1.500v3M-28-1.500v3M-20-1.500v3M20-1.500v3M28-1.500v3M36-1.500v3"/><path d="M-62 34c14-3 26-9 34-20M-62 40h34"/></svg></div>
 <section id="padedit" aria-label="Настройка кнопок" hidden></section>
 <section id="players" aria-label="Кто на сервере" hidden></section>
+<div id="power" hidden></div>
 <div id="goal" role="status"></div>
 <div id="passed" role="status"><small>задание выполнено</small><b></b><span></span></div>
 <section id="setup" aria-label="Настройки" hidden></section>
@@ -3360,7 +3436,7 @@ html:not(.boss) dl .mine {
 <section id="phone" aria-label="Телефон" hidden></section>
 <aside id="legend" aria-label="Кнопки"></aside>
 <section id="talk" aria-live="polite"><h2></h2><p></p><div></div></section>
-<div id="pad" class="t"><button id="tMenu" type="button" aria-label="меню"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button><button id="tHome" type="button" aria-label="домой"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></svg></button><button id="tRot" type="button" aria-label="поворот экрана" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="12" rx="1.5"/><path d="M4 13a8.500 8.500 0 0 0 8 7.500M12 20.500l-2.500-2M12 20.500l-2.200 2.200"/></svg></button><button id="tPhone" type="button" aria-label="телефон"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10.500 18h3M7 15.500h10"/></svg></button><button id="tPack" type="button" aria-label="карманы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14v11H5zM8.500 9V7a3.500 3.500 0 0 1 7 0v2M9 13.500h6"/></svg></button><button id="tBeam" type="button" aria-label="мигалки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17v-5a5 5 0 0 1 10 0v5M5 20h14v-3H5zM12 3v1.500M4.500 6l1.200 1M19.500 6l-1.200 1"/></svg></button><button id="tSpit" type="button" aria-label="харкнуть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2.500 0 4 1.200 4 3s-1.500 3-4 3M12 12h2.500M17.500 9.500h.010M18.500 13.500h.010M21 11.500h.010"/></svg></button><button id="tGive" type="button" aria-label="сбросить звёзды"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4h12l-3 4 3 4H6"/></svg></button><button id="tSwear" type="button" aria-label="обматерить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-4 4v-4H4zM9 8.500v3.500M9 14h.010M12 8.500v3.500M12 14h.010M15 8.500v3.500M15 14h.010"/></svg></button><button id="tHit" type="button" aria-label="ударить, кинуть или стрелять"><svg class="shot" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h8v-7.500c0-4-1.800-7-4-9-2.200 2-4 5-4 9zM8 16.500h8M8 12.500h8"/></svg><svg class="fist" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V8.500a1.500 1.500 0 0 1 3 0V7.500a1.500 1.500 0 0 1 3 0v0a1.500 1.500 0 0 1 3 0v1a1.500 1.500 0 0 1 3 0V14a6 6 0 0 1-6 6h-.500A5.500 5.500 0 0 1 6 14.500ZM6 11h6a2 2 0 0 1 0 4H9.500M9 8.500V11M12 7.500V11M15 8.500V11"/></svg></button><button id="tHit2" type="button" aria-label="стрелять левой"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h8v-7.500c0-4-1.800-7-4-9-2.200 2-4 5-4 9zM8 16.500h8M8 12.500h8"/></svg></button><button id="tLoad" type="button" aria-label="перезарядить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.200-5.100M19.500 3.500v4h-4M10 9v6M14 9v6"/></svg></button><button id="tAim" type="button" aria-label="прицелиться" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2.500v6M12 15.500v6M2.500 12h6M15.500 12h6"/></svg></button><button id="tView" type="button" aria-label="сменить вид"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 6 12 6s9.500 6 9.500 6-3.500 6-9.500 6-9.500-6-9.500-6Z"/><circle cx="12" cy="12" r="2.800"/></svg></button><button id="tFly" type="button" aria-label="полёт" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6M5 20h14"/></svg></button><button id="tJump" type="button" aria-label="прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.500" r="2"/><path d="M13 8.500 10 13l4 2.500-1 5M10 13l-4 3M13 8.500l4 2.500M13 8.500 8.500 8"/></svg></button><button id="tLow" type="button" aria-label="присесть" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="7" r="2"/><path d="M10 11v4h6v5M10 15l-3 5M10 12l5 1"/></svg></button><button id="tSkate" type="button" aria-label="скейт"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 9.500c1.500 2 3 2.500 5 2.500h9c2 0 3.500-.500 5-2.500"/><circle cx="8" cy="15.500" r="1.800"/><circle cx="16" cy="15.500" r="1.800"/></svg></button><button id="tBrake" type="button" aria-label="тормоз"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 9v3.500M12 15v.1M4 6a10 10 0 0 0 0 12M20 6a10 10 0 0 1 0 12"/></svg></button></div>
+<div id="pad" class="t"><button id="tMenu" type="button" aria-label="меню"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button><button id="tHome" type="button" aria-label="домой"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></svg></button><button id="tRot" type="button" aria-label="поворот экрана" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="12" rx="1.5"/><path d="M4 13a8.500 8.500 0 0 0 8 7.500M12 20.500l-2.500-2M12 20.500l-2.200 2.200"/></svg></button><button id="tPhone" type="button" aria-label="телефон"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10.500 18h3M7 15.500h10"/></svg></button><button id="tPack" type="button" aria-label="карманы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14v11H5zM8.500 9V7a3.500 3.500 0 0 1 7 0v2M9 13.500h6"/></svg></button><button id="tBeam" type="button" aria-label="мигалки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17v-5a5 5 0 0 1 10 0v5M5 20h14v-3H5zM12 3v1.500M4.500 6l1.200 1M19.500 6l-1.200 1"/></svg></button><button id="tSpit" type="button" aria-label="харкнуть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2.500 0 4 1.200 4 3s-1.500 3-4 3M12 12h2.500M17.500 9.500h.010M18.500 13.500h.010M21 11.500h.010"/></svg></button><button id="tGive" type="button" aria-label="сбросить звёзды"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4h12l-3 4 3 4H6"/></svg></button><button id="tForce" type="button" aria-label="сила"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6" r="2"/><path d="M12 9v5M9 11l3-1 3 1M10.500 18l1.500-4 1.500 4M5 21c4-2 10-2 14 0"/></svg></button><button id="tSwear" type="button" aria-label="обматерить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-4 4v-4H4zM9 8.500v3.500M9 14h.010M12 8.500v3.500M12 14h.010M15 8.500v3.500M15 14h.010"/></svg></button><button id="tHit" type="button" aria-label="ударить, кинуть или стрелять"><svg class="shot" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h8v-7.500c0-4-1.800-7-4-9-2.200 2-4 5-4 9zM8 16.500h8M8 12.500h8"/></svg><svg class="fist" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V8.500a1.500 1.500 0 0 1 3 0V7.500a1.500 1.500 0 0 1 3 0v0a1.500 1.500 0 0 1 3 0v1a1.500 1.500 0 0 1 3 0V14a6 6 0 0 1-6 6h-.500A5.500 5.500 0 0 1 6 14.500ZM6 11h6a2 2 0 0 1 0 4H9.500M9 8.500V11M12 7.500V11M15 8.500V11"/></svg></button><button id="tHit2" type="button" aria-label="стрелять левой"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h8v-7.500c0-4-1.800-7-4-9-2.200 2-4 5-4 9zM8 16.500h8M8 12.500h8"/></svg></button><button id="tLoad" type="button" aria-label="перезарядить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.200-5.100M19.500 3.500v4h-4M10 9v6M14 9v6"/></svg></button><button id="tAim" type="button" aria-label="прицелиться" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2.500v6M12 15.500v6M2.500 12h6M15.500 12h6"/></svg></button><button id="tView" type="button" aria-label="сменить вид"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 6 12 6s9.500 6 9.500 6-3.500 6-9.500 6-9.500-6-9.500-6Z"/><circle cx="12" cy="12" r="2.800"/></svg></button><button id="tFly" type="button" aria-label="полёт" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6M5 20h14"/></svg></button><button id="tJump" type="button" aria-label="прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.500" r="2"/><path d="M13 8.500 10 13l4 2.500-1 5M10 13l-4 3M13 8.500l4 2.500M13 8.500 8.500 8"/></svg></button><button id="tLow" type="button" aria-label="присесть" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="7" r="2"/><path d="M10 11v4h6v5M10 15l-3 5M10 12l5 1"/></svg></button><button id="tSkate" type="button" aria-label="скейт"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 9.500c1.500 2 3 2.500 5 2.500h9c2 0 3.500-.500 5-2.500"/><circle cx="8" cy="15.500" r="1.800"/><circle cx="16" cy="15.500" r="1.800"/></svg></button><button id="tBrake" type="button" aria-label="тормоз"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 9v3.500M12 15v.1M4 6a10 10 0 0 0 0 12M20 6a10 10 0 0 1 0 12"/></svg></button></div>
 <div id="gunbar" aria-label="оружие"></div>
 <button id="snd" type="button">звук выключен</button>
 <button id="mic" type="button" aria-pressed="false" hidden>микрофон выключен</button>
@@ -14406,7 +14482,46 @@ function makeHero(T, src = null) {
         own = null;
       }
     },
+
+    shoot(dt, front, lim) {
+      const g = this.gun && this.gunO ? this.gun : 0;
+      this.aimK = clamp((this.aimK || 0) + (g && this.aim ? dt * 7 : -dt * 3.2), 0, 1);
+      this.kickK = Math.max(0, (this.kickK || 0) - dt * 9);
+      this.seat = true;
+      const e = this.aimK, on = g && e > 0.05, bare = this.fp && g ? this.bare || 0 : 0;
+      for (const s of [-1, 1]) {
+        const l = limb[s];
+        l.sh.scale.setScalar(bare === 2 || (bare === 1 && s === -1) ? 1e-3 : 1);
+        if (on || this.shot) {
+          const wd = s === 1;
+          if (!l.own) l.fs.geometry = on && wd ? wide1(-s) : l.g0;
+          if (s === -1) grab(l.fs, 1, false);
+          else restFist(l.fs, s);
+          l.fs.visible = !!on;
+          l.palm.visible = !on;
+        }
+      }
+      this.shot = !!on;
+      if (!on || this.fp) return;
+      let a = (this.aimA || 0) - front;
+      a = clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim);
+      const pit = this.pit || 0, was = head.rotation.y;
+      body.rotation.y = lerp(body.rotation.y, a, e);
+      body.rotation.z *= 1 - e;
+      head.rotation.y = lerp(was, 0, e);
+      head.rotation.x = lerp(head.rotation.x, -pit * 0.6, e);
+      const A = [-1, 1].map((s) => [limb[s].sh.quaternion.clone(), limb[s].el.quaternion.clone()]);
+      holdGun(this.hold3, this.gunO, g, 1, pit + body.rotation.x, 0, this.kickK, this.loadK || 0);
+      [-1, 1].forEach((s, i) => {
+        limb[s].sh.quaternion.slerp(A[i][0], 1 - e);
+        limb[s].el.quaternion.slerp(A[i][1], 1 - e);
+      });
+    },
     update(dt, speed, t, low = 0, air = false, ride = null) {
+      if (this.seat && !ride) {
+        this.seat = this.shot = false;
+        for (const s of [-1, 1]) limb[s].sh.scale.setScalar(1);
+      }
       if (ride?.pose) {
         const up = ride.up > 0.12, P = ride.push > 0 && ride.push < 0.62 ? Math.sin((ride.push / 0.62) * Math.PI) : 0;
         const deep = Math.max(ride.load || 0, ride.squat || 0);
@@ -14435,6 +14550,7 @@ function makeHero(T, src = null) {
           -clamp(ride.st, -1, 1) * 0.06,
         );
         head.rotation.set(-0.12, 1.15, 0);
+        this.shoot(dt, ride.a - Math.PI / 2, 2);
         this.board = true;
         return;
       }
@@ -14472,6 +14588,7 @@ function makeHero(T, src = null) {
         body.position.y = 0.98;
         body.rotation.set(-0.16, 0, 0);
         head.rotation.set(0.12, pas ? Math.sin(t * 0.45 + pas) * 0.45 : -ride.st * 0.3, 0);
+        this.shoot(dt, ride.a, 1.75);
         return;
       }
       if (ride) {
@@ -16665,7 +16782,7 @@ function unpack(b) {
 const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : null);
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
-function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss }) {
+function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onPower, say, boss }) {
 
   const hushed = new Set();
   try {
@@ -16690,6 +16807,7 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
     talk = 0,
     lastKey = '',
     ev = null,
+    pow = null,
     vox = 1,
     evN = Date.now() % 1e6;
   const label = (o) => {
@@ -16716,6 +16834,23 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
     o.tag.scale.set(1.5, 0.28, 1);
     scene.add(o.tag);
   };
+  let auraK = null;
+  const auraM = () => {
+    if (auraK) return auraK;
+    const [c, g] = canvas(128, 128), q = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+    q.addColorStop(0, 'rgba(120,190,255,.5)');
+    q.addColorStop(0.5, 'rgba(90,150,255,.24)');
+    q.addColorStop(1, 'rgba(60,110,255,0)');
+    g.fillStyle = q;
+    g.fillRect(0, 0, 128, 128);
+    return auraK = new THREE.SpriteMaterial({
+      map: tex(c, { repeat: false }),
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+    });
+  };
   const unseat = (o) => {
     const V = o.veh;
     if (!V) return;
@@ -16736,6 +16871,7 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
     others.delete(id);
     o.hero.free();
     if (o.tag) o.tag.removeFromParent();
+    o.aura?.removeFromParent();
     unseat(o);
     quiet(o);
   };
@@ -16780,11 +16916,12 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
       num(g[2], -2100, 2100),
       num(g[3], -1e4, 1e4),
       num(g[4], 0, 255),
-      num(g[5], -1, 399),
+      num(g[5], -1, 4999),
       num(g[6], -2, 2),
     ];
     if (v.includes(null)) return;
     if (P.w) boss?.read(P.w);
+    if (P.m) onPower?.(P.m);
     const raw = String(P.l), same = o?.rawLook === raw, L = same ? null : cleanLook(P.l), key = same ? o.key : L.join();
     if (!o && others.size > 23) return;
     if ((!o || o.key !== key) && !ready(q, key, L) && !o) return;
@@ -17034,7 +17171,7 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
         +m.y.toFixed(2),
         +m.z.toFixed(2),
         +m.a.toFixed(2),
-        (m.low > 0.5 ? 1 : 0) | (m.air ? 2 : 0) | (m.fly ? 4 : 0) | (m.down ? 8 : 0),
+        (m.low > 0.5 ? 1 : 0) | (m.air ? 2 : 0) | (m.fly ? 4 : 0) | (m.down ? 8 : 0) | (m.held ? 16 : 0),
         m.ride,
         +m.st.toFixed(2),
       ],
@@ -17048,8 +17185,9 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
       j: born,
       n: nick(m.name),
       ...(ev ? { e: ev } : {}),
+      ...(pow && performance.now() < pow.end ? { m: pow.w } : {}),
       ...(voice ? { a: [seq, ...frames] } : {}),
-      w: voice ? null : boss?.order || null,
+      ...(voice ? {} : { w: boss?.order || null }),
     }).catch((e) => {
       net.err = e?.code || String(e);
     });
@@ -17064,6 +17202,14 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
       for (const o of others.values()) if (o.vol) o.vol.gain.value = 1.25 * v * (o.k || 1);
     },
     poke() {
+      lastKey = '';
+      push(false);
+    },
+    born,
+
+    power(w, T) {
+      if (!w || T < (pow?.T || 0)) return;
+      pow = { w, T, end: performance.now() + 1300 };
       lastKey = '';
       push(false);
     },
@@ -17124,9 +17270,21 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
       if (room && performance.now() - sent > 80) push(false);
       trim(cam);
       for (const o of others.values()) {
-        const [x, y, z, a, f, r, st] = past(o),
+        const V = past(o), [, , , a, f, r, st] = V, h = o.held;
+        if (h) {
+          if (h.v) {
+            h.x += h.v[0] * dt;
+            h.y += h.v[1] * dt;
+            h.z += h.v[2] * dt;
+            h.v[1] -= 15 * dt;
+          }
+          if ((h.t -= dt) < 0) o.held = null;
+        }
+        const x = h ? h.x : V[0],
+          y = h ? h.y : V[1],
+          z = h ? h.z : V[2],
           far = Math.hypot(x - o.x, y - o.y, z - o.z) > 9,
-          k = far ? 1 : Math.min(1, dt * 22),
+          k = h ? Math.min(1, dt * 9) : far ? 1 : Math.min(1, dt * 22),
           ox = o.x,
           oz = o.z;
         o.x += (x - o.x) * k;
@@ -17138,9 +17296,9 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
         o.sp += (sp - o.sp) * Math.min(1, dt * 8);
         o.low += ((f & 1) - o.low) * Math.min(1, dt * 10);
         const no = Math.round(r),
-          seat = no > 99 ? Math.floor(no / 100) : 0,
+          seat = no > 99 && no < 4000 ? Math.floor(no / 100) : 0,
           own = no === 99,
-          veh = own ? (o.deck ||= life.deck()) : life.vehAt(no < 0 ? -1 : no % 100);
+          veh = own ? (o.deck ||= life.deck()) : life.vehAt(no < 0 ? -1 : no < 4000 ? no % 100 : no);
         if (o.deck) o.deck.g.visible = own;
         if (o.veh !== veh || o.seat !== seat) unseat(o);
         o.veh = veh;
@@ -17206,6 +17364,17 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
           }
         }
         if (!seat && !o.rag && !back) o.hero.update(dt, veh ? 0 : o.sp, t, o.low, !!(f & 6), veh);
+        const glow = !!(f & 16) || !!h;
+        if (glow && !o.aura) {
+          o.aura = new THREE.Sprite(auraM());
+          scene.add(o.aura);
+        }
+        if (o.aura) {
+          o.aura.visible = glow && H.visible;
+          const q = 2.5 + Math.sin(t * 7) * 0.18;
+          o.aura.position.set(o.x, o.y + 0.95, o.z);
+          o.aura.scale.set(q * 0.8, q, 1);
+        }
         o.loud *= Math.exp(-dt * 5);
         if (o.tag) {
           o.tag.position.set(o.x, o.y + 2.12 - o.low * 0.4, o.z);
@@ -20984,6 +21153,7 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
       return q;
     });
     all.push({
+      n: i,
       bus: b,
       kind,
       route,
@@ -21133,19 +21303,169 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
     f.st = 'wait';
   };
 
+  const cast = crowd.map((f) => f.o);
+  all.filter((c) => c.o).forEach((c, i) => {
+    c.men = [{ ...cast[i % cast.length] }];
+    if (i % 3 === 1) c.men.push({ ...cast[(i + 3) % cast.length] });
+  });
+  let look = 0, seen = [];
+  const riders = (t, dt) => {
+    if ((look -= dt) < 0) {
+      look = 0.4;
+      seen = all.filter((c) => c.men && c.o.live && c.d < (lite ? 38 : 75)).sort((a, b) => a.d - b.d).slice(
+        0,
+        lite ? 2 : 5,
+      );
+    }
+    for (const c of all) {
+      if (c.men && (seen.includes(c) || c.o.inside?.length)) api.seat(c.o, seen.includes(c) ? c.men : [], t);
+    }
+  };
+  const YELL = ['Ты чё творишь?!', 'Э, это моя тачка!', 'Помогите, грабят!', 'Всё, забирай, только не бей!'];
+
+  const flee = (x, z, a, line) => {
+    const f = crowd.find((q) => q.gone && q.st !== 'out') || crowd.find((q) => q.gone);
+    if (!f) return null;
+    show(f, x, z);
+    f.a = a;
+    const d = doors[Math.floor(Math.random() * doors.length)];
+    trip(f, d[0], d[1]);
+    f.st = 'home';
+    f.mood = { k: 'run', t: 5 + Math.random() * 4, w: 0 };
+    if (line) api.shout(f, line);
+    return f;
+  };
+  const leave = (c) => {
+    const o = c.o, n = c.men?.length || 0;
+    api.seat(o, [], 0);
+    if (o.wreck || !n) return;
+    const mine = api.mine() === o;
+    for (let k = 0; k < n; k++) {
+      const q = autos.W(o, 0.1, 0, (k ? 1 : -1) * (o.S.W + 0.75));
+      const f = flee(q.x, q.z, o.a, k ? '' : mine ? YELL[Math.floor(Math.random() * YELL.length)] : 'Ты куда прёшь?!');
+      if (f && mine && !k) api.crime('jack', f.g.position, f);
+    }
+  };
+
+  const seize = (c) => {
+    if (c.own) return c.own;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), eye = [4.98, 1.98, -0.62];
+    const B = c.own = {
+      car: true,
+      big: c,
+      type: 'bus',
+      name: 'руль',
+      pos: V(c.x, c.y, c.z),
+      a: c.a,
+      v: c.v,
+      vx: Math.sin(c.a) * c.v,
+      vz: Math.cos(c.a) * c.v,
+      w: 0,
+      st: 0,
+      lean: 0,
+      dive: 0,
+      hp: 100,
+      open: true,
+      used: true,
+      live: null,
+      broken: new Set(),
+      lost: new Set(),
+      segs: c.segs,
+      S: { W: BUS.W, f: BUS.f, r: BUS.r, B: 0, B0: BUS.doors[0], belt: 1.2, wr: 1, acc: 0.42, grip: 5, base: 6 },
+      K: { name: 'за руль', seat: eye[1] - 1.76, back: eye[0] - 0.13, side: -eye[2], eye, max: 13, fast: 19 },
+    };
+    c.stop = null;
+    c.out = false;
+    c.idle = 0;
+    return B;
+  };
+  const jack = (c) => {
+    const first = !c.own, B = seize(c);
+    if (first) {
+      const at2 = (u, w) => autos.W(B, u, 0, w), q = at2(4.9, -BUS.W - 0.8);
+      const f = flee(q.x, q.z, c.a, YELL[Math.floor(Math.random() * 3)]);
+      if (f) api.crime('jack', f.g.position, f);
+      crowd.filter((e) => e.st === 'ride' && e.bus === c).forEach((e, i) => {
+        if (i > 2) {
+          e.st = 'in';
+          e.t = 15 + i * 4;
+          return;
+        }
+        const p = at2(BUS.doors[(i + 1) % 3], BUS.W + 0.8);
+        flee(p.x, p.z, c.a, '');
+      });
+    }
+    return B;
+  };
+  const own = (c, dt) => {
+    const B = c.own, mine = B === api.mine(), move = Math.abs(B.vx) + Math.abs(B.vz) > 0.01;
+    if (mine || B.by) c.idle = 0;
+    else {
+      if (move) autos.coast(B, dt);
+      c.idle += dt;
+    }
+    for (const s of c.segs) s.car = mine || B.by || move ? B : undefined;
+    if (!B.by) B.pos.y = world.height(B.pos.x, B.pos.z, B.pos.y + 0.6);
+    c.x = B.pos.x;
+    c.y = B.pos.y;
+    c.z = B.pos.z;
+    c.a = B.a;
+    c.v = Math.abs(B.v);
+    c.brk = c.v > 1 && (B.dive || 0) < -0.01;
+    c.open = clamp(c.open - dt, 0, 1);
+    if (c.idle > 90 && Math.hypot(c.x - A.x, c.z - A.z) > 170) {
+      const e =
+        Math.hypot(at(LO, 1, 0).x - A.x, at(LO, 1, 0).z - A.z) > Math.hypot(at(HI, 1, 0).x - A.x, at(HI, 1, 0).z - A.z);
+      for (const s of c.segs) s.car = undefined;
+      c.own = null;
+      c.s = e ? LO + 2 : HI - 2;
+      c.dir = e ? 1 : -1;
+      c.off = c.lane;
+      c.v = 0;
+      c.last = null;
+    }
+  };
+
   let clock = 0, honk = 0, first = true;
   const obstacles = [];
+  const paintBus = (c, dt) => {
+    const v = c.own ? c.own.v : c.v;
+    c.d = Math.hypot(c.x - api.cam.x, c.z - api.cam.z);
+    c.bus.g.visible = c.d < 330;
+    if (!c.bus.g.visible) return;
+    c.y = world.height(c.x, c.z, c.own ? c.y + 0.6 : 1);
+    c.bus.g.position.set(c.x, c.y, c.z);
+    c.bus.g.rotation.y = c.a - Math.PI / 2;
+    for (const w of c.bus.wheels) w.rotation.z -= (v * dt) / c.bus.R;
+    c.bus.open(c.open);
+    c.bus.brake(c.brk || c.stop);
+  };
+  const ram = (c) => {
+    if (c.own && c.own === api.mine()) return;
+    if (c.v > 2 && Math.abs(A.y - c.y) < 1.6) {
+      const [u, w] = local(c, A.x, A.z);
+      if (u > c.r && u < c.f + 0.5 && Math.abs(w) < (c.bus ? BUS.W : 0.85) + 0.32) {
+        api.struck(Math.sin(c.a) * c.v, Math.cos(c.a) * c.v, c.v);
+      }
+    }
+  };
   const drive = (c, dt) => {
+    if (c.own) {
+      own(c, dt);
+      paintBus(c, dt);
+      ram(c);
+      return true;
+    }
     const h = c.o;
     if (h && (api.mine() === h || h.by || h.wreck || h.burning || h.hp < 60 || Math.abs(h.vx) + Math.abs(h.vz) > 0.6)) {
-      if (api.mine() === h && c.v > 2) say('эй, это моя тачка!');
       h.flow = false;
+      leave(c);
       return false;
     }
 
     let room = 1e9, me = false;
     for (const q of all) {
-      if (q === c || q.dir !== c.dir || Math.abs(q.off - c.off) > 2.4) continue;
+      if (q === c || q.own || q.dir !== c.dir || Math.abs(q.off - c.off) > 2.4) continue;
       const g = (q.s - c.s) * c.dir;
       if (g > 0) room = Math.min(room, g + q.r - c.f - GAP);
     }
@@ -21217,32 +21537,21 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
     c.x = q.x;
     c.z = q.z;
     c.a = q.a;
-    const d = Math.hypot(q.x - api.cam.x, q.z - api.cam.z);
-    if (h) autos.glide(h, q.x, q.z, q.a, c.v, dt, d < 330);
-    else {
+    if (h) {
+      c.d = Math.hypot(q.x - api.cam.x, q.z - api.cam.z);
+      autos.glide(h, q.x, q.z, q.a, c.v, dt, c.d < 330);
+    } else {
       box4(c);
-      c.bus.g.visible = d < 330;
-      if (c.bus.g.visible) {
-        c.y = world.height(q.x, q.z, 1);
-        c.bus.g.position.set(q.x, c.y, q.z);
-        c.bus.g.rotation.y = q.a - Math.PI / 2;
-        for (const w of c.bus.wheels) w.rotation.z -= (c.v * dt) / c.bus.R;
-        c.bus.open(c.open);
-        c.bus.brake(c.brk || c.stop);
-      }
+      paintBus(c, dt);
     }
-    c.d = d;
-
-    if (c.v > 2 && Math.abs(A.y - c.y) < 1.6) {
-      const [u, w] = local(c, A.x, A.z);
-      if (u > c.r && u < c.f + 0.5 && Math.abs(w) < (c.bus ? BUS.W : 0.85) + 0.32) {
-        api.struck(Math.sin(c.a) * c.v, Math.cos(c.a) * c.v, c.v);
-      }
-    }
+    ram(c);
     return true;
   };
   return {
     all,
+    riders,
+    seize,
+    jack,
     halts,
     crowd,
     at,
@@ -21263,13 +21572,20 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
           obstacles.push({ x: o.pos.x, z: o.pos.z, r: 1, o });
         }
       }
+      for (const c of all) {
+        if (!c.own || c.own === api.mine()) continue;
+        for (const u of [-4.6, 0, 4.6]) {
+          obstacles.push({ x: c.x + Math.sin(c.a) * u, z: c.z + Math.cos(c.a) * u, r: 1.4 });
+        }
+      }
       for (const f of life.folk) {
         if (!f.gone && !f.down && Math.abs(f.g.position.y) < 1.5) {
           obstacles.push({ x: f.g.position.x, z: f.g.position.z, r: 0.3 });
         }
       }
       for (let i = all.length; i--;) if (!drive(all[i], dt)) all.splice(i, 1);
-      const loud = all.filter((c) => c.d < 90).sort((a, b) => a.d - b.d);
+      riders(t, dt);
+      const loud = all.filter((c) => c.d < 90 && !(c.own && !c.own.by)).sort((a, b) => a.d - b.d);
       for (const k of [0, 1]) audio.road(k, loud[k]);
       for (const f of crowd) {
         if (f.st === 'in' && (f.t -= dt) < 0) {
@@ -21372,6 +21688,7 @@ function interior(kind) {
   );
   for (let k = 0; k < 9; k++) L.push(box(0.03, 0.04, 0.016, -2.38 + k * 0.12, 2.54, -1.122, '#b3261e'));
 
+  const seat = L.length;
   {
     const X = 5.0, Y = FLOOR + 0.55, Z = -0.62, skin = '#b98a6c', wool = kind === 'trolley' ? '#5a3a34' : '#39454f';
     const put = (g, c, x, y, z) => L.push(paint(g, c).toNonIndexed().translate(X + x, Y + y, Z + z));
@@ -21396,10 +21713,17 @@ function interior(kind) {
     const wheel = new THREE.TorusGeometry(0.22, 0.016, 6, 24).rotateY(Math.PI / 2).rotateZ(0.6);
     L.push(paint(wheel, '#15171a').toNonIndexed().translate(X + 0.36, Y + 0.3, Z));
   }
-  const m = new THREE.Mesh(
-    merge(L),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#2b2a26', emissiveIntensity: 1 }),
-  );
+  const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.75,
+      emissive: '#2b2a26',
+      emissiveIntensity: 1,
+    }),
+    wheel = L.pop(),
+    pilot = new THREE.Mesh(merge(L.splice(seat)), mat),
+    m = new THREE.Mesh(merge([...L, wheel]), mat);
+  m.add(pilot);
+  m.pilot = pilot;
   m.visible = false;
   return m;
 }
@@ -21421,6 +21745,29 @@ function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
       for (const o of [...f.l, ...f.kn, ...f.arms, ...f.el, f.head]) o.rotation.set(0, 0, 0);
     }
   };
+  const room = (c) => {
+    const q = rooms[c.kind] ||= interior(c.kind);
+    c.bus.g.add(q);
+    q.visible = true;
+    q.pilot.visible = !c.own;
+  };
+
+  let wheel = null;
+  const take = (c) => {
+    const first = !c.own, B = traffic.jack(c);
+    if (R) {
+      clear();
+      R = null;
+    }
+    room(c);
+    wheel = c;
+    life.seat = 0;
+    life.ride = B;
+    A.copy(B.pos);
+    api.look(B.a);
+    audio.hit(first ? 'thump' : 'tick', A);
+    say(first ? `${name(c)} теперь твой` : `${name(c)}: за рулём`);
+  };
   const board = (c, i) => {
     if (talk.bag.rub >= FARE) {
       talk.bag.rub -= FARE;
@@ -21428,9 +21775,7 @@ function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
       audio.hit('clink', A);
       say(`${name(c)}: талон ${FARE} р, пробит`);
     } else say(`${name(c)}: едешь зайцем`);
-    rooms[c.kind] ||= interior(c.kind);
-    c.bus.g.add(rooms[c.kind]);
-    rooms[c.kind].visible = true;
+    room(c);
     R = { bus: true, c, u: BUS.doors[i], w: 0.35, a: c.a, v: 0, st: 0, K: { seat: 0 }, drive: step, drop: () => off() };
     last = { x: c.x, z: c.z, a: c.a };
     was = c.stop;
@@ -21480,12 +21825,45 @@ function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
         y: () => c.y,
         rad: 1.5,
         label: () => `сесть в ${name(c)}`,
-        test: () => !life.ride && c.open > 0.6 && c.v < 0.3,
+        test: () => !life.ride && !c.own && c.open > 0.6 && c.v < 0.3,
         act: () => board(c, i),
       })
     );
   }
+  for (const c of buses) {
+    for (const side of [-1, 1]) {
+      const at = () => (c.x === undefined ? [1e6, 1e6] : W(c, 4.9, side * (BUS.W + 0.7)));
+      life.spots.push({
+        get x() {
+          return at()[0];
+        },
+        get z() {
+          return at()[1];
+        },
+        y: () => c.y,
+        rad: 1.5,
+        label: () => (c.own ? 'сесть за руль: ' : 'угнать ') + name(c),
+        test: () => !life.ride && !c.own?.by && c.v < 2 && (side < 0 || !!c.own),
+        act: () => take(c),
+      });
+    }
+  }
   return {
+    take,
+
+    get cab() {
+      return !!R && R.u > 3.5 && !R.c.own;
+    },
+    jack() {
+      if (!R || R.u <= 3.5 || R.c.own) return false;
+      take(R.c);
+      return true;
+    },
+
+    big: (n) => {
+      const c = buses[n % buses.length];
+      return c ? traffic.seize(c) : null;
+    },
     get on() {
       return R;
     },
@@ -21501,6 +21879,7 @@ function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
     },
 
     eta(c, h) {
+      if (c.own) return 1e6;
       const { LO, HI } = traffic, E = c.dir > 0 ? HI : LO, O = c.dir > 0 ? LO : HI;
       const far = h.dir !== c.dir
         ? Math.abs(E - c.s) + Math.abs(E - h.s)
@@ -21519,7 +21898,16 @@ function makeBusRide({ traffic, life, world, audio, say, talk, api }) {
 
     carry(dt, cam, body) {
       clock += dt;
+      if (wheel && life.ride !== wheel.own) {
+        rooms[wheel.kind].visible = false;
+        wheel = null;
+      }
       if (!R) return;
+      if (R.c.own) {
+        life.ride = null;
+        off();
+        return;
+      }
       const c = R.c;
       if (life.ride !== R) {
         rooms[c.kind].visible = false;
@@ -21674,6 +22062,7 @@ function makePhone({ box, audio, talk, nav, bus, say, api }) {
   const close = () => phone.close();
   const kinds = {
     home: 'домой',
+    flat: 'квартира',
     shop: 'магазин',
     gun: 'оружейный',
     skate: 'рампа',
@@ -21733,7 +22122,7 @@ function makePhone({ box, audio, talk, nav, bus, say, api }) {
       for (const dir of [1, -1]) {
         const h = H.find((q) => q.dir === dir);
         if (!h) continue;
-        for (const c of bus.buses) L.push([bus.eta(c, h), h, c]);
+        for (const c of bus.buses) if (!c.own) L.push([bus.eta(c, h), h, c]);
       }
       return {
         t: 'ближайшие остановки',
@@ -25859,7 +26248,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
     const take = (t, nr, kind, o) => {
       if (t <= l && (!best || t < best.t)) best = { t, n: nr, kind, o, at: a.clone().addScaledVector(d, t) };
     };
-    const near = Math.hypot(...stair.local(a.x, a.z)) < 14, rooms = shops.near(a);
+    const near = Math.hypot(...stair.local(a.x, a.z)) < 14 || api.den(a), rooms = shops.near(a);
     if (near || rooms.length) {
       ray.set(a, d);
       ray.far = l;
@@ -26165,7 +26554,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
   const mateRay = (a, v, max) => {
     let b = null;
     for (const o of api.mates()) {
-      if (o.rag) continue;
+      if (o.rag || (o.veh?.car && o.veh === life.ride)) continue;
       const lift = api.lift(o.x, o.z),
         dx = o.x - a.x,
         dz = o.z - a.z,
@@ -26353,11 +26742,14 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
     show();
     eye.copy(api.eye());
     api.aim(am, eye);
-    const v = api.speed(), sp = g.spread * (1 + heat * 1.6) * (v > 3.6 ? 3 : v > 0.5 ? 1.6 : 1) * (1 - zoom * 0.55);
+    const seat = api.seat(),
+      v = seat ? Math.min(3, api.speed()) : api.speed(),
+      sp = g.spread * (1 + heat * 1.6) * (v > 3.6 ? 3 : v > 0.5 ? 1.6 : 1) * (1 - zoom * 0.55);
     am.x += r.range(-sp, sp);
     am.y += r.range(-sp, sp);
     am.z += r.range(-sp, sp);
     am.normalize();
+    if (seat === 2) api.pane(am);
     const from = eye.clone(), base = am.clone(), far = g.range || 140, N = g.pel || 1, H1 = [];
     let mates = 0;
     for (let i = 0; i < N; i++) {
@@ -26485,7 +26877,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       hm = guns.model(k);
     }
     api.hero().gunO = hm;
-    hm.visible = !first;
+    hm.visible = !first && (!api.seat() || (api.hero().aimK || 0) > 0.05);
     vm.visible = first && !(GUN[k].scope && zoom > 0.6);
   };
   const hG = V(),
@@ -26503,7 +26895,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       z = zoom,
       dn = loadT > 0 ? Math.sin(Math.min(1, (1 - loadT / GUN[mode].load) * 1.02) * Math.PI) : 0,
       sway = Math.sin(t * 1.7) * 0.003 * (1 - z),
-      run = api.speed() > 3.6 && !trig && rec <= 0 ? 1 : 0;
+      run = api.speed() > 3.6 && !trig && rec <= 0 && !api.seat() ? 1 : 0;
     gunArms.r = (gunArms.r || 0) + (run - (gunArms.r || 0)) * 0.12;
     const q = gunArms.r * (1 - z);
     vm.position.set(
@@ -26515,7 +26907,8 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
     const [a, b] = arms,
       at = (v, x, y, zz) => v.set(x, y, zz).applyQuaternion(vm.quaternion),
       g = (x, y, zz) => at(hG, x, y, zz).add(vm.position);
-    a.visible = b.visible = vm.visible;
+    b.visible = vm.visible;
+    a.visible = vm.visible && (L || api.seat() < 2 || dn > 0.05);
     const k1 = L, fo = GUN[mode].fore;
     fpTo(b, 1, g(0, k1 ? -0.018 : -0.012, 0.01), at(hA, -0.16, 0.34, -1), at(hU, 0, 1, 0.45), false);
     if (k1) {
@@ -26803,7 +27196,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       }
     },
     use() {
-      if (cool > 0 || life.ride || life.locked) return;
+      if (cool > 0 || (life.ride && !(mode > 6 && api.seat())) || life.locked) return;
       if (life.load) {
         life.toss(9.5);
         cool = 0.4;
@@ -26842,6 +27235,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
         );
         q.gun = k;
         q.aim = true;
+        q.aimA = Math.atan2(e[5] - e[2], e[7] - e[4]);
         q.kickK = 1;
         q.pit = Math.asin(
           clamp((e[6] - e[3]) / Math.max(0.5, Math.hypot(e[5] - e[2], e[6] - e[3], e[7] - e[4])), -0.9, 0.9),
@@ -27020,7 +27414,11 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       rig.visible = first;
       rest = sw > 0 || lit > 0 ? 0 : rest + dt;
       gait += dt * api.speed() * 2.1;
-      gunView(on, t);
+      const inCar = api.seat() === 2;
+      H.aimA = api.yaw() + Math.PI;
+      H.bare = !api.seat() ? 0 : inCar && !H.aim ? 0 : inCar && !GUN[mode]?.long && loadT <= 0 ? 1 : 2;
+      gunView(on && (!inCar || H.aim || loadT > 0), t);
+      if (first && inCar && !vm?.visible) rig.visible = false;
       held.geometry = ap ? appleG : geo;
       held.material = ap ? appleM : glass[hands.k || 0];
       held.children[0].visible = !ap;
@@ -27422,7 +27820,7 @@ function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, autos, lif
     const take = (t, n, kind, o) => {
       if (t > 0.05 && t < best.t) best = { t, n, kind, o };
     };
-    const near = Math.hypot(...stair.local(from.x, from.z)) < 14, rooms = shops.near(from);
+    const near = Math.hypot(...stair.local(from.x, from.z)) < 14 || api.den(from), rooms = shops.near(from);
     if (near || rooms.length) {
       ray.set(from, dir);
       ray.near = 0;
@@ -27506,6 +27904,7 @@ function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, autos, lif
     if (cars) {
       let C = null;
       for (const o of autos.cars) {
+        if (folk && o === life.ride) continue;
         const t = disc(o.pos.x, o.pos.z, 2.6),
           i = t < 0 && Math.hypot(o.pos.x - from.x, o.pos.z - from.z) < 2.6 ? 0 : t;
         if (i >= 0 && i < best.t && Math.abs(Y(i + 1) - o.pos.y - 0.8) < 2.4) (C ||= []).push([i, o]);
@@ -27823,6 +28222,7 @@ const HEAT = {
     cop: 1.75,
     call: 1,
     steal: 0.6,
+    jack: 0.9,
     rob: 0.9,
     till: 1.9,
     pee: 0.75,
@@ -30108,6 +30508,7 @@ function makeNav({ D, city, homes, places, streets }) {
 
   const ICON = {
     home: ['#f4f4ef', 'дом'],
+    flat: ['#c4a6ff', 'квартира'],
     shop: ['#7fd08a', 'магазин'],
     kiosk: ['#7fd08a', 'ларёк'],
     skate: ['#e0954f', 'рампа'],
@@ -30181,7 +30582,7 @@ function makeNav({ D, city, homes, places, streets }) {
         g.lineTo(0, r * 0.5);
         g.lineTo(-r, r);
         g.closePath();
-      } else if (kind === 'home') {
+      } else if (kind === 'home' || kind === 'flat') {
         g.moveTo(-r * 1.2, 0);
         g.lineTo(0, -r * 1.2);
         g.lineTo(r * 1.2, 0);
@@ -31028,6 +31429,7 @@ function makeLife(
     G,
     stair,
     flat,
+    flat2,
     hero,
     paths,
     rides,
@@ -31246,7 +31648,7 @@ function makeLife(
 
   for (const q of shops.portals) {
     at(q.a[0], q.a[2], () => q.a[1], 1.3, () => q.in, () => {
-      api.tp(...q.b, q.yaw + Math.PI);
+      api.tp(...q.b, q.yawIn ?? q.yaw + Math.PI);
     });
     at(q.b[0], q.b[2], () => q.b[1], 1.2, () => q.out, () => {
       api.tp(...q.a, q.yaw);
@@ -31312,10 +31714,19 @@ function makeLife(
       },
       y: () => o.pos.y,
       rad: 1.25,
-      label:
-        () => (!o.open ? 'разбить стекло' : o.name ? 'сесть в ' + o.name : o.broken.size ? 'угнать' : 'сесть за руль'),
-      test: () => !life.ride && !o.by && !o.wreck,
+      label: () => (o.flow
+        ? 'угнать'
+        : !o.open
+        ? 'разбить стекло'
+        : o.name
+        ? 'сесть в ' + o.name
+        : o.broken.size
+        ? 'угнать'
+        : 'сесть за руль'),
+      test: () =>
+        !life.ride && !o.by && !o.wreck && !(o.flow && o.v > 3),
       act: () => {
+        if (o.flow) o.open = true;
         if (!o.open) {
           api.swing?.();
           autos.smash(o, 'fl');
@@ -32291,13 +32702,19 @@ function makeLife(
     spots,
     vehAt: (
       i,
-    ) => (i < 0 ? null : veh[i] || autos.cars[i - veh.length] || boards[i - veh.length - autos.cars.length] || null),
+    ) => (i < 0
+      ? null
+      : i >= 4000
+      ? life.bus?.big(i - 4000)
+      : veh[i] || autos.cars[i - veh.length] || boards[i - veh.length - autos.cars.length] || null),
     mount,
     rideNo:
       () => (!life.ride || life.ride.bus
         ? -1
         : life.ride.own
         ? 99
+        : life.ride.big
+        ? 4000 + life.ride.big.n
         : life.ride.car
         ? veh.length + life.ride.id + (life.seat || 0) * 100
         : life.ride.drive
@@ -32311,7 +32728,8 @@ function makeLife(
     load: null,
     busy: () => false,
     inside: (x, z, y) =>
-      lift.on || shops.inside(x, z, y) || (flat && flat.inside(x, z, y)) || world.insideStairs(x, z, y),
+      lift.on || shops.inside(x, z, y) || (flat && flat.inside(x, z, y)) ||
+      flat2?.inside(x, z, y) || world.insideStairs(x, z, y),
 
     getIn() {
       if (life.load || api.talk?.on || life.locked) return;
@@ -32344,6 +32762,7 @@ function makeLife(
       }
       if (api.talk?.on) api.talk.close();
       else if (life.ride) {
+        if (life.ride.bus && life.bus.jack()) return;
         if (!life.ride.bus || life.bus.canLeave()) dismount();
       } else if (cur) cur.act();
     },
@@ -32378,7 +32797,10 @@ function makeLife(
           }
         }
       }
-      const txt = playing && life.ride
+      const cab = playing && !!life.ride?.bus && life.bus.cab;
+      const txt = cab
+        ? 'выкинуть водителя'
+        : playing && life.ride
         ? (life.ride.car || (life.ride.bus && life.ride.c.open > 0.5)
           ? 'выйти'
           : life.ride.bus
@@ -32391,7 +32813,7 @@ function makeLife(
         : '';
       if (actEl.dataset.t !== txt) {
         actEl.dataset.t = txt;
-        actEl.firstElementChild.textContent = life.ride || VEH.test(txt) ? 'F' : 'E';
+        actEl.firstElementChild.textContent = !cab && (life.ride || VEH.test(txt)) ? 'F' : 'E';
         actEl.lastElementChild.textContent = txt;
         actEl.classList.toggle('on', !!txt);
       }
@@ -37963,7 +38385,7 @@ const el = (t, c, s) => {
 const STEPS = [0.1, 0.25, 0.4, 0.6, 0.8, 1, 1.5];
 const far = (d) => (d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(d) + ' м');
 
-function makeRows(box, { net, me, at, voice }) {
+function makeRows(box, { net, me, at, voice, force }) {
   const rows = new Map(), title = el('h3'), self = el('p', 'me'), list = el('div', 'people'), none = el('p', 'none');
   self.append(el('b'), el('span', '', 'ты'));
   none.textContent = 'больше никого';
@@ -37999,6 +38421,13 @@ function makeRows(box, { net, me, at, voice }) {
     v.append(side('−', -1, 'тише'), lv, side('+', 1, 'громче'));
     r.append(k, n, s, d);
     if (voice) r.append(v, b);
+    const g = el('button', 'grab', 'взять');
+    g.type = 'button';
+    g.onclick = (e) => {
+      e.stopPropagation();
+      force.take(o);
+    };
+    r.append(g);
     return { r, k, n, s, d, b, lv };
   };
   const put = (o, v) => {
@@ -38055,6 +38484,7 @@ function makePlayers({ box, touch, ...o }) {
     e.stopPropagation();
     w.all();
   };
+  if (!touch) foot.append(el('p', 'mine', 'E: взять выбранного силой'));
   if (touch) {
     const x = el('button', '', 'закрыть');
     x.type = 'button';
@@ -38075,7 +38505,7 @@ function makePlayers({ box, touch, ...o }) {
   }
   box.append(body, foot);
   const draw = () => {
-    const L = rows.draw(touch || !voice ? -1 : sel);
+    const L = rows.draw(touch || (!voice && !o.force.on) ? -1 : sel);
     foot.hidden = !touch && !L.length;
     all.hidden = !L.length;
     all.textContent = L.some((q) => !q.mute) ? 'заглушить всех' : 'включить всех';
@@ -38128,7 +38558,10 @@ function makePlayers({ box, touch, ...o }) {
       else if (code === 'ArrowDown' || code === 'ArrowUp') w.turn(code === 'ArrowDown' ? 1 : -1);
       else if (code === 'ArrowLeft' || code === 'ArrowRight') w.soft(code === 'ArrowRight' ? 1 : -1);
       else if (code === 'Enter') w.hit();
-      else return false;
+      else if (code === 'KeyE' && o.force.on) {
+        const q = rows.people()[sel];
+        if (q) o.force.take(q);
+      } else return false;
       return true;
     },
     update(t) {
@@ -38403,6 +38836,7 @@ const NAMES = {
   tSkate: 'скейт',
   tFly: 'полёт',
   tGive: 'сбросить звёзды',
+  tForce: 'сила',
   tHome: 'домой',
   tRot: 'поворот экрана',
   tBrake: 'тормоз',
@@ -38954,6 +39388,8 @@ const get = (k) => {
       localStorage.setItem(k, v);
     } catch {  }
   };
+const enc = (tag, w) => new TextEncoder().encode(tag + '|' + w.join('|'));
+const unb = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const text = (w) => new TextEncoder().encode('rayon|' + w.slice(0, 7).join('|'));
 
 function makeBoss({ seasons, act, changed }) {
@@ -38962,7 +39398,7 @@ function makeBoss({ seasons, act, changed }) {
   const good = (w) =>
     Array.isArray(w) && w.length === 8 && Number.isInteger(w[0]) && w[0] >= 0 && w[0] < seasons.length &&
     num(w[1], 1e14) && num(w[2], 9) && num(w[3], 2100) && num(w[4], 200) && num(w[5], 2100) && num(w[6], 1e14) &&
-    w[6] < Date.now() + 36e5 && typeof w[7] === 'string' && w[7].length < 100;
+    w[6] < Date.now() + 864e5 && typeof w[7] === 'string' && w[7].length < 100;
   const sess = () => {
       try {
         return +(sessionStorage.getItem('rayon.act') || 0);
@@ -39026,6 +39462,20 @@ function makeBoss({ seasons, act, changed }) {
       }
     },
 
+    async seal(w) {
+      if (!key) return null;
+      const s = await crypto.subtle.sign(HASH, key, enc('rayon-power', w));
+      return [...w, btoa(String.fromCharCode(...new Uint8Array(s)))];
+    },
+    async proof(w) {
+      try {
+        pub ||= await crypto.subtle.importKey('jwk', PUB, ALG, false, ['verify']);
+        return await crypto.subtle.verify(HASH, pub, unb(w.at(-1)), enc('rayon-power', w.slice(0, -1)));
+      } catch {
+        return false;
+      }
+    },
+
     async say(season, kind = 0, at = [0, 0, 0]) {
       if (!key) return;
       const w = [
@@ -39050,6 +39500,188 @@ function makeBoss({ seasons, act, changed }) {
 }
 
 return { makeBoss: makeBoss };})();
+$m["src/online/powers.js"] = (() => {
+
+const HOLD = 1, TOSS = 2, ICE = 3, FREE = 4, WAVE = 6;
+const REACH = 45, ICE_SEC = 12, WAVE_R = 30;
+const num = (v, m) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= m;
+
+function makePowers({ boss, net, box, touch, say, api, body }) {
+
+  let seen = 0, busy = false, next = null;
+  const good = (w) =>
+    Array.isArray(w) && w.length === 7 && num(w[0], 1e14) && num(w[1], 1e14) && Number.isInteger(w[2]) &&
+    num(w[3], 2100) && num(w[4], 300) && num(w[5], 2100) && typeof w[6] === 'string' && w[6].length < 100;
+  async function read(w) {
+    if (!good(w) || w[0] <= seen || boss.on || (w[1] && w[1] !== net.born)) return;
+    if (Math.abs(Date.now() - w[0]) > 3e5) return;
+    if (busy) {
+      if (!next || w[0] > next[0]) next = w;
+      return;
+    }
+    busy = true;
+    const ok = await boss.proof(w);
+    busy = false;
+    if (next) {
+      const q = next;
+      next = null;
+      setTimeout(() => read(q));
+    }
+    if (!ok || w[0] <= seen) return;
+    seen = w[0];
+    const [, , k, a, b, c] = w;
+    if (k === HOLD) body.hold(a, b, c);
+    else if (k === TOSS) {
+      const v = Math.hypot(a, b, c), q = v > 42 ? 42 / v : 1;
+      body.toss(a * q, b * q, c * q);
+    } else if (k === ICE) body.ice(Math.min(20, Math.max(1, a)));
+    else if (k === FREE) body.free();
+    else if (k === WAVE) {
+      const p = api.p(), dx = p.x - a, dz = p.z - c, d = Math.hypot(dx, dz);
+      if (d > WAVE_R || Math.abs(p.y - b) > 12) return;
+      const l = d || 1, v = 9 * (1 - d / WAVE_R) + 3;
+      body.toss((dx / l) * v, 5.5, (dz / l) * v);
+    }
+  }
+
+  let cur = null, far = 6, sent = 0, sign = false, last = 0;
+  const tell = async (k, to, a = 0, b = 0, c = 0) => {
+    const T = last = Math.max(Date.now(), last + 1);
+    net.power(await boss.seal([T, to, k, +a.toFixed(2), +b.toFixed(2), +c.toFixed(2)]), T);
+  };
+  const who = (o) => o.name || 'чувак';
+  const bar = document.createElement('p'), row = document.createElement('div'), title = document.createElement('b');
+  const B = (key, t, f) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (!touch) {
+      const k = document.createElement('kbd');
+      k.textContent = key;
+      b.append(k);
+    }
+    b.append(t);
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      f();
+    });
+    row.append(b);
+  };
+  const show = () => {
+    box.hidden = !cur;
+    if (cur) title.textContent = who(cur.o);
+  };
+  const drop = () => {
+    cur = null;
+    show();
+  };
+  const w = {
+    read,
+    get cur() {
+      return cur?.o || null;
+    },
+
+    aimed() {
+      const e = api.eye(), d = api.dir();
+      let b = null, m = 0.12;
+      for (const o of net.others.values()) {
+        const x = o.x - e.x, y = o.y + 1 + api.lift(o.x, o.z) - e.y, z = o.z - e.z, l = Math.hypot(x, y, z);
+        if (l > REACH) continue;
+        const a = Math.acos(Math.min(1, (x * d.x + y * d.y + z * d.z) / (l || 1))) - 0.6 / Math.max(l, 1);
+        if (a < m) {
+          m = a;
+          b = o;
+        }
+      }
+      return b;
+    },
+    take(o = w.aimed()) {
+      if (!boss.on) return;
+      if (!o) {
+        say(
+          net.others.size ? 'никого на мушке: наведись на чувака или возьми его из списка' : 'на сервере больше никого',
+        );
+        return;
+      }
+      const e = api.eye();
+      far = Math.max(4, Math.min(12, Math.hypot(o.x - e.x, o.z - e.z)));
+      cur = { o, t: 0, told: false };
+      sent = 0;
+      api.sound('swing');
+      show();
+    },
+    grip: () => (cur ? w.free() : w.take()),
+    free() {
+      if (!cur) return;
+      tell(FREE, cur.o.j);
+      cur.o.held = null;
+      drop();
+    },
+    throwIt(vx, vy, vz) {
+      const o = cur.o;
+      tell(TOSS, o.j, vx, vy, vz);
+      if (o.held) o.held = { ...o.held, v: [vx, vy, vz], t: 0.5 };
+      api.sound('swing');
+      drop();
+    },
+    toss() {
+      if (!cur) return;
+      const d = api.dir();
+      w.throwIt(d.x * 24, d.y * 24 + 6, d.z * 24);
+    },
+    sky() {
+      if (cur) w.throwIt(0, 31, 0);
+    },
+    ice() {
+      if (!cur) return;
+      tell(ICE, cur.o.j, ICE_SEC);
+      say(`${who(cur.o)} в заморозке на ${ICE_SEC} секунд`);
+      if (cur.o.held) cur.o.held.t = 0.6;
+      drop();
+    },
+    wave() {
+      if (!boss.on) return;
+      const p = api.p();
+      tell(WAVE, 0, p.x, p.y, p.z);
+      api.wave(p);
+    },
+    zoom(d) {
+      far = Math.max(3, Math.min(30, far * (d > 0 ? 0.85 : 1.18)));
+    },
+    update(dt) {
+      if (!cur) return;
+      const o = cur.o;
+      if (!boss.on || !api.live() || ![...net.others.values()].includes(o)) {
+        o.held = null;
+        if (boss.on) tell(FREE, o.j);
+        drop();
+        return;
+      }
+      cur.t += dt;
+      const q = api.spot(far);
+      o.held = { x: q.x, y: q.y, z: q.z, t: 1 };
+
+      if (cur.t > 3.5 && !(o.v[4] & 16)) {
+        say(`${who(o)} не поднимается: он в лифте или играет в старую версию, пусть перезагрузит`);
+        w.free();
+        return;
+      }
+      if ((sent -= dt) > 0 || sign) return;
+      sent = 0.1;
+      sign = true;
+      tell(HOLD, o.j, q.x, q.y, q.z).finally(() => sign = false);
+    },
+  };
+  B('ЛКМ', 'швырнуть', w.toss);
+  B('R', 'в небо', w.sky);
+  B('ПКМ', 'заморозить', w.ice);
+  B('Enter', 'отпустить', w.free);
+  bar.append('держишь: ', title);
+  box.append(bar, row);
+  return w;
+}
+
+return { makePowers: makePowers };})();
 $m["src/vehicles/grind.js"] = (() => {
 
 const { clamp: clamp } = $m["src/core/utils.js"];
@@ -40599,8 +41231,8 @@ function rug() {
   return tex(c, { repeat: false });
 }
 
-function buildFlat(st, world, T, basis, bays) {
-  const f = st.F(HOME.flatFloor - 1),
+function buildFlat(st, world, T, basis, bays, my = {}) {
+  const f = st.F((my.floor || HOME.flatFloor) - 1),
     x0 = st.X + 0.12,
     [A, B] = bays,
     x1 = A.e,
@@ -40612,9 +41244,10 @@ function buildFlat(st, world, T, basis, bays) {
     px = x1 - 1.05;
   const L = [], b = (w, h, d, x, y, z, c, rx, ry, rz) => L.push(box(w, h, d, x, f + y, z, c, rx, ry, rz));
   const H = 2.62,
-    room = '#a39781',
-    kit = '#9ea69a',
-    hall = '#94866f',
+    room = my.room || '#a39781',
+    kit = my.kit || '#9ea69a',
+    hall = my.hall || '#94866f',
+    sofa = my.sofa || ['#4d4436', '#574d3d', '#463d30', '#6f6a58'],
     white = '#b9b6ac',
     wood = '#5b3d28',
     dark = '#3a2719';
@@ -40713,10 +41346,10 @@ function buildFlat(st, world, T, basis, bays) {
   );
 
   const sx = x1 + 0.5;
-  b(0.85, 0.24, 2.05, sx, 0.28, -3.2, '#4d4436');
-  b(0.24, 0.55, 2.05, sx - 0.32, 0.6, -3.2, '#574d3d');
-  for (const z of [-4.18, -2.22]) b(0.8, 0.34, 0.14, sx, 0.5, z, '#463d30');
-  b(0.42, 0.14, 0.5, sx + 0.05, 0.47, -3.85, '#6f6a58', 0, 0, 0.25);
+  b(0.85, 0.24, 2.05, sx, 0.28, -3.2, sofa[0]);
+  b(0.24, 0.55, 2.05, sx - 0.32, 0.6, -3.2, sofa[1]);
+  for (const z of [-4.18, -2.22]) b(0.8, 0.34, 0.14, sx, 0.5, z, sofa[2]);
+  b(0.42, 0.14, 0.5, sx + 0.05, 0.47, -3.85, sofa[3], 0, 0, 0.25);
   b(0.7, 0.05, 1.0, sx + 0.08, 0.42, -2.9, '#2f3a34');
   const ux = x2 - 0.3;
   b(0.5, 0.62, 3.2, ux, 0.31, -3.7, wood);
@@ -40776,6 +41409,8 @@ function buildFlat(st, world, T, basis, bays) {
   b(wb - wa, 0.42, 0.02, (wa + wb) / 2, y1 - 0.21, -0.2, '#0d0d0e');
   b(0.16, 0.12, 0.16, (px + x1) / 2 + 0.3, H - 0.08, -6.3, '#fff2cf');
 
+  my.extra?.(b);
+
   const lamp = [(px + x1) / 2 + 0.3, f + 2.4, -6.3], v3 = (a) => `vec3(${a.map((q) => q.toFixed(3)).join(',')})`;
   const mat = new THREE.ShaderMaterial({
     vertexColors: true,
@@ -40802,7 +41437,9 @@ function buildFlat(st, world, T, basis, bays) {
   });
   const g = new THREE.Group();
   g.add(new THREE.Mesh(merge(L), mat));
-  const rt = rug(), rugM = (k) => new THREE.MeshBasicMaterial({ map: rt, color: new THREE.Color(k, k, k), fog: false });
+  const rt = rug(),
+    [rr, rg, rb] = my.rug || [1, 1, 1],
+    rugM = (k) => new THREE.MeshBasicMaterial({ map: rt, color: new THREE.Color(k * rr, k * rg, k * rb), fog: false });
   const wallRug = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.45), rugM(0.34));
   wallRug.rotation.y = Math.PI / 2;
   wallRug.position.set(x1 + 0.05, f + 1.62, -3.2);
@@ -43006,7 +43643,7 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   }
 
   function promote(o) {
-    if (o.live) return;
+    if (o.live || o.big) return;
     const g = G(o.type),
       root = new THREE.Group(),
       body = new THREE.Group(),
@@ -43163,7 +43800,7 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     }
   }
   function smash(o, id, vel = [0, 0, 0]) {
-    if (o.broken.has(id)) return false;
+    if (o.big || o.broken.has(id)) return false;
     promote(o);
     const q = G(o.type).panes.find((e) => e.id === id);
     if (!q) return false;
@@ -43180,6 +43817,11 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   const api = { plow: () => 1, sound: () => {}, shake: () => {}, mine: () => null, hurt: () => {}, shadows: () => {} };
   function crash(o, u, z, nx, nz, imp) {
     if (imp < 1.6) return;
+    if (o.big) {
+      api.sound('crash', o.pos, imp);
+      if (o === api.mine()) api.shake(Math.min(0.8, imp / 18));
+      return;
+    }
     dent(o, u, 0.62, z, nx, nz, 0.5 + Math.min(0.6, imp * 0.045), Math.min(0.3, 0.02 + imp * 0.018));
 
     api.hurt(o, imp > 5 ? (imp - 4) * 0.7 : 0, true);
@@ -43273,7 +43915,8 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.7 + Math.abs(vf) * 0.09) * dt);
       if (brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5.5 * dt);
       o.st += (st - o.st) * Math.min(1, dt * (st ? 4.5 : 7));
-      const yaw = (-vf / 2.5) * Math.tan(o.st * lerp(0.6, 0.13, clamp(Math.abs(vf) / 24, 0, 1))) * (brake ? 1.35 : 1);
+      const yaw = (-vf / (o.S.base || 2.5)) * Math.tan(o.st * lerp(0.6, 0.13, clamp(Math.abs(vf) / 24, 0, 1))) *
+        (brake ? 1.35 : 1);
       o.w += (yaw - o.w) * Math.min(1, dt * 9);
     } else {
       const d = Math.hypot(vf, vl), k = d ? Math.max(0, d - 4.2 * dt) / d : 0;
@@ -43421,11 +44064,19 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       }
       return L[k];
     },
+
+    coast(o, dt) {
+      step(o, dt, 0, 0, false, false);
+    },
     exit(o, k = 0) {
       if (!k) o.st = 0;
-      o.live.paint.castShadow = true;
-      api.shadows();
-      const w = o.S.W + 0.5, sd = [[0.1, -w], [0.1, w], [-0.7, -w], [-0.7, w]];
+      if (!o.big) {
+        o.live.paint.castShadow = true;
+        api.shadows();
+      }
+      const w = o.S.W + 0.5,
+        d = o.S.B0 || 0,
+        sd = o.big ? [[d, w + 0.3], [d, -w - 0.3]] : [[0.1, -w], [0.1, w], [-0.7, -w], [-0.7, w]];
       for (const [u, z] of [sd[k], sd[k ^ 1], [o.S.r - 0.6, 0]]) {
         const q = W(o, u, 0, z), k = q.clone();
         world.resolve(k, 0.32);
@@ -43435,7 +44086,7 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     },
     ghost(o, x, y, z, a, st, dt, sp) {
       promote(o);
-      if (!o.open) smash(o, 'fl');
+      if (!o.big && !o.open) smash(o, 'fl');
       o.used = true;
       o.pos.set(x, y, z);
       o.a = a;
@@ -43443,7 +44094,7 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       o.vx = o.vz = 0;
       o.v = sp;
       api.plow(o);
-      pose(o, dt);
+      if (!o.big) pose(o, dt);
       seat(o);
     },
     glide(o, x, z, a, v, dt, seen) {
@@ -44692,6 +45343,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
   let n = 0;
   return {
     area: AREA,
+    wall: bm,
     B,
     roads,
     A,
@@ -45298,6 +45950,128 @@ function buildExtras(scene, D, M, world, G) {
 }
 
 return { buildShops: buildShops, buildExtras: buildExtras };})();
+$m["src/world/second-flat.js"] = (() => {
+const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { LOOK: LOOK } = $m["src/core/config.js"];
+const { box: box } = $m["src/core/utils.js"];
+const { porchGeo: porchGeo } = $m["src/world/building.js"];
+const { buildFlat: buildFlat } = $m["src/world/flat.js"];
+
+const SPOT = { a: [-581.3, -243], b: [-563.5, -231.7], s: 7, floor: 6 };
+
+function buildSecondFlat({ scene, world, T, M, G, city, shops }) {
+  const { a, b, s, floor } = SPOT,
+    l = Math.hypot(b[0] - a[0], b[1] - a[1]),
+    ux = (b[0] - a[0]) / l,
+    uz = (b[1] - a[1]) / l,
+    nx = -uz,
+    nz = ux,
+    ox = a[0] + ux * s,
+    oz = a[1] + uz * s,
+
+    basis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(ux, 0, uz),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(nx, 0, nz),
+    ).setPosition(ox, 0, oz);
+  const W = (x, z) => [ox + ux * x + nx * z, oz + uz * x + nz * z],
+    local = (x, z) => [(x - ox) * ux + (z - oz) * uz, (x - ox) * nx + (z - oz) * nz],
+    F = (i) => LOOK.plinthH + i * LOOK.floorH,
+    f = F(floor - 1),
+    X = 1.42,
+    [D0, D1, Q0, Q1] = [-5.36, -4.46, -5.66, -4.2],
+    bays = [
+      { s: 1.5, e: 4.5, cols: 2, o: [2.31, 0.84, 3.69, 2.3] },
+      { s: 4.5, e: 7.9, cols: 3, o: [5.175, 0.84, 7.225, 2.3] },
+    ],
+    TX = bays[0].e - 1.05;
+  const st = {
+    F,
+    X,
+    Z1: -7,
+    D0,
+    D1,
+    W,
+    local,
+    s: (x0, z0, x1, z1, y0, y1, cam) => world.seg(W(x0, z0), W(x1, z1), y0, y1, cam),
+  };
+  const flat = buildFlat(st, world, T, basis, bays, {
+    floor,
+    room: '#8f9a92',
+    kit: '#a89b7e',
+    hall: '#8a8f98',
+    sofa: ['#33424f', '#3b4b59', '#2c3944', '#8a7a5c'],
+    rug: [0.75, 1, 1.5],
+
+    extra(put) {
+      const m = (X + TX) / 2, w = TX - X, z = (Q0 + Q1) / 2, d = Q1 - Q0;
+      put(w, 0.1, d, m, -0.05, z, '#6b6761');
+      put(w, 0.05, d, m, 2.645, z, '#b9b8b0');
+      for (const q of [Q0 - 0.03, Q1 + 0.03]) {
+        put(w, 1.4, 0.06, m, 0.7, q, '#3f6a78');
+        put(w, 1.22, 0.06, m, 2.01, q, '#7d8a86');
+      }
+      put(0.06, 2.62, d, X - 0.03, 1.31, z, '#7d8a86');
+      for (const q of [-0.26, 0.26]) put(0.03, 2.05, 0.5, X + 0.02, 1.03, z + q, '#8b8d90');
+      for (const q of [-0.6, 0.6]) put(0.06, 2.2, 0.14, X + 0.03, 1.1, z + q, '#c6c4c4');
+      put(0.06, 0.16, 1.34, X + 0.03, 2.16, z, '#c6c4c4');
+      put(0.03, 0.2, 0.08, X + 0.02, 1.15, z + 0.7, '#a9abad');
+      put(0.14, 2.12, 0.07, TX, 1.06, D0 - 0.02, '#3d342c');
+      put(0.14, 2.12, 0.07, TX, 1.06, D1 + 0.02, '#3d342c');
+      put(0.86, 2.02, 0.06, TX + 0.5, 1.02, D0 + 0.02, '#4a3324');
+      put(0.36, 0.015, 0.55, TX - 0.3, 0.012, (D0 + D1) / 2, '#4a3b34');
+      put(0.1, 0.12, 0.1, m, 2.56, z, '#fff2cf');
+    },
+  });
+  const y0 = f - 0.5, y1 = f + 2;
+  for (const q of [Q0, Q1]) st.s(X, q, TX, q, y0, y1, true);
+  st.s(X, Q0, X, Q1, y0, y1, true);
+  world.surf([[X, Q0], [TX + 0.2, Q0], [TX + 0.2, Q1], [X, Q1]].map((q) => W(...q)), f);
+  flat.g.visible = false;
+  scene.add(flat.g);
+
+  const porch = new THREE.Mesh(porchGeo(false), M.prop),
+    door = new THREE.Mesh(box(1.2, 2.1, 0.08, 0.35, 1.2, 0.05, '#2f3338'), M.prop);
+  for (const o of [porch, door]) {
+    o.applyMatrix4(basis);
+    scene.add(o);
+  }
+  world.seg(W(-1.92, 0), W(-1.92, 2.3), -5, 2.6);
+  world.seg(W(-1.92, 2.28), W(-0.62, 2.28), -5, 2.6);
+  world.seg(W(-0.62, 2.28), W(-0.62, 0), -5, 2.6);
+  world.seg(W(1.93, 0), W(1.93, 2), -5, 2.6, false);
+  const A = W(0.5, 1.9), B = W(X + 0.7, (Q0 + Q1) / 2);
+  shops.portals.push({
+    a: [A[0], G.height(...A), A[1]],
+    b: [B[0], f, B[1]],
+    yaw: Math.atan2(-nx, -nz),
+    yawIn: Math.atan2(-ux, -uz),
+    in: 'подняться в квартиру, ' + floor + '-й этаж',
+    out: 'спуститься на улицу',
+    flat: true,
+  });
+
+  const inFlat = (x, z, y) => {
+    if (y < f - 0.6 || y > f + 2.4) return false;
+    const [u, v] = local(x, z);
+    return u > X - 0.2 && u < bays[1].e && v < 0 && v > st.Z1;
+  };
+  let was = false;
+  return {
+    g: flat.g,
+    inside: inFlat,
+
+    update(p) {
+      const k = inFlat(p.x, p.z, p.y);
+      if (k === was) return;
+      was = flat.g.visible = k;
+      city.wall.side = k ? THREE.FrontSide : THREE.DoubleSide;
+      city.wall.needsUpdate = true;
+    },
+  };
+}
+
+return { buildSecondFlat: buildSecondFlat };})();
 $m["src/world/nature.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { relief: relief } = $m["src/world/terrain.js"];
 const { S: S } = $m["src/core/seasons.js"];
@@ -46596,6 +47370,7 @@ const { SPOT: SPOT } = $m["src/vehicles/skateboard.js"];
 const { buildCity: buildCity } = $m["src/world/city.js"];
 const { buildCustom: buildCustom } = $m["src/world/landmarks.js"];
 const { buildExtras: buildExtras, buildShops: buildShops } = $m["src/world/shops.js"];
+const { buildSecondFlat: buildSecondFlat } = $m["src/world/second-flat.js"];
 const { buildGrass: buildGrass, buildTrees: buildTrees, makeLawn: makeLawn } = $m["src/world/nature.js"];
 const { buildForestFloor: buildForestFloor } = $m["src/world/forest-floor.js"];
 const { buildStreet: buildStreet } = $m["src/world/street.js"];
@@ -46787,6 +47562,7 @@ async function plantTrees(
   }
   await breath(47);
   const shops = buildShops(scene, D, M, world, G);
+  const flat2 = buildSecondFlat({ scene, world, T, M, G, city, shops });
   buildExtras(scene, D, M, world, G);
   const street = buildStreet(scene, D, M, world, G, (x, z) => near(x, z));
   for (const t of trees) {
@@ -46799,7 +47575,7 @@ async function plantTrees(
     );
   }
   G.finish();
-  return { city, forest, garden, lawn, near, shops, trees };
+  return { city, flat2, forest, garden, lawn, near, shops, trees };
 }
 
 return { plantTrees: plantTrees };})();
@@ -49038,6 +49814,7 @@ function touchControls(
     hub.open('инвентарь');
   });
   tap('tGive', () => giveUp());
+  tap('tForce', () => g.grip());
   tap('tBeam', beam);
   tap('tBrake', () => keys.add('Space'), () => keys.delete('Space'));
 }
@@ -49091,6 +49868,7 @@ const { makeGunBar: makeGunBar } = $m["src/ui/gun-bar.js"];
 const { makePadEditor: makePadEditor } = $m["src/ui/pad-editor.js"];
 const { cfg: cfg, loadCfg: loadCfg, makeMenu: makeMenu } = $m["src/ui/settings.js"];
 const { makeBoss: makeBoss } = $m["src/online/admin.js"];
+const { makePowers: makePowers } = $m["src/online/powers.js"];
 const { makeSkate: makeSkate, SPOT: SPOT } = $m["src/vehicles/skateboard.js"];
 const { setStyle: setStyle, TOON: TOON } = $m["src/render/comic-style.js"];
 const { makeBreakable: makeBreakable } = $m["src/world/breakable.js"];
@@ -49163,7 +49941,7 @@ const { autos, beacons, blackCar, carP, fx, lotG, r } = await placeCars({
   touch,
   world,
 });
-const { city, forest, garden, lawn, near, shops, trees } = await plantTrees({
+const { city, flat2, forest, garden, lawn, near, shops, trees } = await plantTrees({
   D,
   G,
   M,
@@ -49575,7 +50353,12 @@ cv.addEventListener('mousedown', (e) => {
       return;
     }
     if (locked && !fly && e.button === 0) hands.use();
-    if (e.button === 2) hands.aimOn(true);
+    if (e.button === 1 && boss.on) {
+      e.preventDefault();
+      force.grip();
+      return;
+    }
+    if (e.button === 2) force.cur ? force.ice() : hands.aimOn(true);
     drag = true;
     if (!locked) lock();
   }
@@ -49595,7 +50378,8 @@ addEventListener('wheel', (e) => {
     phone.wheel(e.deltaY);
     return;
   }
-  hands.next(e.deltaY > 0 ? 1 : -1);
+  if (force.cur) force.zoom(e.deltaY);
+  else hands.next(e.deltaY > 0 ? 1 : -1);
 }, { passive: true });
 addEventListener('mouseup', (e) => {
   drag = false;
@@ -49723,7 +50507,11 @@ addEventListener('keydown', (e) => {
         if (keys.has('KeyQ') && !fly && !life.locked && !life.load && !hub.on) wheel.open();
       }, 190);
     }
-    if (e.code === 'KeyR') hands.reload();
+    if (e.code === 'KeyR') force.cur ? force.sky() : hands.reload();
+    if (e.code === 'Enter' && boss.on && !fly) {
+      e.preventDefault();
+      e.shiftKey ? force.wave() : force.grip();
+    }
     if (e.code === 'KeyX' && !fly) hands.spit();
     if (e.code === 'KeyB' && !fly) swear();
     if (e.code === 'Escape' && !locked) {
@@ -49824,14 +50612,40 @@ const swayStep = (dt) => {
   }
   sway.stun = Math.max(0, sway.stun - dt);
   sway.wall = Math.max(0, sway.wall - dt);
-  sway.roll = flop > 0 || fly || life.ride ? 0 : Math.max(0, sway.roll - dt / 0.82);
+  sway.roll = flop > 0 || fly || life.ride || grab.k ? 0 : Math.max(0, sway.roll - dt / 0.82);
   const live = Math.abs(sway.x) + Math.abs(sway.z) + (Math.abs(sway.vx) + Math.abs(sway.vz)) * 0.1 > 0.004,
     s = Math.sin(face),
     c = Math.cos(face);
   hero.jolt = live ? { f: sway.x * s + sway.z * c, s: sway.x * c - sway.z * s, vf: sway.vx * s + sway.vz * c } : null;
   hero.roll = sway.roll;
 };
+
+const grab = { k: 0, t: 0, x: 0, y: 0, z: 0, flung: 0 };
+const grabbed = (dt) => {
+  if ((grab.t -= dt) <= 0 || !playing) {
+    grab.k = 0;
+    air = true;
+    vy = 0;
+    return false;
+  }
+  if (grab.k === 1) {
+    const far = Math.hypot(grab.x - p.x, grab.z - p.z) > 40, k = far ? 1 : 1 - Math.exp(-dt * 8);
+    p.x += (grab.x - p.x) * k;
+    p.y += (grab.y - p.y) * k;
+    p.z += (grab.z - p.z) * k;
+    city.clamp(p);
+    p.y = Math.max(p.y, world.height(p.x, p.z, p.y + 0.4));
+  }
+  vel.set(0, 0, 0);
+  vy = 0;
+  speed = 0;
+  wantJump = false;
+  air = true;
+  return true;
+};
 function move(dt) {
+  if (grab.k && grabbed(dt)) return;
+  if (grab.flung > 0) grab.flung -= dt;
   if (flop > 0) flop = Math.max(0, flop - dt);
   const k = (a, b) => flop > 0 ? 0 : +(keys.has(a) || keys.has(b)),
     live = playing && !flop,
@@ -49893,7 +50707,7 @@ function move(dt) {
     const v = Math.hypot(vel.x, vel.z) || 1, d = Math.max(0, v - (0.35 + v * 0.05) * dt) / v;
     vel.x = vel.x * d + (cy * s) * 2.2 * dt;
     vel.z = vel.z * d - (sy * s) * 2.2 * dt;
-  } else vel.lerp(tmp, 1 - Math.exp(-dt * (fly ? 5 : air ? 2.2 : sway.stun > 0 ? 3.2 : 11)));
+  } else vel.lerp(tmp, 1 - Math.exp(-dt * (fly ? 5 : air ? (grab.flung > 0 ? 0.12 : 2.2) : sway.stun > 0 ? 3.2 : 11)));
   if (steep > 0.16 && out1 && S.win.value > 0.5 && !hinted) {
     hinted = true;
     say(touch ? 'горка: кнопка «присесть», и поехали' : 'горка: зажми C, и поехали');
@@ -49953,6 +50767,10 @@ function move(dt) {
 }
 let dip = 0;
 const land = (v) => {
+  if (grab.flung > 0) {
+    grab.flung = 0;
+    knocked(3.6, vel.x * 0.8, vel.z * 0.8);
+  }
   if (v > 3) audio.step(true, false);
   if (v > 9) {
     dip = 0.9;
@@ -50336,6 +51154,7 @@ life = makeLife({
   G,
   stair,
   flat,
+  flat2,
   hero,
   paths: routes,
   lite: touch,
@@ -50427,6 +51246,7 @@ const net = makeNet({
     air,
     fly,
     down: flop > 0,
+    held: !!grab.k,
     ride: life.rideNo(),
     st: life.ride?.st || 0,
     look: me.look,
@@ -50446,6 +51266,7 @@ const net = makeNet({
     : e[0] === 12
     ? skate.heard(e, o, p)
     : hands.remote(e, o)),
+  onPower: (w) => force?.read(w),
   boss: {
     read: (w) => boss.read(w),
     get order() {
@@ -50553,11 +51374,25 @@ const hands = makeHands({
       armT = 25;
     },
     aim: (v, eye) => aimDir(v, eye),
+    den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     speed: () => speed,
-    solids: [stair.g, ...(flat?.g ? [flat.g] : [])],
+    solids: [stair.g, ...(flat?.g ? [flat.g] : []), flat2.g],
     hero: () => hero,
     sleeve: () => [me.look[1], me.look[4], me.look[12], me.look[16]],
-    eye: () => tmp2.set(p.x, eyeY + PLAYER.eye - low * 0.72 - 0.06, p.z),
+    eye: () => {
+      const o = life.ride;
+      if (o?.car) return autos.W(o, ...autos.seatK(o, life.seat).eye, tmp2);
+      return tmp2.set(p.x, eyeY + PLAYER.eye - low * 0.72 - 0.06, p.z);
+    },
+
+    seat: () => (life.ride?.car ? 2 : life.ride?.pose ? 1 : 0),
+
+    pane: (v) => {
+      const o = life.ride, s = Math.sin(o.a), c = Math.cos(o.a), u = v.x * s + v.z * c, w = -v.x * c + v.z * s;
+      const back = life.seat > 1;
+      const id = Math.abs(w) > Math.abs(u) * 0.8 ? (back ? 'b' : 'f') + (w > 0 ? 'r' : 'l') : u > 0 ? 'ws' : 'rs';
+      autos.smash(o, id, [v.x * 3, 1, v.z * 3]);
+    },
     dir: (v) => v.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)),
     shake: (k) => {
       shake = Math.max(shake, k);
@@ -50615,7 +51450,7 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
   });
 
 const TG = { x: 0, y: 0, z: 0, low: 0, speed: 0, lying: false, car: false },
-  solids = [stair.g, ...(flat?.g ? [flat.g] : [])];
+  solids = [stair.g, ...(flat?.g ? [flat.g] : []), flat2.g];
 guns = makeGuns({
   scene,
   world,
@@ -50631,6 +51466,7 @@ guns = makeGuns({
     zoo: () => zoo,
     birds: () => birds,
     solids,
+    den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     snow: () => S.win.value > 0.5,
     crime: (...a) => law.crime(...a),
     calm: () => law.stars < 2,
@@ -50693,6 +51529,7 @@ const nav = makeNav({
       ...(shops.portals[0] ? [{ x: shops.portals[0].a[0], z: shops.portals[0].a[2], kind: 'shop' }] : []),
       { x: SPOT.x, z: SPOT.z, kind: 'skate' },
       ...shops.portals.filter((q) => q.in.endsWith('оружейный')).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'gun' })),
+      ...shops.portals.filter((q) => q.flat).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'flat' })),
     ],
   }),
   fade = $('fade'),
@@ -50712,7 +51549,9 @@ law = makeLaw({
     p,
     mode: () => (boss.on ? cfg.cops : Math.max(1, cfg.cops)),
     live: () => playing && !fly,
-    hidden: () => life.locked || pack.hidden(p) || !!flat?.inside(p.x, p.z, p.y),
+    hidden: () =>
+      life.locked || pack.hidden(p) || !!flat?.inside(p.x, p.z, p.y) ||
+      flat2.inside(p.x, p.z, p.y),
     lying: () => flop > 0,
 
     behind: (q) => (cam.position.x - q.x) * Math.sin(yaw) + (cam.position.z - q.z) * Math.cos(yaw) < -4,
@@ -50820,6 +51659,9 @@ const traffic = makeTraffic({
     cam: cam.position,
     live: () => playing && !fly,
     mine: () => (life.ride?.car && !life.seat ? life.ride : null),
+    seat: (o, L, t) => crews.seat(o, L, t),
+    shout: (f, s) => talk.over(f, s),
+    crime: (...a) => law.crime(...a),
     struck: (vx, vz, v) => {
       if (flop > 0 || fly || life.ride || !playing) return;
       health = Math.max(0, health - v * 7);
@@ -51601,7 +52443,101 @@ const wheel = makeWheel({
     audio.hit('tick', p);
   },
 });
-const players = makePlayers({ box: $('players'), touch, net, me, voice, at: () => p });
+let force = null;
+{
+  const ready = () => {
+    if (life.locked || !playing) return false;
+    if (life.ride) life.leave();
+    if (fly) {
+      fly = false;
+      flyB(false);
+    }
+    flop = 0;
+    talk?.close();
+    return !life.ride;
+  };
+  const eye = new THREE.Vector3(), look = new THREE.Vector3();
+  const E = () => eye.set(p.x, eyeY + PLAYER.eye - low * 0.72, p.z),
+    D = () => look.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+  let told = 0;
+  force = makePowers({
+    boss,
+    net,
+    box: $('power'),
+    touch,
+    say,
+    body: {
+      hold(x, y, z) {
+        if (!grab.k && !ready()) return;
+        if (t - told > 6) say('тебя держит главный');
+        told = t;
+        Object.assign(grab, { k: 1, t: 0.9, x, y, z });
+      },
+      toss(vx, vy1, vz) {
+        if (!grab.k && !ready()) return;
+        grab.k = 0;
+        grab.flung = 6;
+        vel.set(vx, 0, vz);
+        vy = vy1;
+        air = true;
+        audio.hit('swing', p);
+        say('полетел!');
+      },
+      ice(s) {
+        if (!grab.k && !ready()) return;
+        Object.assign(grab, { k: 2, t: s });
+        say('главный тебя заморозил');
+      },
+      free() {
+        if (grab.k) grab.t = 0;
+      },
+    },
+    api: {
+      p: () => p,
+      eye: E,
+      dir: D,
+      live: () => playing && !fly && !flop,
+      lift: (x, z) => relief.at(x, z) - relief.at(p.x, p.z),
+      sound: (k) => audio.hit(k, p),
+
+      spot(d) {
+        const e = E(), v = D(), h = Math.hypot(v.x, v.z), x0 = e.x + v.x * d, z0 = e.z + v.z * d;
+        const k = Math.max(1.6 / Math.max(d * h, 1.6), world.ray(e.x, e.z, x0, z0, e.y) * 0.94);
+        const x = e.x + v.x * d * k, z = e.z + v.z * d * k, up = relief.at(x, z) - relief.at(p.x, p.z);
+        return { x, z, y: Math.max(world.height(x, z, p.y + 1) + 0.35, e.y + v.y * d * k - 0.45 - up) };
+      },
+      wave(q) {
+        audio.hit('bigboom', q);
+        shake = Math.max(shake, 1);
+        for (const f of life.folk) {
+          if (f.gone || f.down) continue;
+          const dx = f.g.position.x - q.x, dz = f.g.position.z - q.z, d = Math.hypot(dx, dz);
+          if (d < 16 && Math.abs(f.g.position.y - q.y) < 3) life.knock(f, (dx / (d || 1)) * 6, (dz / (d || 1)) * 6);
+        }
+      },
+    },
+  });
+  const use = hands.use;
+  hands.use = () => (force.cur ? force.toss() : use());
+}
+const players = makePlayers({
+  box: $('players'),
+  touch,
+  net,
+  me,
+  voice,
+  at: () => p,
+  force: {
+    get on() {
+      return boss.on;
+    },
+    take: (o) => {
+      players.close();
+      hub.close?.();
+      force.take(o);
+    },
+  },
+});
 const phone = makePhone({
   box: $('phone'),
   audio,
@@ -51800,6 +52736,9 @@ const hub = makeHub({
               ? [['сбросить звёзды', () => {
                 hub.close();
                 giveUp();
+              }], ['уронить всех вокруг', () => {
+                hub.close();
+                force.wave();
               }]]
               : []),
             ['на главный экран', () => pause()],
@@ -51856,14 +52795,22 @@ const setSeason = (k, d = dayPart.now) => {
     say('погоду ставит главный');
     return;
   }
+  const same = k === S.k && d === dayPart.now;
   dayPart.now = d;
   if (k !== S.k) season(k);
+  if (same) return;
+  const what = S.q.name + (d ? ', ' + d : '');
+  if (boss.on) say(what + ': у всех на сервере');
+  else if (net.others.size) say(what + ': только у тебя, общую ставит главный');
 };
 setInterval(() => {
   if (!ready || !boss.season || !(boss.on || net.others.size)) return;
   const [k, d = ''] = boss.season.split('|');
+  const was = dayPart.now;
   dayPart.now = d;
   if (S.k !== k) season(k);
+  else if (was === d) return;
+  if (!boss.on && playing) say('главный поставил: ' + S.q.name + (d ? ', ' + d : ''));
 }, 1000);
 const giveUp = () => {
   if (!playing || !boss.on) return;
@@ -51928,6 +52875,7 @@ if (touch) {
       wantJump = v;
     },
     phone: () => phone.toggle(),
+    grip: () => boss.on && force.grip(),
     board,
     get wantTurn() {
       return wantTurn;
@@ -52000,6 +52948,7 @@ function frame(dt) {
   const inBus = life.ride?.bus ? life.ride : null,
     ins = !fly && (!!inBus || life.inside(p.x, p.z, p.y)),
     ride = inBus ? null : life.ride;
+  flat2.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   shops.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   life.update(dt, t, playing, fly);
   law.update(dt, t);
@@ -52138,11 +53087,11 @@ function frame(dt) {
       hero.obj.position.set(p.x, eyeY, p.z);
       hero.update(dt, 0, t, 0, false, null);
     }
-    const want = life.locked ? 0.45 : ins ? 1.7 : ride ? (ride.car ? 6.2 : 4) : 3.1,
+    const want = life.locked ? 0.45 : ins ? 1.7 : ride ? (ride.big ? 11.5 : ride.car ? 6.2 : 4) : 3.1,
       off = ins ? 0.2 : ride ? 0.42 : 0.66,
       tx = p.x + Math.cos(yaw) * off,
       tz = p.z - Math.sin(yaw) * off,
-      ty = eyeY + (ride?.car ? 1.45 : 1.56) - low * 0.45;
+      ty = eyeY + (ride?.big ? 2.7 : ride?.car ? 1.45 : 1.56) - low * 0.45;
     if (inBus) camD = Math.min(camD, busRide.limit(-dir.x, -dir.z, 1.7));
     const bx = tx - dir.x * want,
       bz = tz - dir.z * want,
@@ -52257,7 +53206,9 @@ function frame(dt) {
     if (!tp) hero.obj.visible = false;
   }
   autos.inside(ride?.car && !third && !fly ? ride : null);
-  handsAt = playing && !fly && !ride && !flop && !life.locked;
+  force.update(dt);
+  handsAt = playing && !fly && (!ride || (hands.mode > 6 && (!!ride.car || !!ride.pose))) && !flop && !life.locked &&
+    !grab.k;
   if (shake > 0.01) {
     const k = shake * 0.07;
     cam.position.x += Math.sin(t * 91) * k;
@@ -52500,6 +53451,8 @@ cv.addEventListener('webglcontextlost', (e) => {
   if (n < 3) setTimeout(() => location.reload(), 1600);
 });
 window.district = {
+  force,
+  grab,
   streets,
   signs,
   corpses,
