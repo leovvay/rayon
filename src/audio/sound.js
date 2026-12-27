@@ -86,6 +86,7 @@ export function makeAudio(carPos) {
     nextBird = 0,
     nextYard = 6,
     cricket = null,
+    dark = 0, // ночь: птицы спят, сверчки громче
     inn = 0;
   function init() {
     c = new AudioContext();
@@ -281,7 +282,7 @@ export function makeAudio(carPos) {
     const k = S.k, [set, a, b] = SONG[k] || SONG.winter;
     if (t > nextBird) {
       nextBird = t + a + Math.random() * (b - a);
-      if (!(rainOn && Math.random() < 0.7)) {
+      if (dark < 0.5 && !(rainOn && Math.random() < 0.7)) {
         const n = set[Math.floor(Math.random() * set.length)];
         BIRD[n](n === 'swift' ? around(cam, 10, 40, 14, 30, 14) : around(cam, 7, 32, 2, 9, 7), t + 0.05);
       }
@@ -317,7 +318,7 @@ export function makeAudio(carPos) {
       cricket = { g, G, n: 0 };
     }
     if (cricket) {
-      cricket.G.gain.setTargetAtTime(k === 'summer' ? 0.018 : 0, t, 1);
+      cricket.G.gain.setTargetAtTime(k === 'summer' ? 0.007 + 0.038 * dark : 0, t, 1);
       if (k === 'summer' && t > cricket.n - 0.4) {
         let q = Math.max(t + 0.05, cricket.n);
         for (let i = 0; i < 3; i++) {
@@ -331,6 +332,9 @@ export function makeAudio(carPos) {
     }
   }
   return {
+    night(v) {
+      dark = v;
+    },
     rain(v) {
       rainOn = v;
     },
