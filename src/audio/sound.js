@@ -437,6 +437,11 @@ export function makeAudio(carPos) {
         nz(1500, 0.9, 'bandpass', 0.7 * v, 0.22);
         ping(72, 0.9 * v, 0.3, 0, 'triangle');
         for (const f of [410, 655, 1130]) ping(f * (0.9 + Math.random() * 0.2), 0.1 * v, 0.35, 0, 'triangle');
+      } else if (kind === 'splash') { // всплеск: плюх и брызги
+        const v = Math.min(1.4, k);
+        nz(420 + Math.random() * 160, 0.8, 'lowpass', 1.1 * v, 0.28);
+        nz(1700 + Math.random() * 500, 0.9, 'bandpass', 0.5 * v, 0.4, 0.03);
+        nz(4300, 0.6, 'highpass', 0.18 * v, 0.55, 0.08);
       } else if (kind === 'pee') nz(2100 + Math.random() * 900, 1.4, 'bandpass', 0.16, 0.1);
       else if (kind === 'spray') {
         nz(5200 + Math.random() * 500, 0.5, 'highpass', 0.2, 0.17);
@@ -480,6 +485,11 @@ export function makeAudio(carPos) {
       } else if (kind === 'hork') {
         nz(520, 3.5, 'bandpass', 0.8, 0.3);
         nz(900, 5, 'bandpass', 0.5, 0.22, 0.05);
+      } else if (kind === 'chop') { // клинок вошёл, кость хрустнула
+        nz(2900, 1.4, 'bandpass', 0.5, 0.05);
+        nz(760, 1.1, 'bandpass', 1.3, 0.09, 0.015);
+        nz(1500, 2.6, 'bandpass', 0.7, 0.05, 0.05);
+        nz(260, 0.6, 'lowpass', 1.2, 0.13, 0.02);
       } else if (kind === 'splat') nz(1100, 1, 'bandpass', 0.35, 0.05);
       else if (kind === 'boom') {
         nz(240, 0.4, 'lowpass', 3.2, 0.7);
