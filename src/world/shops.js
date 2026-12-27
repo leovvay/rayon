@@ -1,3 +1,5 @@
+import { GOALS } from '../gameplay/sport.js';
+import { LAMPS } from './daytime.js';
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
@@ -306,6 +308,7 @@ export function buildShops(scene, D, M, world, G) {
     const yaw = Math.atan2(-nx, -nz), A = at(door, 1.3), B = at(0, -0.95);
     out.rooms.push({ g, Y, x, z });
     if (kind === 'food') { for (const k of [-0.5, -0.25, 0]) out.bottles.push([...at(kx + k, -1.6), Y + 0.98]); }
+    LAMPS.push([x + nx * 1.5, z + nz * 1.5, 3, 3]);
     out.portals.push({
       a: [A[0], G.height(...A), A[1]],
       b: [B[0], Y, B[1]],
@@ -371,8 +374,7 @@ export function buildExtras(scene, D, M, world, G) {
     );
     for (const s of [-2.6, 2.6]) world.circle(x + Math.cos(a) * s, z - Math.sin(a) * s, 0.08);
   };
-  goal(-230.8, -152.7, 0);
-  goal(-243.8, -144.8, Math.PI);
+  for (const g of GOALS) goal(g.x, g.z, g.a);
   // почтовые ящики на столбике и дорожные знаки
   const sign = (x, z, a, parts) => {
       put([rod([0, 0, 0], [0, 2.7, 0], 0.03, '#8d9092'), ...parts], x, z, a);

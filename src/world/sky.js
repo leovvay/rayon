@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { MOOD } from '../core/config.js';
+import { N as dusk } from './daytime.js';
 import { lerp, merge, paint, rng } from '../core/utils.js';
 
 export function buildSky(scene, T) {
@@ -14,15 +15,26 @@ export function buildSky(scene, T) {
       uT: { value: 0 },
       uTop: { value: new THREE.Color(MOOD.fogColor) },
       uCl: { value: 1 },
+      uNi: dusk.n,
+      uDu: dusk.dusk,
+      uWe: dusk.west,
     },
     vertexShader:
       'varying vec3 d; void main() { d = normalize(position); vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 d; uniform sampler2D tN; uniform vec3 uF, uTop; uniform float uT, uCl;
+    fragmentShader: `varying vec3 d; uniform sampler2D tN; uniform vec3 uF, uTop, uWe; uniform float uT, uCl, uNi, uDu;
       void main() { vec3 v = normalize(d); vec2 p = v.xz / (max(v.y, 0.) + .28);
         float n = texture2D(tN, p * .11 + uT * .0011).r * .6 + texture2D(tN, p * .23 - uT * .0008).g * .4;
         float h = smoothstep(.02, .55, v.y);
-        vec3 grey = uF * mix(1., mix(.80, 1.14, smoothstep(.25, .75, n)), h), blue = mix(mix(uF, uTop * mix(1.05, .72, v.y), h), vec3(.80, .81, .82) * mix(.86, 1.05, n), smoothstep(.62 - uCl * .3, .82 - uCl * .22, n) * h);
-        gl_FragColor = vec4(mix(blue, grey, step(.99, uCl)), 1.); }`,
+        vec3 grey = uF * mix(1., mix(.80, 1.14, smoothstep(.25, .75, n)), h), blue = mix(mix(uF, uTop * mix(1.05, .72, v.y), h), mix(vec3(.80, .81, .82), vec3(1., .62, .46), uDu * .8) * mix(.86, 1.05, n) * (1. - .965 * uNi), smoothstep(.62 - uCl * .3, .82 - uCl * .22, n) * h);
+        vec3 c = mix(blue, grey, step(.99, uCl));
+        if (uDu > .01) { float w = max(dot(normalize(vec3(v.x, 0., v.z) + 1e-4), normalize(vec3(uWe.x, 0., uWe.z))), 0.); c += vec3(1., .36, .12) * uDu * pow(w, 3.) * exp(-abs(v.y) * 5.) * .55 * (1. - .6 * uNi); }
+        if (uNi > .01) { // звёзды, луна и зарево города у горизонта
+          float cl = smoothstep(.62 - uCl * .3, .82 - uCl * .22, n) * h; c += vec3(.20, .115, .05) * uNi * exp(-max(v.y, 0.) * 7.) * .22;
+          vec3 g = v * 190., i = floor(g), q = fract(g) - .5; vec3 e = fract(sin(vec3(dot(i, vec3(127.1, 311.7, 74.7)), dot(i, vec3(269.5, 183.3, 246.1)), dot(i, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+          c += vec3(.75, .82, 1.) * step(.9965, e.x) * smoothstep(.45, .0, length(q - (e.yzx - .5) * .4)) * (.3 + .7 * e.y) * (.75 + .25 * sin(uT * (2. + e.z * 4.) + e.y * 40.)) * (1. - cl) * smoothstep(.03, .3, v.y) * uNi * uNi;
+          vec3 m = normalize(vec3(.42, .52, -.62)); float d = dot(v, m), r = acos(clamp(d, -1., 1.)); float disc = smoothstep(.0235, .0215, r); float sea = texture2D(tN, (v - m).xy * 9. + .3).r;
+          c += (vec3(1., .96, .86) * mix(.55, 1.05, smoothstep(.25, .7, sea)) * disc + vec3(.35, .42, .55) * (exp(-r * 26.) * .30 + exp(-r * 5.) * .055)) * (1. - cl * .8) * uNi; }
+        gl_FragColor = vec4(c, 1.); }`,
   });
   const s = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), m);
   s.frustumCulled = false;
@@ -58,6 +70,7 @@ export function steam(scene, T, { pos, dir, n = 60, life = 4.2, size = 1.5, rise
       uD: { value: dir },
       uC: { value: new THREE.Color(MOOD.fogColor).multiplyScalar(1.35) },
       uK: { value: new THREE.Vector4(life, size, rise, alpha) },
+      uNi: dusk.n,
     },
     vertexShader:
       `attribute vec4 aS; uniform float uT; uniform vec3 uP, uD; uniform vec4 uK; varying vec2 vU; varying float vA;
@@ -67,7 +80,7 @@ export function steam(scene, T, { pos, dir, n = 60, life = 4.2, size = 1.5, rise
         vec4 v = relV(vec4(p, 1.)); float nr = smoothstep(1.2, 4., -v.z); vec2 c = position.xy * min(z, -v.z * .42) * step(.01, nr); v.xy += vec2(c.x * cos(an) - c.y * sin(an), c.x * sin(an) + c.y * cos(an));
         vU = uv; vA = smoothstep(0., .06, t) * pow(1. - t, 1.5) * uK.w * (.6 + .4 * sin(uT * 7. + aS.x * 50.) * step(t, .2)) * nr; gl_Position = projectionMatrix * v; }`,
     fragmentShader:
-      'uniform sampler2D tS; uniform vec3 uC; varying vec2 vU; varying float vA; void main() { gl_FragColor = vec4(uC, texture2D(tS, vU).a * vA); }',
+      'uniform sampler2D tS; uniform vec3 uC; uniform float uNi; varying vec2 vU; varying float vA; void main() { gl_FragColor = vec4(uC * (1. - .85 * uNi), texture2D(tS, vU).a * vA); }',
   });
   const o = new THREE.Mesh(g, m);
   o.frustumCulled = false;
@@ -346,12 +359,13 @@ export function weather(scene) {
       uA: { value: new THREE.Color() },
       uB: { value: new THREE.Color() },
       uAl: { value: 0.8 },
+      uNi: dusk.n,
     },
     vertexShader:
       `uniform float uT, uV, uS, uSw, uPx; varying float vH, vR; void main() { vec3 B = vec3(34., 16., 34.), p = position * B; float h = fract(position.x * 57.3 + position.z * 13.7); p.y -= uT * uV * (.7 + h * .6); p.x += sin(uT * (.5 + h) + h * 40.) * uSw + uT * .35; p.z += cos(uT * (.4 + h * .8) + h * 23.) * uSw;
       p = mod(p - cameraPosition + B * .5, B) - B * .5; vec4 v = viewMatrix * vec4(p + cameraPosition, 1.); vH = h; vR = uT * (1. + h * 3.) + h * 6.; gl_Position = projectionMatrix * v; gl_PointSize = uS * uPx * (.6 + h * .7) / max(.5, -v.z) * step(.6, -v.z); }`,
     fragmentShader:
-      `uniform float uL, uAl; uniform vec3 uA, uB; varying float vH, vR; void main() { vec2 q = gl_PointCoord - .5; if (uL > .5) { float c = cos(vR), s = sin(vR); q = mat2(c, -s, s, c) * q; q.x /= max(.18, abs(sin(vR * 1.7))); if (length(q * vec2(1.7, 1.)) > .46) discard; gl_FragColor = vec4(mix(uA, uB, vH) * .8, 1.); return; } float a = smoothstep(.5, .12, length(q)) * uAl; gl_FragColor = vec4(uA, a); }`,
+      `uniform float uL, uAl, uNi; uniform vec3 uA, uB; varying float vH, vR; void main() { vec2 q = gl_PointCoord - .5; if (uL > .5) { float c = cos(vR), s = sin(vR); q = mat2(c, -s, s, c) * q; q.x /= max(.18, abs(sin(vR * 1.7))); if (length(q * vec2(1.7, 1.)) > .46) discard; gl_FragColor = vec4(mix(uA, uB, vH) * .8 * (1. - .85 * uNi), 1.); return; } float a = smoothstep(.5, .12, length(q)) * uAl; gl_FragColor = vec4(uA * (1. - .82 * uNi), a); }`,
   });
   const o = new THREE.Points(g, m);
   o.frustumCulled = false;
@@ -387,11 +401,11 @@ export function weather(scene) {
   const mR = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uT: u.uT, uW: { value: 0 } },
+    uniforms: { uT: u.uT, uW: { value: 0 }, uNi: dusk.n },
     vertexShader:
       'uniform float uT; attribute float aE; varying float vA; void main() { vec3 B = vec3(26., 14., 26.), p = position * B; float h = fract(position.x * 57.3 + position.z * 13.7); p.y -= uT * (8.5 + h * 2.); p = mod(p - cameraPosition + B * .5, B) - B * .5; vec4 v = viewMatrix * vec4(p + cameraPosition + vec3(.02, .34, 0.) * aE, 1.); vA = smoothstep(.8, 2.5, -v.z) * smoothstep(13., 6., -v.z); gl_Position = projectionMatrix * v; }',
     fragmentShader:
-      'uniform float uW; varying float vA; void main() { gl_FragColor = vec4(.80, .84, .88, vA * uW * .34); }',
+      'uniform float uW, uNi; varying float vA; void main() { gl_FragColor = vec4(vec3(.80, .84, .88) * (1. - .8 * uNi), vA * uW * .34); }',
   });
   const R = new THREE.LineSegments(G, mR);
   R.frustumCulled = false;

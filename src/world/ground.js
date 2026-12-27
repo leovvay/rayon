@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { EXTRA } from '../core/config.js';
 import { relief } from './terrain.js';
+import { GOALS, PITCH } from '../gameplay/sport.js';
 import { box, canvas, merge, rng, smooth, tex } from '../core/utils.js';
 
 const HALF = 300, N = 4096, K = N / (HALF * 2);
@@ -91,8 +92,14 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   // протоптанная земля: рисуем после, чтобы деревья на ней остались
   const cT = canvas(Q), gT = cT[1], kT = Q / (HALF * 2), uT = (v) => (v + HALF) * kT;
   gT.lineCap = gT.lineJoin = 'round';
+  // футбольное поле вытоптано у ворот, в центре и по оси
+  const bald = [
+    ...GOALS.map((q) => ({ p: [[q.x + Math.sin(q.a) * 1.6, q.z + Math.cos(q.a) * 1.6]], r: 4.6 })),
+    { p: [[PITCH.x, PITCH.z]], r: 5 },
+    { p: GOALS.map((q) => [q.x + Math.sin(q.a) * 2, q.z + Math.cos(q.a) * 2]), w: 2.6 },
+  ];
   const trodden = (G2, u, k) => {
-    for (const t of EXTRA.trod || []) {
+    for (const t of [...(EXTRA.trod || []), ...bald]) {
       if (t.r) {
         const [x, z] = t.p[0], q = G2.createRadialGradient(u(x), u(z), 0, u(x), u(z), t.r * k);
         q.addColorStop(0, 'rgba(0,190,0,1)');
@@ -399,6 +406,13 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
         if (uGreen > 0.) { vec3 g1 = texture2D(tL, w / 1.9).rgb, g2 = texture2D(tL, ro * w / 3.7).rgb; vec3 lv = mix(g1, g2, smoothstep(.35, .65, n2)) * uTint * 1.62 * mix(.72, 1.16, n0) * mix(.8, 1.12, n1); lv = mix(vec3(dot(lv, vec3(.3, .55, .15))) * vec3(1.06, 1., .72), lv, .7); lv = mix(lv, lv * vec3(1.32, 1.1, .8), smoothstep(.5, .72, n0 * .45 + n2 * .55) * .6);
           float worn = smoothstep(.60, .74, n1 * .6 + n2 * .4); lv = mix(lv, gr * vec3(1.15, 1.02, .85), worn * .55);
           gr = mix(gr, lv, uGreen * mix(1., .6, ax.b) * smoothstep(.10, .32, n1 * .55 + n2 * .45)); }
+        // в лесу под ногами рыжая хвоя, по ней подушки мха
+        if (ax.b > .02 && uWin < 1.) { float fw = smoothstep(.12, .55, ax.b + (n2 - .5) * .35), fine = dot(texture2D(tG, w / .83).rgb, vec3(.6)), nd = texture2D(tN, ro * w * vec2(4.7, 1.3)).a;
+          vec3 needle = mix(vec3(.105, .066, .038), vec3(.24, .150, .082), clamp(fine * 1.5 * nd + n3 * .35, 0., 1.)) * mix(.72, 1.15, n1);
+          for (int i = 0; i < 3; i++) { float fi = float(i), kk = 15. + fi * 6.; vec2 np = (i == 1 ? ro * w : w) * kk + fi * 3.7, nc = floor(np), nf = fract(np) - .5; float nh = fract(sin(dot(nc, vec2(12.98, 78.23)) + fi) * 4375.5), na = nh * 6.28; nf = mat2(cos(na), sin(na), -sin(na), cos(na)) * nf;
+            float nl = smoothstep(.10, .02, abs(nf.y + nf.x * nf.x * .3)) * step(abs(nf.x), .46) * (1. - smoothstep(.25, .8, length(dwx) * kk)); needle = mix(needle, mix(vec3(.30, .17, .075), vec3(.075, .045, .028), step(.62, fract(nh * 17.))) * mix(.7, 1.3, fract(nh * 7.)), nl * .85); }
+          float mo = smoothstep(.50, .62, n1 * .5 + n2 * .42 + (n3 - .5) * .16); vec3 moss = mix(vec3(.040, .058, .014), vec3(.120, .145, .036), clamp(n3 * .8 + fine * .7, 0., 1.));
+          gr = mix(gr, mix(needle, moss, mo * .9), fw * .92); }
         // склон: трава суше и клочьями, земля проступает, внизу зеленее
         if (vSl > .08) { float hill = smoothstep(.10, .34, vSl), soil = smoothstep(.56, .70, n2 * .6 + n3 * .28 + hill * .13) * hill;
           gr *= mix(vec3(1.), vec3(1.16, 1.03, .80), hill * .7 * smoothstep(.3, .7, n1));

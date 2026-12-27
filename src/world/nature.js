@@ -4,7 +4,7 @@ import { S } from '../core/seasons.js';
 import { canvas, lerp, merge, rng, rod, tex } from '../core/utils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-function tube(pts, rad, seg, uvK = null) {
+export function tube(pts, rad, seg, uvK = null) {
   const P = [], N = [], U = [], I = [];
   pts.forEach((p, i) => {
     const d = (pts[i + 1] || p).clone().sub(pts[i - 1] || p).normalize(),
@@ -38,7 +38,7 @@ const thin = (list, n = 3, k = 1.6) =>
     }),
   );
 const stub = (P, R, uv) => tube([P[0], P[P.length >> 1], P.at(-1)], [R[0], R[R.length >> 1], R.at(-1)], 4, uv);
-function cards(list) {
+export function cards(list) {
   const P = [], N = [], U = [], C = [], I = [];
   for (const { p, n, c = 1, uv = [[0, 0], [1, 0], [1, 1], [0, 1]] } of list) {
     const b = P.length / 3;
@@ -324,7 +324,32 @@ const NEARCUT =
 export function buildTrees(scene, T, list, small = false) {
   const bark = new THREE.MeshStandardMaterial({ map: T.bark, roughness: 1 });
   const dark = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: '#5a5049', roughness: 1 });
-  const pineBark = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: '#76594a', roughness: 1 });
+  // внизу сосна серо-бурая и в трещинах, выше кора тонкая и рыжая
+  const pineBark = new THREE.MeshStandardMaterial({ map: T.pineBark.map, normalMap: T.pineBark.nrm, roughness: 1 });
+  const barkBy = (m, code) => {
+    m.onBeforeCompile = (s) => {
+      s.uniforms.uWinB = S.win;
+      s.vertexShader = 'varying float vHb; varying vec3 vNb;\n' +
+        s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHb = position.y; vNb = normal;');
+      s.fragmentShader = 'varying float vHb; varying vec3 vNb; uniform float uWinB;\n' +
+        s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + code);
+    };
+    m.customProgramCacheKey = () => code;
+  };
+  const MOSS =
+    'float ms = smoothstep(1.5, .05, vHb + (diffuseColor.r - .15) * 2.) * smoothstep(-.3, .9, vNb.z); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.095, .125, .035) * (.6 + diffuseColor.g * 3.), ms * .75 * (1. - .7 * uWinB));';
+  barkBy(
+    pineBark,
+    'float up = smoothstep(4., 9.5, vHb); vec3 thinB = vec3(.40, .185, .085) * (.72 + diffuseColor.g * 2.); diffuseColor.rgb = mix(diffuseColor.rgb * vec3(1.02, .95, .9), thinB, up * .85);\n' +
+      MOSS,
+  );
+  const spruceBark = new THREE.MeshStandardMaterial({
+    map: T.pineBark.map,
+    normalMap: T.pineBark.nrm,
+    color: '#8d8478',
+    roughness: 1,
+  });
+  barkBy(spruceBark, MOSS);
   const wood = new THREE.MeshStandardMaterial({ color: '#3b322e', roughness: 1 });
   const twig = new THREE.MeshStandardMaterial({
     map: T.twigs,
@@ -400,7 +425,12 @@ export function buildTrees(scene, T, list, small = false) {
   });
   // нормаль карточек не переворачиваем с изнанки, иначе половина хвои чёрная
   for (const m of [twig, twigMid, twigFar, sp, pn]) {
+    if (m === sp) m.customProgramCacheKey = () => 'spruce';
     m.onBeforeCompile = (s) => {
+      if (m === sp) {
+        s.uniforms.uWinS = S.win;
+        s.fragmentShader = 'uniform float uWinS;\n' + s.fragmentShader;
+      }
       // вдали тонкие прутья в картинке тают: чуть возвращаем им плотность
       const keep = m === twigFar
         ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a = min(.8, diffuseColor.a * (1.1 + max(0., log2(max(max(mq.x, mq.y), 1.))) * .16));\n'
@@ -409,7 +439,10 @@ export function buildTrees(scene, T, list, small = false) {
         : '';
       s.fragmentShader = s.fragmentShader.replace(
         '#include <map_fragment>',
-        '#include <map_fragment>\n' + keep + NEARCUT,
+        '#include <map_fragment>\n' + keep + (m === sp
+          ? 'float sw = clamp((diffuseColor.b - diffuseColor.g * 1.15) * 2.2, 0., 1.); diffuseColor.rgb = mix(vec3(.030, .050, .028) * (.8 + diffuseColor.g * 6.), vec3(.42, .44, .46), sw * uWinS) * step(.02, sw) + diffuseColor.rgb * step(sw, .02);\n'
+          : '') +
+          NEARCUT,
       )
         .replace(
           '#include <normal_fragment_begin>',
@@ -473,7 +506,7 @@ export function buildTrees(scene, T, list, small = false) {
     linden: [dark, wood, twig],
     maple: [dark, wood, twig],
     bush: [wood, wood, twig],
-    spruce: [dark, null, sp],
+    spruce: [spruceBark, null, sp],
     thuja: [dark, null, sp],
     pine: [pineBark, dark, pn],
     apple: [dark, wood, twig],
@@ -791,7 +824,7 @@ export function buildGrass(scene, G, blocked) {
 }
 
 // живой газон вокруг игрока: пучки травы, одуванчики, клевер; переставляются, когда отойдёшь
-export function makeLawn(scene, G, blocked, small = false) {
+export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
   const [c, g] = canvas(256, 128), r = rng(77);
   // травинки растут пятью кустиками, корни на разной высоте: у карточки нет ровного нижнего края
   for (let i = 0; i < 96; i++) {
@@ -881,6 +914,7 @@ export function makeLawn(scene, G, blocked, small = false) {
           z = (J + b - 0.5) * step,
           d = Math.hypot(x - p.x, z - p.z);
         if (d > R || a * b > 0.72 || G.roadAt(x, z) > 0.04 || G.walkAt(x, z) > 0.1 || blocked(x, z)) continue;
+        if (a > 0.24 && wood(x, z)) continue; // под соснами трава редкая
         const f = Math.min(1, (R - d) / 5),
           s = (0.3 + b * 0.26) * (0.5 + 0.5 * f),
           pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,

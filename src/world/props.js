@@ -1,3 +1,4 @@
+import { LAMPS } from './daytime.js';
 import * as THREE from 'three';
 import { box, merge, paint, rng, rod } from '../core/utils.js';
 import { EXTRA } from '../core/config.js';
@@ -132,6 +133,7 @@ export function buildProps(scene, D, M, world, G, info) {
     const n = b.attributes.position.count;
     b.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.62), 3));
     L.push(b.translate(x, y(x, z) + 3.88, z));
+    LAMPS.push([x, z, y(x, z) + 3.88, 1]);
     world.circle(x, z, 0.1);
   }
 

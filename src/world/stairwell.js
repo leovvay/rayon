@@ -1,3 +1,4 @@
+import { N } from './daytime.js';
 import * as THREE from 'three';
 import { HOME, LOOK, MOOD } from '../core/config.js';
 import { box, canvas, merge, rng, rod, tex } from '../core/utils.js';
@@ -248,7 +249,7 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     uniforms: {
       tA: { value: T.concrete.map },
       tN: { value: T.noise },
-      uSky: { value: new THREE.Color(MOOD.fogColor) },
+      uSky: N.sky,
     },
     vertexShader: `varying vec3 p, n, c, e; void main() { vec4 q = vec4(position, 1.);
       #ifdef USE_INSTANCING

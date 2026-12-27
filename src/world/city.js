@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
+import { AREA } from './area.js';
+import { N } from './daytime.js';
 import { S } from '../core/seasons.js';
 import { inside } from './collision.js';
 
 // Большая карта вокруг двора: дома, улицы, вода, зелень. Двор внутри квадрата ±300 построен отдельно и подробно.
-export const AREA = { x0: -1950, x1: 1050, z0: -700, z1: 1900 }, IN = 299.6;
+export { AREA };
+export const IN = 299.6;
 const dec = (q, s = 0) => {
   const o = [];
   let x = 0, y = 0;
@@ -644,7 +647,12 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   }
   const bm = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
   bm.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { tF: { value: facades(lite ? 512 : 1024) }, tN: { value: T.noise }, uWin: S.win });
+    Object.assign(s.uniforms, {
+      tF: { value: facades(lite ? 512 : 1024) },
+      tN: { value: T.noise },
+      uWin: S.win,
+      uWk: N.win,
+    });
     s.vertexShader =
       'attribute vec2 aU; attribute float aS; attribute vec3 aC; varying vec2 vU; varying float vS; varying vec3 vC; varying vec3 vP;\n' +
       s.vertexShader.replace(
@@ -652,7 +660,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         '#include <fog_vertex>\nvU = aU; vS = aS; vC = aC; vP = position;',
       );
     s.fragmentShader =
-      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin; varying vec2 vU; varying float vS; varying vec3 vC; varying vec3 vP; float gR;\n' +
+      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin, uWk; varying vec2 vU; varying float vS; varying vec3 vC; varying vec3 vP; float gR; vec3 gLit = vec3(0.);\n' +
       s.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -661,8 +669,11 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       else { bool blind = st > 9.; if (blind) st -= 10.; float fl = floor(vU.y), row = fl < 1. ? 0. : 1. + mod(fl - 1., 3.); vec2 dx = dFdx(vec2(vU.x, vU.y)) * .25, dy = dFdy(vec2(vU.x, vU.y)) * .25; vec2 q = vec2(vU.x * .25, (row + fract(vU.y)) * .25); vec4 t = textureGrad(tF, vec3(q, st), dx, dy); vec3 a = pow(t.rgb, vec3(2.2));
         if (blind) { vec2 e = min(fract(vU), 1. - fract(vU)); a = vec3(.52, .51, .48) * mix(.55, 1., smoothstep(.0, .02, min(e.x, e.y))); }
         if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); c = a * mix(vec3(1.), vC, smoothstep(.12, .35, lum)) * mix(.82, 1.1, n1) * mix(.92, 1.06, n2); gR = mix(.12, .92, smoothstep(.02, .09, lum)); c *= mix(.72, 1., smoothstep(-.2, 1.2, vU.y)); }
-      diffuseColor.rgb = c;`,
-      ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;');
+      diffuseColor.rgb = c;
+      if (uNi > .01 && st < 6. && vS < 9. && vU.y > 0.) { vec2 id = floor(vU); float h = fract(sin(dot(vec3(id, vC.r * 31. + st), vec3(127.1, 311.7, 74.7))) * 43758.5453), w = 1. - smoothstep(.03, .16, dot(c, vec3(.33)));
+        vec2 f = fract(vU); w *= step(.16, f.x) * step(f.x, .84) * step(.2, f.y) * step(f.y, .84); gLit = mix(vec3(1., .62, .28), vec3(1., .86, .62), fract(h * 57.3)) * step(h, uWk * .95) * w * mix(.45, 1., fract(h * 91.7)) * uNi * .62; }`,
+      ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gLit;');
   };
   // ── сборка кусками ──
   const parts = [];

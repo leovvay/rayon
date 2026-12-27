@@ -1,4 +1,5 @@
 // Мелочи двора: лавки, баки, фонари, заборчики.
+import { LAMPS } from './daytime.js';
 import { buildReal, REAL } from './yard.js';
 import * as THREE from 'three';
 import { buildProps } from './props.js';
@@ -38,6 +39,10 @@ export async function placeSmall(
     bins.push([v.x, v.z, f + r.range(-0.2, 0.2), '#1b1e20']);
     real.pot(q.x, q.z, f);
   });
+  for (const p of porches) {
+    const v = new THREE.Vector3(0, 0, p.col ? 0.7 : 1.5).applyMatrix4(p.m);
+    LAMPS.push([v.x, v.z, 2.62, 2]);
+  }
   for (const { w, p, q } of backs) real.back(w, p, q);
   for (const [x, z, y] of real.porchAt) {
     for (const q of shops.portals) if (Math.hypot(q.a[0] - x, q.a[2] - z) < 4) q.a = [x, y, z];

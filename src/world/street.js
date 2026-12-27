@@ -1,3 +1,4 @@
+import { LAMPS } from './daytime.js';
 import * as THREE from 'three';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { EXTRA } from '../core/config.js';
@@ -644,6 +645,7 @@ export function buildStreet(scene, D, M, world, G, near) {
           rod(pt(8.1 * k, 6.7), pt(0, 6.35), 0.012, '#1c1d1f', 0.012, 4),
         );
         world.circle(b[0], b[2], 0.17);
+        LAMPS.push([p.x - p.u[1] * 5.7 * k, p.z + p.u[0] * 5.7 * k, H + 0.45, 0]);
       }
       if (prev) {
         for (const o of [-3.9, -3.3, 3.3, 3.9]) {

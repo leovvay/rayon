@@ -5,6 +5,7 @@ import { buildCity } from './city.js';
 import { buildCustom } from './landmarks.js';
 import { buildExtras, buildShops } from './shops.js';
 import { buildGrass, buildTrees, makeLawn } from './nature.js';
+import { buildForestFloor } from './forest-floor.js';
 import { buildStreet } from './street.js';
 import { buildTrails } from './trail-details.js';
 import { rng } from '../core/utils.js';
@@ -175,8 +176,10 @@ export async function plantTrees(
       return Math.abs(dx) + Math.abs(dz) < (p.hx + p.hz) * 1.5 + 1 && Math.abs(dx * p.c - dz * p.s) < p.hx + 0.35 &&
         Math.abs(dx * p.s + dz * p.c) < p.hz + 0.5;
     });
-  buildGrass(scene, G, (x, z) => near(x, z) < 0.6 || slab(x, z));
-  const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch);
+  const inWood = (x, z) => D.woods.some((w) => inside(x, z, w));
+  buildGrass(scene, G, (x, z) => near(x, z) < 0.6 || slab(x, z) || inWood(x, z));
+  buildForestFloor({ scene, T, G, D, world, trees, blocked: (x, z) => near(x, z) < 1 || slab(x, z), lite: touch });
+  const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch, inWood);
   buildTrails(scene, G, D, M, trees, (x, z) => near(x, z) < 0.8, touch);
   G.walkAt = walk0;
   for (const b of later) buildCustom(scene, b, M, world, G);

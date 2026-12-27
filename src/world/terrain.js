@@ -14,6 +14,7 @@ const M = 1024,
   zero = { value: 0 };
 export const relief = {
   on: false,
+  light: null, // сюда кладёт свой свет world/daytime.js
   at: () => 0,
   grad: () => [0, 0],
   flights: [],
@@ -48,11 +49,11 @@ const ss = (a, b, x) => {
 };
 
 // ── шейдеры ──
-const HEAD = `uniform highp sampler2D tE; uniform float uE0, uEi; float rS = 0.;
+const HEAD = `uniform highp sampler2D tE; uniform float uE0, uEi; float rS = 0.; varying vec4 vNP;
 float eAt(vec2 p) { vec2 q = abs(p); return mix(textureLod(tE, p * ${
   (1 / (HALF * 2)).toFixed(9)
 } + .5, 0.).r, uEi, smoothstep(0., 135., max(q.x, q.y) - ${HALF - 4}.)); }
-vec4 relV(vec4 w, vec2 a) { rS = eAt(a) - uE0; w.y += rS; return viewMatrix * w; }
+vec4 relV(vec4 w, vec2 a) { rS = eAt(a) - uE0; vNP = vec4(w.xyz, rS); w.y += rS; return viewMatrix * w; }
 vec4 relV(vec4 w) { return relV(w, w.xz); }
 `;
 const C = THREE.ShaderChunk, INST = '(modelMatrix * instanceMatrix[3]).xz';
@@ -92,6 +93,7 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
       s.uniforms.uEi = uI;
       s.uniforms.uE0 = m.isMeshDepthMaterial || m.isMeshDistanceMaterial ? zero : u0;
       s.vertexShader = HEAD + s.vertexShader;
+      relief.light?.(s);
     };
   },
 });

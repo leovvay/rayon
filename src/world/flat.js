@@ -1,3 +1,4 @@
+import { N } from './daytime.js';
 import * as THREE from 'three';
 import { HOME, LOOK, MOOD } from '../core/config.js';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
@@ -240,7 +241,7 @@ export function buildFlat(st, world, T, basis, bays) {
     uniforms: {
       tA: { value: T.concrete.map },
       tN: { value: T.noise },
-      uSky: { value: new THREE.Color(MOOD.fogColor) },
+      uSky: N.sky,
     },
     vertexShader:
       'varying vec3 p, n, c; void main() { p = position; n = normal; c = color; gl_Position = projectionMatrix * relV(modelMatrix * vec4(position, 1.)); }',
