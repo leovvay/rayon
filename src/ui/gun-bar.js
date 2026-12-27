@@ -40,10 +40,11 @@ export function makeGunBar({ box, hands, pack, wheel, health, playing }) {
     o.innerHTML = f.html;
     const b = document.createElement('b');
     if (a) {
-      b.textContent = a.mag;
+      const toss = k > 15;
+      b.textContent = toss ? a.ammo : a.mag;
       const s = document.createElement('small');
       s.textContent = ' / ' + a.ammo;
-      b.append(s);
+      if (!toss) b.append(s);
     } else b.textContent = f.count;
     o.append(b);
     o.setAttribute('aria-label', f.name);
@@ -62,7 +63,16 @@ export function makeGunBar({ box, hands, pack, wheel, health, playing }) {
       if (k > 6 && !hands.has(k)) pair[i] = pair[1 - i] === 5 ? 6 : 5;
     });
     const g = bang(), low = health() < 100 && pack.num('bint') > 0, c = (k) => pack.face(k).count;
-    const q = [m, ...pair, c(pair[0]), c(pair[1]), ...pair.map((k) => hands.arms[k]?.mag), g, c(g), low].join();
+    const q = [
+      m,
+      ...pair,
+      c(pair[0]),
+      c(pair[1]),
+      ...pair.map((k) => hands.arms[k] && hands.arms[k].mag + hands.arms[k].ammo / 1000),
+      g,
+      c(g),
+      low,
+    ].join();
     if (q === key) return;
     key = q;
     face(A, pair[0], m === pair[0]);

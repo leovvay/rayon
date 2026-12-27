@@ -48,7 +48,7 @@ export function makeArmory({ box, bag, hands, audio, say, api }) {
       const g = GUN[sel], own = hands.arms[sel].own;
       if (own && hands.arms[sel].ammo >= g.max) return;
       if (!pay(own ? g.cost : g.price)) return;
-      hands.buy(sel, !own, own ? g.pack : g.mag);
+      hands.buy(sel, !own, own || g.toss ? g.pack : g.mag);
       audio.hit('load', api.p);
       hello = own ? 'Держи пачку. Ещё?' : 'Владей. Я тебя не видел, ты меня тоже.';
     }
@@ -100,16 +100,18 @@ export function makeArmory({ box, bag, hands, audio, say, api }) {
     } else {
       info.append(
         bar('урон', k01(Math.sqrt(g.dmg * (g.pel || 1)), 1, Math.sqrt(420))),
-        bar('темп', k01(Math.log(1 / g.cd), -0.4, Math.log(16))),
+        ...(g.toss
+          ? [bar('взрыв', k01(g.toss.R * g.toss.k, 2, 13))]
+          : [bar('темп', k01(Math.log(1 / g.cd), -0.4, Math.log(16)))]),
         bar('дальность', k01(g.range || (g.long ? 140 : 90), 20, 260)),
-        bar('магазин', k01(g.mag, 0, 32)),
+        ...(g.toss ? [] : [bar('магазин', k01(g.mag, 0, 32))]),
       );
       const full = a.own && a.ammo >= g.max;
       go.textContent = !a.own
-        ? `купить, ${g.price} р`
+        ? `купить${g.toss ? ` ${g.pack} шт` : ''}, ${g.price} р`
         : full
-        ? 'патронов под завязку'
-        : `патроны ${g.pack} шт, ${g.cost} р`;
+        ? (g.toss ? 'больше не унесёшь' : 'патронов под завязку')
+        : `${g.toss ? 'ещё' : 'патроны'} ${g.pack} шт, ${g.cost} р`;
       go.disabled = full;
       if (a.own) info.append(el('p', 'left', `у тебя ${a.mag + a.ammo} из ${g.max + g.mag}`));
     }
