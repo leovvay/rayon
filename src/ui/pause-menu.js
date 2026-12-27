@@ -71,7 +71,7 @@ export function makeHub({ bar, tabs, info, onClose }) {
   return hub;
 }
 
-// колесо: держишь Tab, ведёшь мышкой к ячейке, отпускаешь
+// колесо: держишь Q, ведёшь мышкой к ячейке, отпускаешь
 export function makeWheel({ box, hands, face, pick }) {
   const NS = 'http://www.w3.org/2000/svg', N = 9, R0 = 104, R1 = 232, C = 250;
   let on = false, x = 0, y = 0, k = -1;
