@@ -146,7 +146,7 @@ const MAKE = [
     molotov: 'горит, как положено',
     nbat: 'бьёт больнее обычной',
     bomb: 'валит с ног и мнёт машины',
-    smoke: 'в дыму мусора тебя теряют',
+    smoke: 'в дыму патруль тебя теряет',
     bint: 'лечит полностью',
   };
 // что лежит в мусорках: вес, вещь, сколько
@@ -565,7 +565,8 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       return b;
     }
     b.insertAdjacentHTML('beforeend', i < 5 ? side(id) : pic(id));
-    const a = isW(id) && id > 6 && have(id) ? hands.arms[id] : null, n = el('b', '', a ? a.mag : count(id));
+    const a = isW(id) && id > 6 && have(id) ? hands.arms[id] : null,
+      n = el('b', '', a ? (id > 15 ? a.ammo : a.mag) : count(id));
     if (a) n.append(el('small', '', ' / ' + a.ammo));
     if (i < 5) b.append(el('span', '', name(id)));
     b.append(n);

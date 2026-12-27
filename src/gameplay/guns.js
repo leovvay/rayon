@@ -2,7 +2,8 @@ import { holdGun } from '../characters/grip.js';
 import * as THREE from 'three';
 import { rigid } from '../world/terrain.js';
 import { canvas, clamp, rng, tex } from '../core/utils.js';
-import { GEO, GUN, gunMaterial } from './arsenal.js';
+import { makeBlood } from './blood.js';
+import { GEO, GUN, gunMaterial, HURT, part } from './arsenal.js';
 
 // Стволы в деле. Пуля летит сразу до первого препятствия: стены, деревья, машины, люди, земля.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -36,27 +37,16 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     return tex(c, { repeat: false });
   })();
   const holeT = (() => {
-      const [c, g] = canvas(64), q = g.createRadialGradient(32, 32, 0, 32, 32, 30);
-      q.addColorStop(0, 'rgba(5,5,5,1)');
-      q.addColorStop(0.2, 'rgba(12,11,10,.95)');
-      q.addColorStop(0.3, 'rgba(150,144,134,.75)');
-      q.addColorStop(0.55, 'rgba(120,115,106,.3)');
-      q.addColorStop(1, 'rgba(110,105,96,0)');
-      g.fillStyle = q;
-      g.fillRect(0, 0, 64, 64);
-      return tex(c, { repeat: false });
-    })(),
-    bloodT = (() => {
-      const [c, g] = canvas(128);
-      for (let i = 0; i < 60; i++) {
-        const a = r() * 6.283, l = r() ** 1.6 * 54, s = r.range(2, 15) * (1 - l / 70);
-        g.fillStyle = `rgba(${70 + r() * 22 | 0},6,5,${r.range(0.4, 0.9)})`;
-        g.beginPath();
-        g.arc(64 + Math.cos(a) * l, 64 + Math.sin(a) * l, s, 0, 7);
-        g.fill();
-      }
-      return tex(c, { repeat: false });
-    })();
+    const [c, g] = canvas(64), q = g.createRadialGradient(32, 32, 0, 32, 32, 30);
+    q.addColorStop(0, 'rgba(5,5,5,1)');
+    q.addColorStop(0.2, 'rgba(12,11,10,.95)');
+    q.addColorStop(0.3, 'rgba(150,144,134,.75)');
+    q.addColorStop(0.55, 'rgba(120,115,106,.3)');
+    q.addColorStop(1, 'rgba(110,105,96,0)');
+    g.fillStyle = q;
+    g.fillRect(0, 0, 64, 64);
+    return tex(c, { repeat: false });
+  })();
   const pool = (n, make) => {
     const L = Array.from({ length: n }, () => {
       const m = make();
@@ -116,9 +106,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
         polygonOffsetFactor: -4,
       }),
     holeM = flat(holeT),
-    bloodM = flat(bloodT),
-    holes = pool(70, () => new THREE.Mesh(pg, holeM)),
-    pools = pool(14, () => new THREE.Mesh(pg, bloodM));
+    holes = pool(70, () => new THREE.Mesh(pg, holeM));
   const Z = V(0, 0, 1), d1 = V(), a1 = V(), ray = new THREE.Raycaster();
   function streak(from, dir, len) {
     if (len < 2) return;
@@ -222,7 +210,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
         const y = Y(t) - p.y, top = (f.sit ? 1.5 : 1.78) * f.h;
         if (y > 0 && y < top) {
           take(t, dir.clone().negate(), 'man', f);
-          best.head = y > top - 0.3;
+          best.part = part(y / top, Math.abs((p.x - from.x) * dir.z - (p.z - from.z) * dir.x) / h);
         }
       }
     }
@@ -244,7 +232,12 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
           const s = Math.max(0, i - 0.2),
             A = P(s),
             y1 = P(s + 5.4),
-            q = autos.hit(A, d1.copy(y1).sub(A).normalize(), Math.min(5.6, best.t - s), power);
+            q = autos.hit(A, d1.copy(y1).sub(A).normalize(), Math.min(5.6, best.t - s), power, true),
+            m = folk && api.rider?.(o, from, dir);
+          if (m && m.t < best.t && (!q || q.glass || q.o !== o || s + q.at.distanceTo(A) > m.t)) {
+            best = { t: m.t, n: dir.clone().negate(), kind: 'rider', o, k: m.k, part: m.part };
+            break;
+          }
           if (q) {
             best = { t: s + q.at.distanceTo(A), n: dir.clone().negate(), kind: 'car', o: q.o, glass: q.glass };
             break;
@@ -293,18 +286,18 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
         size: 0.007,
       });
       audio.hit('steel', h.at);
-    } else if (h.kind === 'man' || h.kind === 'beast' || h.kind === 'bird') {
-      fx.burst(h.at, 10, {
-        color: '#7d1414',
-        spread: [0.03, 0.04, 0.03],
-        vel: [dir.x * 1.4, 0.4, dir.z * 1.4],
-        kick: 0.8,
-        size: 0.011,
+    } else if (h.kind === 'man' || h.kind === 'rider' || h.kind === 'beast' || h.kind === 'bird') {
+      blood.hit(h.at, dir, h.part === 'head' ? 1.5 : 1, {
+        f: h.kind === 'man' ? h.o : null,
+        wall: h.kind !== 'rider',
+        size: h.kind === 'bird' ? 0.45 : 1,
       });
     }
   }
-  // человека ранило: мент держит несколько пуль, прохожий валится сразу. Убитый остаётся лежать
-  function wound(f, dmg, dir, head, mine = true, push = 0) {
+  const blood = makeBlood({ scene, world, relief, fx, cast, lite: api.lite });
+  // человека ранило: патрульный держит несколько пуль, прохожий валится сразу. Убитый остаётся лежать
+  function wound(f, dmg, dir, where = 'body', mine = true, push = 0) {
+    const head = where === 'head';
     if (f.sit) {
       life.granny(f);
       return;
@@ -319,10 +312,15 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       if (f.hp <= 0) die(f, p, mine);
       return;
     }
-    f.hp -= dmg * (head ? 2.6 : 1);
+    f.hp -= dmg * HURT[where];
     if (mine && (!f.o.gear || api.calm())) api.crime(f.o.gear ? 'cop' : 'gun', p, f);
     if (f.hp > 0) {
-      f.stag = 0.28;
+      f.stag = where === 'arm' ? 0.95 : 0.28;
+      if (where === 'leg') { // нога подломилась: упал, полежал, встал
+        f.hits = 0;
+        life.knock(f, dir.x * 0.9, dir.z * 0.9, 'punch');
+        f.hits = 0;
+      }
       if (r() < 0.4) life.talk(f, 'hit');
       if (!f.o.gear) life.mood(f, 'fear', 9);
       return;
@@ -338,15 +336,6 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     f.hp = f.max;
     if (f.gun) f.gun.visible = false;
     if (mine) api.down(f);
-    setTimeout(() => {
-      if (!f.down) return;
-      const o = pools.next(), q = f.g.position;
-      o.m.position.set(f.down.p?.[0]?.x ?? q.x, world.height(q.x, q.z, q.y + 0.4) + 0.012, f.down.p?.[0]?.z ?? q.z);
-      o.m.quaternion.setFromUnitVectors(Z, V(0, 1, 0));
-      o.m.rotateZ(r() * 6);
-      o.grow = r.range(0.5, 0.85);
-      o.m.scale.setScalar(0.1);
-    }, 1500);
     if (f.o.gear) drop(p, f.o.riot || r() < 0.35 ? 8 : 7);
   }
   // упавший ствол: подбирается сам, когда пройдёшь рядом
@@ -365,7 +354,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     if (items.length > 14) items.shift().g.removeFromParent();
   }
 
-  // ── мент с оружием: держит дистанцию, ходит боком, целится и стреляет ──
+  // ── патрульный с оружием: держит дистанцию, ходит боком, целится и стреляет ──
   function arm(f) {
     const k = f.o.riot ? 8 : 7;
     if (f.gun?.parent !== f.body) {
@@ -474,10 +463,12 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     geo,
     M,
     model,
+    shape: (k) => geo[k] ||= GEO[k](),
     cast,
     streak,
     flash,
     splash,
+    blood,
     wound,
     drop,
     items,
@@ -510,9 +501,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
         }
       }
       for (const o of fl.L) if (o.m.visible && (o.t += dt) > 0.045) o.m.visible = false;
-      for (const o of pools.L) {
-        if (o.m.visible && o.m.scale.x < o.grow) o.m.scale.setScalar(Math.min(o.grow, o.m.scale.x + dt * 0.12));
-      }
+      blood.update(dt, 0, life.folk);
       for (let i = items.length - 1; i >= 0; i--) {
         const o = items[i];
         o.t += dt;

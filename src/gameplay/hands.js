@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { rigid } from '../world/terrain.js';
 import { box, canvas, clamp, loft, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { fpArm } from '../characters/hero.js';
-import { fistQ, SEAT, seat } from '../characters/grip.js';
+import { across, BATGAP, fistQ, jab, SEAT, seat, swingBat } from '../characters/grip.js';
 import { SWEAR, tough } from '../npc/talk.js';
-import { ARMS, GUN } from './arsenal.js';
+import { ARMS, GUN, HURT, part, shoots } from './arsenal.js';
+import { makeCharges } from './charges.js';
 
 // Руки: кулак, бутылки, спички. Всё, что летит, считается честно: стены, потолок, машины, люди.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
@@ -23,6 +24,7 @@ const COL = ['#3f6b3a', '#6b3d18', '#5d7f86', '#6b3d18'];
 
 export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops, api, places }) {
   let boomer = null,
+    charges = null,
     loose = null,
     guns = null,
     trig = false,
@@ -43,7 +45,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     for (const k of ARMS) {
       const [own, mag, ammo] = Array.isArray(q[k]) ? q[k] : [];
       if (!Number.isFinite(mag) || !Number.isFinite(ammo)) continue;
-      A[k] = { own: !!own, mag: clamp(mag | 0, 0, GUN[k].mag), ammo: clamp(ammo | 0, 0, GUN[k].max) };
+      A[k] = {
+        own: !!own && (!GUN[k].toss || ammo > 0),
+        mag: clamp(mag | 0, 0, GUN[k].mag),
+        ammo: clamp(ammo | 0, 0, GUN[k].max),
+      };
     }
   } catch { /* хранилища нет */ }
   let armsK = '', armsT = 0;
@@ -429,11 +435,15 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         ? (bag.bomb ? `: связка ${bag.bomb}` : ` ${bag.petard}`)
         : mode === 4
         ? ` ${bag.molotov}`
+        : GUN[mode]?.toss
+        ? ` ${A[mode].ammo}` + (mode === 17 && charges?.placed ? `, стоит ${charges.placed}` : '')
         : mode > 6
         ? (loadT > 0 ? ' перезаряжаю' : ` ${A[mode].mag} / ${A[mode].ammo}`)
         : '');
     el.dataset.k = mode;
-    document.documentElement.classList.toggle('gun', mode > 6);
+    document.documentElement.classList.toggle('gun', shoots(mode));
+    document.documentElement.classList.toggle('bomb', !!GUN[mode]?.toss);
+    document.documentElement.classList.toggle('c4', mode === 17);
   };
   show();
   const keepSlots = () => {
@@ -812,15 +822,15 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (s < 0.3 || off > (o.veh?.car ? 0.7 : 0.38)) continue;
       const t = s / h, y = a.y + v.y * t - o.y - lift, top = 1.82 - o.low * 0.6;
       if (t < max && y > -0.05 && y < top && (!b || t < b.t)) {
-        b = { t, o, head: y > top - 0.28, at: a.clone().addScaledVector(v, t) };
+        b = { t, o, part: part(y / top, off), at: a.clone().addScaledVector(v, t) };
       }
     }
     return b;
   };
-  const hitMark = (dead) => {
-    cross?.classList.remove('hit', 'dead');
+  const hitMark = (dead, top = false) => {
+    cross?.classList.remove('hit', 'dead', 'top');
     void cross?.offsetWidth;
-    cross?.classList.add(dead ? 'dead' : 'hit');
+    cross?.classList.add('hit', ...(dead ? ['dead'] : []), ...(top ? ['top'] : []));
   };
   let pend = null, props = null; // props: лавки и заборы, которые можно разнести
   function strike() {
@@ -839,13 +849,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (bt) audio.hit('bat', tmp);
       api.shake(0.55);
       hitMark();
-      fx.burst(tmp, 9, {
-        color: '#7d1414',
-        spread: [0.04, 0.05, 0.04],
-        vel: [dir.x * 1.6, 0.5, dir.z * 1.6],
-        kick: 0.7,
-        size: 0.011,
-      });
+      guns.blood.hit(tmp, dir, kn || bt ? 1 : 0.35, { wall: kn || bt });
       return;
     }
     const an = api.zoo?.()?.near(eye, dir, bt ? 2.1 : 1.75);
@@ -892,13 +896,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         api.shake(kn ? 0.35 : 0.6);
         f.head.getWorldPosition(tmp);
         if (kn) tmp.y -= 0.42;
-        fx.burst(tmp, 9, {
-          color: '#7d1414',
-          spread: [0.04, 0.05, 0.04],
-          vel: [dir.x * 1.6, 0.5, dir.z * 1.6],
-          kick: 0.7,
-          size: 0.011,
-        });
+        guns.blood.hit(tmp, dir, kn || bt ? 1 : 0.35, { f, wall: kn || bt });
         if (r() < 0.3) {
           fx.burst(tmp, 1, {
             color: '#efe9d8',
@@ -916,7 +914,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       api.shake(0.4);
       return;
     }
-    const c = autos.hit(eye, dir, bt ? 2.3 : 1.9, bt ? (bag.nbat ? 4.6 : 3.4) : kn ? 0.55 : 1);
+    const c = autos.hit(eye, dir, bt ? 2.3 : 1.9, bt ? (bag.nbat ? 4.6 : 3.4) : kn ? 0.55 : 1, kn);
     if (c) {
       if (kn) {
         audio.hit('steel', c.at);
@@ -961,11 +959,26 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     }
   }
   // ── стволы ──
+  const press = () => { // кнопка от C4
+    const k = charges?.fire() || 0;
+    if (!k) api.say(A[17].ammo ? 'сначала наклей C4' : 'C4 кончилась: она в оружейном');
+    else {
+      audio.hit('beep', api.eye());
+      crimeT = 0;
+    }
+    if (!A[17].ammo) {
+      A[17].own = false;
+      if (mode === 17) mode = 0;
+    }
+    show();
+  };
   const reload = () => {
     const g = GUN[mode], s = A[mode];
+    if (mode === 17) return press();
+    if (g?.toss) return;
     if (!g || loadT > 0 || s.mag >= g.mag) return;
     if (!s.ammo) {
-      api.say(mode < 9 ? 'патронов нет: купи в оружейном или забери у мусоров' : 'патронов нет: они в оружейном');
+      api.say(mode < 9 ? 'патронов нет: купи в оружейном или забери у патруля' : 'патронов нет: они в оружейном');
       return;
     }
     loadT = g.load;
@@ -998,6 +1011,35 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     am.z += r.range(-sp, sp);
     am.normalize();
     if (seat === 2) api.pane(am);
+    if (g.rocket) {
+      if (first) mz.set(0.13 * (1 - zoom), -0.06, -0.9).applyQuaternion(cam.quaternion).add(cam.position);
+      else (hm || H0()).getWorldPosition(mz).addScaledVector(am, g.len);
+      const p0 = eye.clone().addScaledVector(am, 0.7);
+      charges.launch(p0, am.clone(), mz.clone());
+      audio.hit(g.snd, mz);
+      guns.flash(mz, 1.1);
+      // выхлоп назад
+      for (let i = 0; i < 16; i++) {
+        const b = tmp.copy(eye).addScaledVector(am, -0.9), v = -r.range(3, 9);
+        boomer.puff(
+          i % 4 ? 1 : 0,
+          b.x,
+          b.y - 0.05,
+          b.z,
+          am.x * v + r.range(-0.8, 0.8),
+          am.y * v + r.range(0, 0.8),
+          am.z * v + r.range(-0.8, 0.8),
+          0.22,
+          r.range(0.9, 1.8),
+          r.range(0.5, 1.4),
+        );
+      }
+      api.kick(g.kick, r.range(-0.4, 0.4) * g.kick);
+      api.shake(0.9);
+      life.crowd(eye.x, eye.z, eye.y, 'boom', 22);
+      if (!s.mag && s.ammo) setTimeout(reload, 400);
+      return;
+    }
     const from = eye.clone(), base = am.clone(), far = g.range || 140, N = g.pel || 1, H1 = [];
     let mates = 0;
     for (let i = 0; i < N; i++) {
@@ -1014,22 +1056,16 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (lo) h = { t: lo.at.distanceTo(from), at: lo.at, n: dir1.clone().negate(), kind: 'loose' };
       const pm = mateRay(from, dir1, h.t);
       if (pm) {
-        h = { t: pm.t, at: pm.at, n: dir1.clone().negate(), kind: 'mate', o: pm.o, head: pm.head };
+        h = { t: pm.t, at: pm.at, n: dir1.clone().negate(), kind: 'mate', o: pm.o, part: pm.part };
         pm.o.px = dir1.x;
         pm.o.pz = dir1.z;
         if (pend && pend.o !== pm.o) pend = null;
         pend ||= { o: pm.o, n: 0 };
-        pend.n += pm.head && N < 2 ? 2 : 1;
+        pend.n += HURT[N > 1 && pm.part === 'head' ? 'body' : pm.part];
         if (!mates++) {
-          hitMark();
+          hitMark(false, pm.part === 'head' && N < 2);
           audio.hit('flesh', pm.at);
-          fx.burst(pm.at, 8, {
-            color: '#7d1414',
-            spread: [0.04, 0.05, 0.04],
-            vel: [dir1.x * 1.6, 0.4, dir1.z * 1.6],
-            kick: 0.7,
-            size: 0.011,
-          });
+          guns.blood.hit(pm.at, dir1);
         }
       }
       h.dir = dir1;
@@ -1056,7 +1092,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         size: 0.012,
       });
     }
-    const men = new Map(), beasts = new Map();
+    const men = new Map(), beasts = new Map(), riders = new Map();
     let car = null, cars = 0;
     H1.forEach((q, i) => {
       if (q.kind === 'mate') return;
@@ -1066,10 +1102,13 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         hitMark(true);
       } else if (q.kind === 'beast') beasts.set(q.o, (beasts.get(q.o) || 0) + 1);
       else if (q.kind === 'man') {
-        const m = men.get(q.o) || { n: 0, head: false, q };
+        const m = men.get(q.o) || { n: 0, q };
         m.n++;
-        m.head ||= q.head;
         men.set(q.o, m);
+      } else if (q.kind === 'rider') {
+        const key = q.o.id * 8 + q.k, m = riders.get(key) || { n: 0, q };
+        m.n++;
+        riders.set(key, m);
       } else if (q.kind === 'car') {
         car = q;
         cars++;
@@ -1081,11 +1120,29 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       audio.hit('flesh', h.at);
       hitMark(o.st === 'dead');
     }
+    for (const m of riders.values()) { // через стекло
+      const head = m.q.part === 'head' && N < 2,
+        dead = api.riderHit(m.q.o, m.q.k, g.dmg * m.n * HURT[head ? 'head' : 'body']);
+      audio.hit(head ? 'splat' : 'flesh', m.q.at);
+      hitMark(dead, head);
+    }
     for (const [f, m] of men) {
       const was = f.down;
-      guns.wound(f, g.dmg * m.n, m.q.dir, m.head && N < 2, true, (g.push || 0) * Math.min(1, (m.n / N) * 1.6));
+      guns.wound(
+        f,
+        g.dmg * m.n,
+        m.q.dir,
+        N > 1 && m.q.part === 'head' ? 'body' : m.q.part,
+        true,
+        (g.push || 0) * Math.min(1, (m.n / N) * 1.6),
+      );
       audio.hit('flesh', m.q.at);
-      hitMark(!was && !!f.down);
+      const top = m.q.part === 'head' && N < 2 && !was;
+      hitMark(!was && !!f.dead, top);
+      if (top) {
+        audio.hit('splat', m.q.at);
+        guns.blood.hit(m.q.at, m.q.dir, 2);
+      }
     }
     if (car) {
       autos.api.hurt(car.o, (g.car ?? (g.auto ? 1.8 : 3)) * cars);
@@ -1108,7 +1165,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   }
   // ствол в руках: от первого лица свой, от третьего в кисти персонажа
   const gunView = (on) => {
-    const k = mode > 6 && on ? mode : 0;
+    const k = shoots(mode) && on ? mode : 0;
     if (vm && vm.k !== k) {
       api.hero().gunO = null;
       vm.removeFromParent();
@@ -1124,6 +1181,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       rig.add(vm);
       hm = guns.model(k);
     }
+    if (GUN[k].rocket) { for (const m of [vm, hm]) m.geometry = guns.shape(A[k].mag && loadT <= 0 ? k : k + 'e'); }
     api.hero().gunO = hm;
     hm.visible = !first && (!api.seat() || (api.hero().aimK || 0) > 0.05);
     vm.visible = first && !(GUN[k].scope && zoom > 0.6);
@@ -1146,10 +1204,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       run = api.speed() > 3.6 && !trig && rec <= 0 && !api.seat() ? 1 : 0;
     gunArms.r = (gunArms.r || 0) + (run - (gunArms.r || 0)) * 0.12;
     const q = gunArms.r * (1 - z);
+    const T = GUN[mode].rocket; // труба лежит на плече: дальше вбок, прицел слева от неё
     vm.position.set(
-      (L ? 0.12 : 0.125) * (1 - z),
-      (L ? -0.135 : -0.115) * (1 - z) - GUN[mode].eye * z + sway - dn * 0.09 - q * 0.04,
-      (L ? -0.34 : -0.4) + rec * (L ? 0.035 : 0.03),
+      (T ? 0.215 : L ? 0.12 : 0.125) * (1 - z) + (T ? 0.045 * z : 0),
+      (T ? -0.19 : L ? -0.135 : -0.115) * (1 - z) - GUN[mode].eye * z + sway - dn * 0.09 - q * 0.04,
+      (T ? -0.43 : L ? -0.34 : -0.4) + rec * (L ? 0.035 : 0.03),
     );
     vm.rotation.set(rec * (L ? 0.03 : 0.11) - dn * 0.45 - q * 0.35, q * 0.5, dn * 0.5);
     const [a, b] = arms,
@@ -1171,17 +1230,18 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     } else fpTo(a, -1, g(-0.02, -0.026 - dn * 0.11, 0.002), at(hA, 0.36, 0.36, -0.95), at(hU, 0.08, 1, 0.4), true);
   };
   const H0 = () => api.hero().hand;
-  let t0 = 0;
+  let t0 = 0, toldC4 = false;
+  const bombs = {};
   const hands = {
     // прицел оптический: 0 нет, 1 глаз у окуляра
     get scope() {
-      return first && mode > 6 && GUN[mode].scope ? clamp((zoom - 0.55) / 0.35, 0, 1) : 0;
+      return first && shoots(mode) && GUN[mode].scope ? clamp((zoom - 0.55) / 0.35, 0, 1) : 0;
     },
     get narrow() {
-      return mode > 6 ? GUN[mode].zoom * zoom * (GUN[mode].scope && !first ? 0.5 : 1) : 0;
+      return shoots(mode) ? GUN[mode].zoom * zoom * (GUN[mode].scope && !first ? 0.5 : 1) : 0;
     },
     get slow() {
-      return zoom * (mode > 6 && GUN[mode].scope && first ? 0.84 : 0.45);
+      return zoom * (shoots(mode) ? (GUN[mode].scope && first ? 0.84 : 0.45) : 0);
     },
     buy(k, gun, n) { // из магазина: ствол с полным магазином либо патроны
       const s = A[k], g = GUN[k];
@@ -1198,9 +1258,13 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       show();
     },
     trig(v) {
-      trig = v && mode > 6;
+      trig = v && shoots(mode);
     },
     aimOn(v) {
+      if (mode === 17) {
+        if (v) press();
+        return;
+      }
       zoomOn = v && mode > 6;
     },
     get zoom() {
@@ -1264,6 +1328,19 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       boomer = b;
       loose = l;
       guns = g;
+      charges = hands.charges = makeCharges({
+        scene,
+        M: g.M,
+        world,
+        autos,
+        life,
+        audio,
+        boom: b,
+        trace,
+        cast: g.cast,
+        mateRay,
+        api,
+      });
     },
     scorch: (at, nr, s) => burnt(at, nr, s, true),
     brew() {
@@ -1327,8 +1404,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     },
     dress: buildArms,
     pick(i) {
-      if (i > 6 && !A[i].own) {
-        api.say(`${GUN[i].name}: ${i === 8 ? 'забери у мусоров или купи' : 'купи'} в оружейном за гаражами`);
+      if (i > 6 && !hands.has(i)) {
+        api.say(`${GUN[i].name}: ${i === 8 ? 'забери у патруля или купи' : 'купи'} в оружейном за гаражами`);
         return;
       }
       trig = zoomOn = false;
@@ -1382,7 +1459,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       : m === 4
       ? bag.molotov > 0
       : m > 6
-      ? A[m].own
+      ? A[m].own || (m === 17 && !!charges?.placed)
       : true),
     fruitModel: () => new THREE.Mesh(appleG.clone().translate(0, -0.075, 0), appleM),
     // вещь отдельно от рук: для картинок в карманах
@@ -1437,7 +1514,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         const m = SLOTS[k];
         if (
           typeof m !== 'number' || (m === 1 && !have1()) || (m === 3 && !bag.petard && !bag.bomb) ||
-          (m === 4 && !bag.molotov) || (m > 6 && !A[m].own)
+          (m === 4 && !bag.molotov) || (m > 6 && !hands.has(m))
         ) continue;
         hands.pick(m);
         return;
@@ -1453,8 +1530,19 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         return;
       }
       if (api.talk.on) api.talk.close();
-      if (mode > 6) {
+      if (shoots(mode)) {
         trig = true;
+        return;
+      }
+      if (GUN[mode]?.toss) {
+        if (!A[mode].ammo) {
+          if (mode === 17) press();
+          return;
+        }
+        sw = side = 1;
+        hitAt = 0.13;
+        cool = GUN[mode].cd;
+        if (mode !== 17) audio.hit(mode === 18 ? 'match' : 'pin', api.eye());
         return;
       }
       if (mode > 1 && mode < 5 && !lit) {
@@ -1465,22 +1553,59 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
       sw = 1;
       side = mode ? 1 : -side;
-      hitAt = mode === 5 ? 0.15 : mode ? 0.1 : 0.13;
-      cool = mode === 5 ? 0.5 : mode === 6 ? 0.34 : mode ? 0.45 : 0.32;
+      hitAt = mode === 5 ? 0.21 : mode ? 0.1 : 0.13;
+      cool = mode === 5 ? 0.52 : mode === 6 ? 0.34 : mode ? 0.45 : 0.32;
       if (!mode || mode >= 5) api.event([3, 0]);
+    },
+    // что держит другой игрок: ствол опущен, бита в двух руках, остальное в правой
+    wear(q, k) {
+      q.item = k;
+      q.toy?.removeFromParent();
+      q.toy = null;
+      q.hold = 0;
+      const gun = shoots(k);
+      if (q.gunM && q.gunM.k !== k) {
+        q.gunM.removeFromParent();
+        q.gunM = null;
+      }
+      q.gun = gun ? k : 0;
+      if (gun) {
+        if (!q.gunM) {
+          q.gunM = q.gunO = guns.model(k);
+          q.gunM.k = k;
+        }
+        q.gunM.visible = true;
+      } else if (k) {
+        q.toy = hands.thing(k);
+        seat(q.toy, ...SEAT[k]);
+        q.hand.add(q.toy);
+        q.hold = k;
+        q.auto = true;
+      }
     },
     // событие от другого игрока
     remote(e, o) {
+      if (e[0] > 16) {
+        charges?.remote(e, o);
+        if (e[0] === 17) {
+          o.hero.auto = true;
+          o.hero.arm = 1;
+        }
+        if (e[0] !== 18 || e.length < 8 || !e.every(Number.isFinite)) return;
+        e = [9, 15, ...e.slice(2, 5), e[2] + e[5] * 3, e[3] + e[6] * 3, e[4] + e[7] * 3];
+      }
       if (e[0] === 9) {
-        const k = GUN[e[1]] ? e[1] : 7, q = o.hero;
+        const k = shoots(e[1]) ? e[1] : 7, q = o.hero;
         if (e.length < 8 || !e.slice(2, 8).every(Number.isFinite)) return;
-        guns?.remote(
-          k,
-          V(e[2], e[3], e[4]),
-          V(e[5], e[6], e[7]),
-          e[9] && e[9] === api.tag() ? clamp(+e[8] || 0, 0, GUN[k].pel ? 10 : 4) : 0,
-          o,
-        );
+        if (k !== 15) {
+          guns?.remote(
+            k,
+            V(e[2], e[3], e[4]),
+            V(e[5], e[6], e[7]),
+            e[9] && e[9] === api.tag() ? clamp(+e[8] || 0, 0, GUN[k].pel ? 10 : 8) : 0,
+            o,
+          );
+        }
         q.gun = k;
         q.aim = true;
         q.aimA = Math.atan2(e[5] - e[2], e[7] - e[4]);
@@ -1501,6 +1626,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         }
         q.gunM.visible = true;
         q.gunT = setTimeout(() => {
+          if (q.gun === q.item) return; // так и держит
           q.gun = 0;
           if (q.gunM) q.gunM.visible = false;
         }, 9000);
@@ -1565,7 +1691,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         show();
       }
       if (!on) trig = false;
-      if (mode > 6 && trig && cool <= 0 && loadT <= 0) {
+      if (shoots(mode) && trig && cool <= 0 && loadT <= 0) {
         fire();
         if (!GUN[mode].auto) trig = false;
       }
@@ -1595,7 +1721,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         }
       }
       if (sw > 0) {
-        sw = Math.max(0, sw - dt * 3.1);
+        sw = Math.max(0, sw - dt * (mode === 5 ? 2.3 : 3.1));
         if (hitAt > 0) {
           hitAt -= dt;
           if (hitAt <= 0) {
@@ -1603,7 +1729,25 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
             else {
               api.dir(dir);
               eye.copy(api.eye()).addScaledVector(dir, 0.45);
-              if (mode === 4 && lit) {
+              const T = GUN[mode]?.toss;
+              if (T && A[mode].ammo) {
+                const v = life.ride?.car ? life.ride : null;
+                charges.toss(
+                  mode,
+                  eye.clone(),
+                  V(dir.x * T.v + (v?.vx || 0), dir.y * T.v + T.up, dir.z * T.v + (v?.vz || 0)),
+                );
+                audio.hit('swing', eye);
+                if (!--A[mode].ammo && mode !== 17) {
+                  A[mode].own = false;
+                  mode = 0;
+                }
+                if (mode === 17 && !toldC4) {
+                  toldC4 = true;
+                  api.say(api.touch ? 'рвануть: кнопка с молнией' : 'рвануть: правая кнопка мыши или R');
+                }
+                show();
+              } else if (mode === 4 && lit) {
                 lit = 0;
                 launch('molotov', eye, V(dir.x * 14, dir.y * 14 + 1.7, dir.z * 14));
                 bag.molotov--;
@@ -1646,10 +1790,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         }
       }
       const H = api.hero();
-      H.arm = sw > 0 ? Math.sin(Math.min(1, (1 - sw) * 1.7) * Math.PI) : 0;
+      H.arm = sw <= 0 ? 0 : mode ? Math.sin(Math.min(1, (1 - sw) * 1.7) * Math.PI) : jab(1 - sw);
+      H.swE = sw > 0 ? 1 - sw : 0;
       H.side = side;
-      H.hold = mode && mode < 7 && on ? mode : 0;
-      H.gun = mode > 6 && on ? mode : 0;
+      H.hold = mode && !shoots(mode) && on ? mode : 0;
+      H.gun = shoots(mode) && on ? mode : 0;
       H.pit = api.pitch();
       if (rec > 0.8) {
         hotT = 1.4;
@@ -1686,8 +1831,27 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       nails.visible = bag.nbat > 0;
       pet.geometry = bag.bomb ? bigG : petG;
       knife.visible = on && mode === 6;
-      const parent = first ? arms[1].userData.wide(mode === 1 || mode === 4) : H.hand;
-      for (const o of [held, match, pet, mol, bat, knife]) if (o.parent !== parent) parent.add(o);
+      const TS = GUN[mode]?.toss;
+      for (const k of [16, 17, 18]) {
+        const m = bombs[k];
+        if (m) m.visible = on && mode === k && A[k].ammo > 0 && !(sw > 0 && hitAt <= 0) && !(cool > 0.12);
+      }
+      if (TS && !bombs[mode]) {
+        bombs[mode] = guns.model(mode);
+        bombs[mode].frustumCulled = false;
+      }
+      if (TS && zoomOn && on && !TS.stick) {
+        api.dir(dir);
+        charges.arc(
+          tmp.copy(api.eye()).addScaledVector(dir, 0.45).clone(),
+          V(dir.x * TS.v, dir.y * TS.v + TS.up, dir.z * TS.v),
+        );
+      } else charges?.arc(null);
+      charges?.update(dt, t);
+      const parent = first ? arms[1].userData.wide(mode === 1 || mode === 4 || mode > 15) : H.hand;
+      for (const o of [held, match, pet, mol, bat, knife, ...Object.values(bombs)]) {
+        if (o.parent !== parent) parent.add(o);
+      }
       if (mode !== lastM) {
         if (lastM >= 0) swap = 1;
         lastM = mode;
@@ -1704,7 +1868,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         for (const a of arms) {
           const s = a.userData.s,
             act = s === side && sw > 0,
-            k = act ? Math.sin(Math.min(1, (1 - sw) * 1.7) * Math.PI) : 0,
+            k = act ? (mode ? Math.sin(Math.min(1, (1 - sw) * 1.7) * Math.PI) : jab(1 - sw)) : 0,
             hold = mode > 0;
           a.visible = true;
           const lazy = hold && s < 0 ? (act ? 0 : 1) : hold ? 0 : act ? 0 : calm,
@@ -1723,14 +1887,13 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
             a.rotation.x += lazy * 0.16 + run1 * step * 0.22;
             a.rotation.z += s * lazy * 0.1;
           }
-          if (mode === 5 && s > 0) {
-            const e = act ? 1 - sw : 0,
-              w = act
-                ? (e < 0.3 ? -e / 0.3 * 0.5 : -0.5 + Math.min(1, (e - 0.3) / 0.25) * 2.1 - Math.max(0, e - 0.6) * 4)
-                : 0;
-            a.position.x = 0.26 - Math.max(0, w) * 0.2;
-            a.rotation.set(-0.55 - Math.max(0, w) * 0.75, 0.1, -0.15 + w * 0.95);
-          } else if (mode === 6 && s > 0) {
+          if (!mode && !act && sw > 0) { // вторая рука прикрывает
+            const g = Math.sin(Math.min(1, (1 - sw) * 1.4) * Math.PI);
+            a.position.x -= s * 0.05 * g;
+            a.position.y += 0.07 * g;
+            a.rotation.x += 0.25 * g;
+          } else if (!mode && act) a.rotation.y -= s * 0.35 * Math.max(0, k); // кулак доворачивает
+          if (mode === 6 && s > 0) {
             a.position.set(0.24 - k * 0.15, -0.25 + k * 0.12, -0.4 - k * 0.3);
             a.rotation.set(-0.72 - k * 0.72, 0.12, 0.2 - k * 0.12);
           }
@@ -1740,7 +1903,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
           }
         }
       }
-      if (first && mode > 0 && mode < 7 && !life.load) { // вещь в правой руке: большой палец вверх, рукоятка вдоль ладони
+      if (first && mode > 0 && !shoots(mode) && !life.load) { // вещь в правой руке: большой палец вверх, рукоятка вдоль ладони
         const a = arms[1],
           act = side > 0 && sw > 0,
           e = act ? 1 - sw : 0,
@@ -1750,13 +1913,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
           rn = clamp((api.speed() - 3.2) / 2, 0, 1),
           bob = Math.sin(t * 1.7) * 0.004 + Math.abs(st) * 0.012 * V1 + st * rn * 0.04;
         if (mode === 5) {
-          const w = act
-              ? (e < 0.3 ? (-e / 0.3) * 0.5 : -0.5 + Math.min(1, (e - 0.3) / 0.25) * 2.1 - Math.max(0, e - 0.6) * 4)
-              : 0,
-            q = Math.max(0, w);
-          hG.set(0.17 - q * 0.1, -0.19 + bob + q * 0.03, -0.46 - q * 0.12);
-          hA.set(-0.2 - q * 0.2, 0.42 - q * 0.2, -0.86);
-          hU.set(0.16 - w * 0.9, 0.95 - q * 0.42, 0.12 - q * 0.75);
+          swingBat('eye', e, hG, hU);
+          hG.y += bob;
+          across(hA.set(0.35, 0.45, -0.8), hU, -1);
+          fpTo(arms[0], -1, tmp.copy(hG).addScaledVector(hU, -BATGAP), hA, hU, false);
+          across(hA.set(-0.25, 0.45, -0.85), hU, 1);
         } else if (mode === 6) {
           hG.set(0.2 - k * 0.12, -0.2 + bob + k * 0.09, -0.42 - k * 0.28);
           hA.set(-0.2, 0.3 + k * 0.25, -0.9);
@@ -1766,11 +1927,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
           hA.set(-0.2, 0.3 + k * 0.15, -0.9);
           hU.set(-0.1, 1, 0.12 + k * 0.4 - k * k * 0.9);
         }
-        fpTo(a, 1, hG, hA, hU, mode === 1 || mode === 4);
+        fpTo(a, 1, hG, hA, hU, mode === 1 || mode === 4 || mode > 15);
       }
       if (first) gunArms(t);
       {
-        const o = [null, held, match, pet, mol, bat, knife][mode], q = SEAT[mode];
+        const o = [null, held, match, pet, mol, bat, knife][mode] || bombs[mode], q = SEAT[mode];
         if (o && q) seat(o, ...q);
       }
       for (let i = fly.length - 1; i >= 0; i--) {

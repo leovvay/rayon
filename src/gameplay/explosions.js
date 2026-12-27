@@ -323,35 +323,27 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     b.w.set(0, 0, 0);
     if (o.live) o.live.wheels[i].visible = false;
   }
-  function explode(o, mine = true, quiet = false) {
-    if (o.wreck) return;
-    const driver = life.ride === o;
-    o.wreck = true;
-    o.burning = false;
-    o.hp = 0;
-    autos.promote(o);
-    const c = autos.W(o, 0.3, 0.7, 0), y = o.pos.y;
-    if (mine && !quiet) api.event([8, o.id]);
+  // огненный шар: c середина, y земля под ним, k размер (машина 1, граната меньше)
+  function fireball(c, y, k = 1) {
     audio.hit('bigboom', c);
-    audio.hit('glass', c);
-    flash(c, 15, 0.42);
+    flash(c, 15 * k, 0.42);
     api.flash(Math.hypot(api.p.x - c.x, api.p.z - c.z));
-    for (let i = 0; i < (lite ? 20 : 44); i++) {
-      const a = r() * 6.28, v = r.range(1, 8), s = r.range(0.7, 1.5);
+    for (let i = 0; i < (lite ? 20 : 44) * k; i++) {
+      const a = r() * 6.28, v = r.range(1, 8) * k, s = r.range(0.7, 1.5) * k;
       puff(
         FIRE,
         c.x + Math.cos(a) * 0.8,
         c.y + r.range(0, 0.8),
         c.z + Math.sin(a) * 0.8,
         Math.cos(a) * v,
-        r.range(1.5, 9),
+        r.range(1.5, 9) * k,
         Math.sin(a) * v,
         s,
         s * r.range(1.8, 3),
         r.range(0.45, 1.15),
       );
     }
-    for (let i = 0; i < (lite ? 12 : 30); i++) {
+    for (let i = 0; i < (lite ? 12 : 30) * k; i++) {
       const a = r() * 6.28, v = r.range(0.4, 3.4);
       puff(
         SMOKE,
@@ -362,15 +354,15 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
         r.range(1.6, 6),
         Math.sin(a) * v,
         r.range(0.9, 1.7),
-        r.range(3, 6),
+        r.range(3, 6) * k,
         r.range(2.4, 5.5),
       );
     }
     for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * 6.28, v = r.range(7, 11);
+      const a = (i / 18) * 6.28, v = r.range(7, 11) * k;
       puff(DUST, c.x, y + 0.3, c.z, Math.cos(a) * v, 0.5, Math.sin(a) * v, 0.5, 2.6, r.range(0.7, 1.4));
     }
-    for (let i = 0; i < (lite ? 30 : 80); i++) {
+    for (let i = 0; i < (lite ? 30 : 80) * k; i++) {
       const a = r() * 6.28, v = r.range(3, 15);
       puff(
         SPARK,
@@ -386,6 +378,33 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
         9,
       );
     }
+  }
+  // взрыв сам по себе: граната, шашки, ракета. direct: машина, которой досталось в упор
+  function burst(at, { R = 7, k = 1, mine = true, direct = null, air = false } = {}) {
+    const y = world.height(at.x, at.z, at.y + 0.3), c = V(at.x, at.y + 0.15, at.z);
+    fireball(c, air ? at.y - 0.6 : y, clamp(R / 8.5, 0.6, 1.25));
+    fx.burst(c, 46, { color: '#2a2622', spread: [0.3, 0.1, 0.3], vel: [0, 5, 0], kick: 6, size: 0.06 });
+    if (at.y - y < 1.2) scorch(at.x, at.z, R * 0.75, y);
+    const near = [];
+    for (const o of autos.cars) {
+      if (!o.wreck && (o === direct || gap(o, c) < 1.1 * k)) near.push(o);
+    }
+    blast(c, R, k, mine);
+    // машину в упор рвёт сразу, соседние догорают сами
+    near.forEach((o, i) => setTimeout(() => explode(o, mine, !mine), 90 + i * 160));
+    return near.length;
+  }
+  function explode(o, mine = true, quiet = false) {
+    if (o.wreck) return;
+    const driver = life.ride === o;
+    o.wreck = true;
+    o.burning = false;
+    o.hp = 0;
+    autos.promote(o);
+    const c = autos.W(o, 0.3, 0.7, 0), y = o.pos.y;
+    if (mine && !quiet) api.event([8, o.id]);
+    fireball(c, y);
+    audio.hit('glass', c);
     fx.burst(c, 60, { color: '#aebcbc', spread: [1, 0.4, 1], vel: [0, 3, 0], kick: 7, size: 0.04 });
     fx.burst(c, 60, { color: '#1c1a18', spread: [0.8, 0.3, 0.8], vel: [0, 4, 0], kick: 6, size: 0.09 });
     for (const [u, w] of [[o.S.f - 0.5, 0], [0, -o.S.W], [0, o.S.W], [o.S.r + 0.5, 0], [0.9, o.S.W], [-0.9, -o.S.W]]) {
@@ -545,6 +564,9 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
   const boom = {
     molotov,
     explode,
+    burst,
+    flash,
+    kinds: { FIRE, SMOKE, STEAM, SPARK, DUST },
     blast,
     hurt,
     ignite,
