@@ -1,6 +1,6 @@
 import { LAMPS } from './daytime.js';
 import * as THREE from 'three';
-import { box, merge, paint, rng, rod } from '../core/utils.js';
+import { box, merge, paint, rng, rod, smooth } from '../core/utils.js';
 import { EXTRA } from '../core/config.js';
 import { smashList } from './smashable.js';
 
@@ -151,12 +151,59 @@ export function buildProps(scene, D, M, world, G, info) {
   const urn = () => [box(0.4, 0.55, 0.4, 0, 0.27, 0, '#8b8983'), box(0.3, 0.02, 0.3, 0, 0.55, 0, '#111')];
   const bin = (
     c,
-  ) => [
-    box(1.15, 1.0, 0.8, 0, 0.72, 0, c),
-    box(1.22, 0.07, 0.9, 0, 1.25, 0, '#1a1d1c', 0.06),
-    box(1.28, 0.05, 0.05, 0, 1.12, 0.44, '#1a1d1c'),
-    ...[-0.45, 0.45].flatMap((a) => [-0.3, 0.3].map((b) => box(0.06, 0.18, 0.14, a, 0.1, b, '#0c0c0c'))),
-  ];
+  ) => { // пластиковый евроконтейнер: сужается книзу, рёбра, выпуклая крышка, колёса на вилках
+    const taper = (g) => {
+        const P = g.attributes.position;
+        for (let i = 0; i < P.count; i++) {
+          const k = 0.84 + 0.16 * smooth(0.2, 1.2, P.getY(i));
+          P.setX(i, P.getX(i) * k);
+          P.setZ(i, P.getZ(i) * k);
+        }
+        g.computeVertexNormals();
+        return g;
+      },
+      k = new THREE.Color(c),
+      lid = '#' + k.clone().multiplyScalar(0.72).getHexString(),
+      rib = '#' + k.clone().multiplyScalar(1.35).getHexString(),
+      L = [
+        taper(box(1.2, 0.98, 0.84, 0, 0.71, 0, c)),
+        box(1.3, 0.055, 0.94, 0, 1.2, 0, rib),
+        box(1.32, 0.03, 0.96, 0, 1.165, 0, lid),
+        rod([-0.6, 1.24, -0.46], [0.6, 1.24, -0.46], 0.022, lid),
+      ];
+    for (let i = 0; i < 6; i++) { // крышка дугой
+      const a = -1 + (i + 0.5) / 3;
+      L.push(box(1.24, 0.03, 0.17, 0, 1.31 - a * a * 0.075, a * 0.4, lid, a * 0.34));
+    }
+    for (const x of [-0.62, 0.62]) L.push(box(0.03, 0.07, 0.8, x * 0.985, 1.25, 0, lid));
+    for (const x of [-0.42, -0.14, 0.14, 0.42]) {
+      for (const z of [-0.425, 0.425]) L.push(taper(box(0.05, 0.8, 0.03, x, 0.74, z, rib)));
+      L.push(box(0.035, 0.02, 0.7, x, 1.335, 0, rib));
+    }
+    for (const s of [-1, 1]) {
+      for (const z of [-0.2, 0.2]) L.push(taper(box(0.03, 0.8, 0.05, s * 0.605, 0.74, z, rib)));
+      L.push(rod([s * 0.62, 1.1, 0], [s * 0.72, 1.1, 0], 0.03, '#8f9291'));
+      L.push(rod([s * 0.3 - 0.16, 1.27, 0.5], [s * 0.3 + 0.16, 1.27, 0.5], 0.014, lid));
+      for (const z of [-0.28, 0.28]) {
+        L.push(
+          box(0.09, 0.1, 0.1, s * 0.4, 0.205, z, '#7b7e7d'),
+          paint(
+            new THREE.CylinderGeometry(0.085, 0.085, 0.045, 16).rotateZ(Math.PI / 2).translate(s * 0.4, 0.085, z),
+            '#121212',
+          ),
+          paint(
+            new THREE.CylinderGeometry(0.035, 0.035, 0.052, 10).rotateZ(Math.PI / 2).translate(s * 0.4, 0.085, z),
+            '#8f9291',
+          ),
+        );
+      }
+    }
+    L.push(
+      taper(box(0.3, 0.2, 0.012, -0.28, 0.86, 0.424, '#b9b6a8')),
+      taper(box(0.22, 0.012, 0.014, -0.28, 0.88, 0.428, '#4a4a46')),
+    );
+    return L;
+  };
   const blue = () => {
     const c = '#27407e', P = [-0.17, 0, 0.17].map((z) => box(1.9, 0.045, 0.12, 0, 0.46, z, c));
     for (const h of [0.72, 0.92]) P.push(box(1.9, 0.11, 0.035, 0, h, -0.3 - (h - 0.72) * 0.3, c, -0.25));

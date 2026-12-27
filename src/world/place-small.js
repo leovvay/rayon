@@ -36,7 +36,7 @@ export async function placeSmall(
     const v = new THREE.Vector3(-1.75, 0, 7.4).applyMatrix4(p.m),
       q = new THREE.Vector3(-0.78, 0, 2.72).applyMatrix4(p.m),
       f = Math.atan2(p.m.elements[8], p.m.elements[10]);
-    bins.push([v.x, v.z, f + r.range(-0.2, 0.2), '#1b1e20']);
+    bins.push([v.x, v.z, f + r.range(-0.2, 0.2), '#33383a']);
     real.pot(q.x, q.z, f);
   });
   for (const p of porches) {
