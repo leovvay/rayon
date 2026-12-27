@@ -2,12 +2,12 @@ import * as THREE from 'three';
 
 // Дальним людям столько треугольников не нужно. Вершины остаются общими, меняется только список треугольников:
 // всё, что попало в одну клетку сетки, сливается в одну точку, а схлопнувшиеся треугольники выбрасываются.
-// done: полная модель → грубая, fineOf: грубая → полная. На самой фигуре ничего не храним: при копировании
+// done: полная модель → грубые по ступеням, fineOf: грубая → полная. На самой фигуре ничего не храним: при копировании
 // тела userData превращается в обычный текст, и модель теряется
 const done = new WeakMap(), fineOf = new WeakMap(), queue = [];
-const CELL = 0.034;
+const CELL = [0, 0.017, 0.034]; // ступени: 1 с нескольких метров, 2 вдали
 
-export function coarse(geo, size = CELL) {
+export function coarse(geo, size = CELL[2]) {
   const P = geo.attributes.position, n = P.count, src = geo.index?.array;
   const cell = new Map(), to = new Uint32Array(n);
   for (let i = 0; i < n; i++) {
@@ -30,31 +30,35 @@ export function coarse(geo, size = CELL) {
   g.boundingBox = geo.boundingBox;
   return g;
 }
+export const fine = (g) => fineOf.get(g) || g;
 
-// переключить фигуру: вблизи полная, вдали грубая. Грубая считается по одной детали за кадр
+// переключить фигуру: 0 полная, 1 полегче, 2 грубая. Грубая считается по одной детали за кадр
 export function detail(group, far) {
+  const step = +far;
   let ready = true;
   group.traverse((m) => {
     if (!m.isMesh || m.isInstancedMesh || m.geometry.groups.length || m.geometry.morphAttributes.position) return;
-    const fine = fineOf.get(m.geometry) || m.geometry;
-    if (!far) {
-      m.geometry = fine;
+    const full = fine(m.geometry);
+    if (!step) {
+      m.geometry = full;
       return;
     }
-    if (fine.attributes.position.count < 900) return;
-    const g = done.get(fine);
+    if (full.attributes.position.count < 900) return;
+    const g = done.get(full)?.[step];
     if (g) m.geometry = g;
     else {
       ready = false;
-      if (!queue.includes(fine)) queue.push(fine);
+      if (!queue.some((q) => q[0] === full && q[1] === step)) queue.push([full, step]);
     }
   });
   return ready;
 }
 export function lodStep() {
-  const g = queue.shift();
-  if (!g || done.has(g)) return;
-  const q = coarse(g);
-  done.set(g, q);
+  const [g, step] = queue.shift() || [];
+  if (!g || done.get(g)?.[step]) return;
+  // лицо и маска с рисунком: вблизи клетка мельче, иначе рисунок смажется
+  const q = coarse(g, step === 1 && g.attributes.uv ? 0.01 : CELL[step]);
+  if (!done.has(g)) done.set(g, []);
+  done.get(g)[step] = q;
   if (q !== g) fineOf.set(q, g);
 }

@@ -72,8 +72,12 @@ export function makeMaterials(T) {
       ${soft ? 'base = mix(vec3(.43), base, .5);' : ''}
       vec3 c = base * diffuseColor.rgb ${plaster ? '' : '* 2.3'};
       c *= mix(.74, 1.12, n1) * mix(.9, 1.06, n2);
-      float st = texture2D(tN, vec2(uv.x * .9, uv.y * .035)).r;
-      c *= 1. - ${plaster || soft ? '.12' : '.26'} * smoothstep(.52, .86, st) * smoothstep(.35, .7, n1 + .1);
+      // дождевые потёки: у каждой плиты свои, разной ширины, гуще под верхним швом
+      float sx = uv.x + (n2 - .5) * .22${plaster ? '' : ' + vSeed * 9.'};
+      float st = texture2D(tN, vec2(sx * .19, uv.y * .045)).r * .62 + texture2D(tN, vec2(sx * .53, uv.y * .07 + .3)).g * .38;
+      c *= 1. - ${plaster || soft ? '.12' : '.2'} * smoothstep(.5, .74, st) * smoothstep(.3, .7, n1 + .1) * ${
+        plaster ? '1.' : 'mix(.3, 1., smoothstep(vS.y * .15, vS.y, vP.y + (n3 - .5) * .6))'
+      };
       if (vO.z > vO.x && vRev < .5) {
         float cx = min(abs(vP.x - vO.x), abs(vP.x - vO.z));
         float drip = smoothstep(vO.y + .02, vO.y - .04, vP.y) * smoothstep(.2, .0, cx + (n3 - .5) * .16) * smoothstep(-.4, vO.y, vP.y);
