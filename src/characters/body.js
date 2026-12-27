@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drain } from '../core/bits.js';
 import { canvas, clamp, lerp, rng, smooth, thin, tileNoise } from '../core/utils.js';
 
 // Тело чувака лепится как из глины: формула расстояния до поверхности, по ней сетка, складки и мягкие веса костей.
@@ -472,7 +473,8 @@ export const sneakerPart = (
   : [1, 0, 0]);
 
 // ── сетка по формуле ──
-export function skinOf(f, lo, hi, h, { ao = null, col = null } = {}) {
+export const skinOf = (...a) => drain(skinSteps(...a));
+export function* skinSteps(f, lo, hi, h, { ao = null, col = null } = {}) {
   const n = [0, 1, 2].map((i) => Math.ceil((hi[i] - lo[i]) / h) + 1),
     [nx, ny, nz] = n,
     D = new Float32Array(nx * ny * nz),
@@ -492,6 +494,7 @@ export function skinOf(f, lo, hi, h, { ao = null, col = null } = {}) {
         }
       }
     }
+    yield;
   }
   const id = new Int32Array(nx * ny * nz).fill(-1),
     P = [],
@@ -521,6 +524,7 @@ export function skinOf(f, lo, hi, h, { ao = null, col = null } = {}) {
         P.push(lo[0] + (i + X / q) * h, lo[1] + (j + Y / q) * h, lo[2] + (k + Z / q) * h);
       }
     }
+    if (k % 6 === 5) yield;
   }
   const quad = (a, b, c, d, flip) => {
     if (a < 0 || b < 0 || c < 0 || d < 0) return;
@@ -542,6 +546,7 @@ export function skinOf(f, lo, hi, h, { ao = null, col = null } = {}) {
         }
       }
     }
+    if (k % 6 === 5) yield;
   }
   const N = new Float32Array(P.length),
     C = new Float32Array(P.length),
@@ -558,6 +563,7 @@ export function skinOf(f, lo, hi, h, { ao = null, col = null } = {}) {
       return l / (2 * e);
     };
   for (let i = 0; i < P.length; i += 3) {
+    if (i % 1500 === 1497) yield;
     let x = P[i], y = P[i + 1], z = P[i + 2];
     const l = grad(x, y, z), m = clamp(f(x, y, z) / Math.max(0.5, l), -h * 0.5, h * 0.5);
     x = P[i] -= g[0] * m;

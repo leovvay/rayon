@@ -56,6 +56,7 @@ import {
 } from './clothes.js';
 import { gloveOf, HATBASE, putOn } from './accessories.js';
 import { asset } from '../core/assets.js';
+import { fine } from '../render/lod.js';
 import { fit, joints } from './physique.js';
 import { grab, holdGun, holdThing, restFist } from './grip.js';
 export { loft } from '../core/utils.js';
@@ -505,6 +506,40 @@ const cordGeo = memo(() => { // шнурки капюшона лежат на г
   return merge(L);
 });
 
+// всё тяжёлое для этого вида заранее и кусочками, потом makeHero собирает готовое
+export function* warmHero(src) {
+  const look = cleanLook(src),
+    hatK = HATS[look[13]][2],
+    HD = hatK ? 1 : HEADS[look[0]][1],
+    hk = look[12] ? TEES[look[12]][2] : HOODS[look[1]][2],
+    pk = PANTS[look[2]][2],
+    shoe = SHOES[look[11]]?.[3],
+    bd = look[9] - 3,
+    G = parts();
+  if (!hk) topMat(HOODS[look[1]][1]);
+  yield;
+  if (!pk) legMat(PANTS[look[2]][1]);
+  yield;
+  if (shoe) yield* shoeOf.steps(shoe);
+  shoeGeo(look[11]);
+  yield;
+  const top = hk ? yield* coatGeo.steps(hk) : G.top;
+  yield;
+  fit(top, bd);
+  yield;
+  const leg = pk ? yield* legGeo.steps(pk) : G.leg;
+  yield;
+  fit(leg, bd);
+  if (shortTee(hk)) {
+    const a = yield* armGeo.steps();
+    yield;
+    fit(a, bd);
+  }
+  yield;
+  if (!HD) maskGeo();
+  else if (HD.hat === 'hood') upGeo();
+  yield;
+}
 const USE = new Map(); // сколько персонажей носят это лицо: ненужные картинки выкидываем
 export function makeHero(T, src = null) {
   const look = cleanLook(src),
@@ -628,7 +663,7 @@ export function makeHero(T, src = null) {
       o.hc = '#222222';
       mesh(upGeo(), hk ? gear(hk, 'up') : upMat(hc), head);
     }
-    own = personMaterial(o, false);
+    own = personMaterial(o, false, false, true);
     const hm = mesh(headOf(o.face, o.hat, long ? 2 : 0), own, head);
     if (HD[1] && hd.hat !== 'hood') hm.position.y = -0.03;
   }
@@ -818,7 +853,7 @@ export function makeHero(T, src = null) {
           aim = this.aimK || 0;
         if (!l.own) {
           const q = wd ? wide1(-s) : l.g0;
-          if (l.fs.geometry !== q) l.fs.geometry = q;
+          if (fine(l.fs.geometry) !== q) l.fs.geometry = q;
         }
         if (s === -1) grab(l.fs, 1, wd);
         else restFist(l.fs, s);

@@ -16,10 +16,12 @@ import {
   sandal,
   sandalPart,
   skinOf,
+  skinSteps,
   sneaker,
   teeOf,
   weigh,
 } from './body.js';
+import { slow } from '../core/bits.js';
 import { HOODS, PANTS, TEES } from './appearance.js';
 import { asset, bytes } from '../core/assets.js';
 
@@ -130,19 +132,19 @@ export function gear(k, kind) {
 export const gearInfo = () => [...store.values()].map((q) => [q.k, q.n, !!q.full, q.err || '']);
 
 const h = LITE ? 0.0175 : 0.0125,
-  coat = memo((long, collar, quilt) => {
+  coat = slow(function* (long, collar, quilt) {
     const f = jacketOf(long, collar, quilt), F = (x, y, z) => Math.min(f(x, y, z), y < 0.95 ? pants(x, y, z) : 1);
     return weigh(
-      skinOf(f, [-0.66, long ? 0.585 : 0.765, -0.24], [0.66, 1.6, 0.23], h, {
+      yield* skinSteps(f, [-0.66, long ? 0.585 : 0.765, -0.24], [0.66, 1.6, 0.23], h, {
         ao: { r: [[0.02, 0.3], [0.05, 0.32]], f: F },
       }),
       jacketW(long),
     );
   });
-const tee = memo((long) => {
+const tee = slow(function* (long) {
   const f = teeOf(long);
   return weigh(
-    skinOf(f, [-0.66, 0.765, -0.24], [0.66, 1.52, 0.23], h, {
+    yield* skinSteps(f, [-0.66, 0.765, -0.24], [0.66, 1.52, 0.23], h, {
       ao: {
         r: [[0.02, 0.3], [0.05, 0.32]],
         f: (x, y, z) => Math.min(f(x, y, z), y < 0.95 ? pants(x, y, z) : 1),
@@ -157,9 +159,12 @@ const flesh = (x, y, z) => {
   const w = Math.sin(x * 190 + y * 130) * Math.sin(y * 170 - z * 210);
   return [0.62 + w * 0.03, 0.36 + w * 0.025, 0.28 + w * 0.02];
 };
-export const armGeo = memo(() =>
-  weigh(skinOf(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.013 : 0.0095, { col: flesh }), bareW)
-);
+export const armGeo = slow(function* () {
+  return weigh(
+    yield* skinSteps(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.013 : 0.0095, { col: flesh }),
+    bareW,
+  );
+});
 export const armFp = memo(() =>
   skinOf(
     (x, y, z) => Math.max(Math.hypot(x, z) - 0.0285 - 0.014 * clamp(-y / 0.4, 0, 1), y - 0.012, -0.47 - y),
@@ -169,19 +174,25 @@ export const armFp = memo(() =>
     { col: flesh },
   )
 );
+const coatKind = (k, n = num(k)) =>
+  k[0] === 't' ? [tee, LSL.includes(n)] : [coat, LONG.includes(n), COLLAR.includes(n), QUILT.includes(n)];
 export const coatGeo = (k) => {
-  const n = num(k);
-  if (k[0] === 't') return tee(LSL.includes(n));
-  return coat(LONG.includes(n), COLLAR.includes(n), QUILT.includes(n));
+  const [f, ...a] = coatKind(k);
+  return f(...a);
 };
-const legs = memo((cargo) => {
+coatGeo.steps = (k) => {
+  const [f, ...a] = coatKind(k);
+  return f.steps(...a);
+};
+const legs = slow(function* (cargo) {
   const f = cargo ? pants : jeans;
   return weigh(
-    skinOf(f, [-0.31, 0.015, -0.18], [0.31, 1.06, 0.18], h, { ao: { r: [[0.02, 0.3], [0.05, 0.3]], f } }),
+    yield* skinSteps(f, [-0.31, 0.015, -0.18], [0.31, 1.06, 0.18], h, { ao: { r: [[0.02, 0.3], [0.05, 0.3]], f } }),
     pantsW,
   );
 });
 export const legGeo = (k) => legs(CARGO.includes(num(k)));
+legGeo.steps = (k) => legs.steps(CARGO.includes(num(k)));
 // нашивка на левом рукаве: тёмный прямоугольник на двух пуговицах, жёлтый круг со стрелкой
 const badgeG = memo(() => {
     const L = [
@@ -431,9 +442,9 @@ const SHOE = {
     0.6,
   ],
 };
-export const shoeOf = memo((k) => {
+export const shoeOf = slow(function* (k) {
   const [f, c] = SHOE[k] || SHOE[2];
-  return skinOf(f, [-0.075, -0.52, -0.115], [0.075, -0.25, 0.225], LITE ? 0.008 : 0.005, {
+  return yield* skinSteps(f, [-0.075, -0.52, -0.115], [0.075, -0.25, 0.225], LITE ? 0.008 : 0.005, {
     ao: { r: [[0.012, 0.32], [0.03, 0.22]], f },
     col: c,
   });

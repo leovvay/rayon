@@ -1882,8 +1882,9 @@ export function headGeometry(face, y, { hat = 'none', locks = 0, lite = false, n
   return merge(L);
 }
 const MATS = new Map();
-export function personMaterial(o, light, lite = false) {
-  const key = JSON.stringify(o) + light;
+// only: у игрока своя одежда, с этой картинки нужна одна голова
+export function personMaterial(o, light, lite = false, only = false) {
+  const key = JSON.stringify(o) + light + (only ? 'h' : '');
   if (MATS.has(key)) return MATS.get(key);
   const f = FACES[o.face], r = rng(f.seed * 97 + (light ? 1 : 0)), [c, g] = canvas(1024);
   paintFace(g, f, r);
@@ -1904,46 +1905,48 @@ export function personMaterial(o, light, lite = false) {
       g.fillRect(R0[0] + x, R0[1], 5, R0[3] - R0[1]);
       g.fillRect(R0[0] + x + 10, R0[1], 5, R0[3] - R0[1]);
     };
-  cloth(g, REG.torso, top, r, { k: TK, folds: TK === 'puffer' ? 6 : light ? 15 : 26 });
-  front(g, o, f, light);
-  if (light) {
-    half(REG.up, top, TK);
-    bare([REG.up[0], REG.up[1] + 150, REG.up[2], REG.up[3]]);
-    g.fillStyle = 'rgba(0,0,0,.4)';
-    g.fillRect(REG.up[0], REG.up[1] + 145, 186, 5);
-    bare(REG.low);
-    if (gran) {
-      const kc = o.cardi || '#6d5a4e';
-      cloth(g, REG.up, kc, r, { k: 'knit', folds: 6 });
-      cloth(g, REG.low, kc, r, { k: 'knit', folds: 6 });
-      const [x0, y0, x1, y1] = REG.torso, X = 256;
-      for (const s of [-1, 1]) {
-        cloth(g, s < 0 ? [x0, y0, X - 62, y0 + (y1 - y0) * 0.62] : [X + 62, y0, x1, y0 + (y1 - y0) * 0.62], kc, r, {
-          k: 'knit',
-          folds: 6,
-        });
+  if (!only) {
+    cloth(g, REG.torso, top, r, { k: TK, folds: TK === 'puffer' ? 6 : light ? 15 : 26 });
+    front(g, o, f, light);
+    if (light) {
+      half(REG.up, top, TK);
+      bare([REG.up[0], REG.up[1] + 150, REG.up[2], REG.up[3]]);
+      g.fillStyle = 'rgba(0,0,0,.4)';
+      g.fillRect(REG.up[0], REG.up[1] + 145, 186, 5);
+      bare(REG.low);
+      if (gran) {
+        const kc = o.cardi || '#6d5a4e';
+        cloth(g, REG.up, kc, r, { k: 'knit', folds: 6 });
+        cloth(g, REG.low, kc, r, { k: 'knit', folds: 6 });
+        const [x0, y0, x1, y1] = REG.torso, X = 256;
+        for (const s of [-1, 1]) {
+          cloth(g, s < 0 ? [x0, y0, X - 62, y0 + (y1 - y0) * 0.62] : [X + 62, y0, x1, y0 + (y1 - y0) * 0.62], kc, r, {
+            k: 'knit',
+            folds: 6,
+          });
+        }
       }
+    } else {
+      cloth(g, REG.up, top, r, { k: TK, folds: 9 });
+      cloth(g, REG.low, top, r, { k: TK, folds: 9 });
+      g.fillStyle = 'rgba(0,0,0,.45)';
+      g.fillRect(REG.low[0], REG.low[3] - 26, 186, 3);
     }
-  } else {
-    cloth(g, REG.up, top, r, { k: TK, folds: 9 });
-    cloth(g, REG.low, top, r, { k: TK, folds: 9 });
-    g.fillStyle = 'rgba(0,0,0,.45)';
-    g.fillRect(REG.low[0], REG.low[3] - 26, 186, 3);
-  }
-  if (light && o.dress && gran) {
-    cloth(g, REG.thigh, '#8f6b56', r, { k: 'wool', folds: 3 });
-    cloth(g, REG.calf, '#8f6b56', r, { k: 'wool', folds: 7 });
-  } else if (light && o.dress) {
-    bare(REG.thigh);
-    bare(REG.calf);
-  } else {
-    cloth(g, REG.thigh, o.leg, r, { k: o.lk || 'wool', folds: 8, dir: 1 });
-    cloth(g, REG.calf, o.leg, r, { k: o.lk || 'wool', folds: 13 });
-  }
-  if (o.stripe) {
-    for (const q of light ? [REG.thigh, REG.calf] : [REG.up, REG.low, REG.thigh, REG.calf]) {
-      stripe(q, 39);
-      stripe(q, 132);
+    if (light && o.dress && gran) {
+      cloth(g, REG.thigh, '#8f6b56', r, { k: 'wool', folds: 3 });
+      cloth(g, REG.calf, '#8f6b56', r, { k: 'wool', folds: 7 });
+    } else if (light && o.dress) {
+      bare(REG.thigh);
+      bare(REG.calf);
+    } else {
+      cloth(g, REG.thigh, o.leg, r, { k: o.lk || 'wool', folds: 8, dir: 1 });
+      cloth(g, REG.calf, o.leg, r, { k: o.lk || 'wool', folds: 13 });
+    }
+    if (o.stripe) {
+      for (const q of light ? [REG.thigh, REG.calf] : [REG.up, REG.low, REG.thigh, REG.calf]) {
+        stripe(q, 39);
+        stripe(q, 132);
+      }
     }
   }
   cloth(g, REG.hat, o.hc, r, { k: o.hat === 'scarf' ? 'flower' : o.hat === 'cap' ? 'wool' : 'knit', folds: 3 });
