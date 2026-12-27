@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { asset } from '../core/assets.js';
 import { canvas, clamp, tex } from '../core/utils.js';
+import { rigid } from '../world/terrain.js';
 import { ARMS, GUN } from './arsenal.js';
 
 // Карманы: что лежит, что с этим сделать, что из этого собрать. Плюс малая нужда, как в девяностых за гаражами.
@@ -161,13 +162,13 @@ const JUNK = [
   [1.2, 'rub', 4],
   [1.2, null, 0],
 ];
-export function makePack({ box, scene, world, hands, talk, life, audio, boom, net, api }) {
+export function makePack({ box, scene, world, hands, talk, life, audio, boom, net, guns, api }) {
   const bag = talk.bag;
   for (const k of KEYS) if (k !== 'bottle' && k !== 'molotov') bag[k] = bag[k] | 0;
   hands.slots.forEach((v, i) => {
     if (typeof v === 'string' && !THINGS[v]) hands.slots[i] = null;
   });
-  let on = false, sel = null;
+  let on = false, sel = null, tab = 'рюкзак', rot = 0, spin = null, view = null, seenKey = '';
   const p = api.p;
   const num = (k) => (k === 'bottle' ? hands.count : bag[k] | 0),
     add = (k, n) => {
@@ -307,9 +308,117 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       : id > 6 && hands.arms[id].own
       ? hands.arms[id].mag + hands.arms[id].ammo
       : '');
+  // ── на земле: стволы лежат сами, остальное в пакете ──
+  const ground = [], bagG = new THREE.BoxGeometry(0.2, 0.24, 0.13, 1, 2, 1).translate(0, 0.12, 0);
+  {
+    const a = bagG.attributes.position;
+    for (let i = 0; i < a.count; i++) if (a.getY(i) > 0.2) a.setXYZ(i, a.getX(i) * 0.86, a.getY(i), a.getZ(i) * 0.35);
+    bagG.computeVertexNormals();
+  }
+  const bagM = new THREE.MeshStandardMaterial({ color: '#a98a5e', roughness: 0.95 });
+  const lay = (id, n) => {
+    const a = api.yaw() + (Math.random() < 0.5 ? -1 : 1) * (1.3 + Math.random() * 0.6),
+      l = 0.9 + Math.random() * 0.5;
+    let x = p.x - Math.sin(a) * l, z = p.z - Math.cos(a) * l;
+    if (world.ray(p.x, p.z, x, z, p.y + 0.5) < 1) {
+      x = p.x;
+      z = p.z;
+    }
+    const was = ground.find((o) => o.id === id && Math.hypot(o.x - x, o.z - z) < 2.5 && Math.abs(o.y - p.y) < 1);
+    if (was) {
+      was.n += n;
+      was.t = 0;
+      return;
+    }
+    const m = new THREE.Mesh(bagG, bagM), y = world.height(x, z, p.y + 0.4);
+    m.position.set(x, y, z);
+    m.rotation.y = Math.random() * 6;
+    m.userData.live = true;
+    m.castShadow = true;
+    scene.add(rigid(m));
+    ground.push({ id, n, x, y, z, m, t: 0 });
+    if (ground.length > 24) ground.shift().m.removeFromParent();
+  };
+  const near = () => {
+    const L = [], ok = (x, y, z) => Math.hypot(x - p.x, z - p.z) < 3.2 && Math.abs(y - p.y) < 1.6;
+    for (const o of guns.items) {
+      const g = o.g.position;
+      if (ok(g.x, g.y, g.z)) L.push({ id: o.k, n: o.n, gun: o });
+    }
+    for (const o of ground) if (ok(o.x, o.y, o.z)) L.push({ id: o.id, n: o.n, it: o });
+    return L;
+  };
+  const lift = (o) => {
+    if (o.gun) {
+      const i = guns.items.indexOf(o.gun);
+      if (i < 0) return false;
+      if (!hands.give2(o.id, o.n)) {
+        api.say('патронов и так полно');
+        return false;
+      }
+      guns.items.splice(i, 1);
+      o.gun.g.removeFromParent();
+    } else {
+      const i = ground.indexOf(o.it);
+      if (i < 0) return false;
+      const was = num(o.id);
+      add(o.id, o.n);
+      const got = num(o.id) - was;
+      if (!got) {
+        api.say('больше не влезет');
+        return false;
+      }
+      if (got < o.it.n) o.it.n -= got;
+      else {
+        ground.splice(i, 1);
+        o.it.m.removeFromParent();
+      }
+      audio.hit('take', p);
+      api.say(`поднял: ${THINGS[o.id][0]}${got > 1 ? ', ' + got : ''}`);
+    }
+    done();
+    return true;
+  };
+  {
+    let best = null;
+    const find = () => {
+      best = null;
+      let d = 1.3;
+      for (const o of ground) {
+        const l = Math.hypot(o.x - p.x, o.z - p.z);
+        if (l < d && Math.abs(o.y - p.y) < 1.4) {
+          d = l;
+          best = o;
+        }
+      }
+      return best;
+    };
+    life.spots.push({
+      get x() {
+        return find() ? best.x : 1e6;
+      },
+      get z() {
+        return best ? best.z : 1e6;
+      },
+      y: () => best?.y ?? 0,
+      rad: 1.3,
+      label: () => `поднять: ${best ? THINGS[best.id][0] : ''}`,
+      test: () => !life.ride && !!best,
+      act: () => best && lift({ id: best.id, n: best.n, it: best }),
+    });
+  }
   // что куда: рука, ячейка, карман, выкинуть
-  function move(id, from, to) {
+  function move(id, from, to, o = null, all = false) {
     if (id === null || !to || from === to) return;
+    if (from === 'near') {
+      if (to === 'out' || !lift(o)) return;
+      const w = isW(id) ? id : PUT[id] ?? id;
+      sel = w;
+      if (to[0] === 's') hands.setSlot(+to.slice(1), w);
+      else if (to === 'hand' && isW(w)) hands.pick(w);
+      done();
+      return;
+    }
     const fs = from[0] === 's' ? +from.slice(1) : -1;
     if (to === 'hand') {
       if (isW(id)) {
@@ -333,10 +442,20 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
         api.say(id ? 'это всегда при тебе' : 'кулаки не выкинешь');
         return;
       }
-      if (isW(id)) { if (!hands.toss(id)) return; }
+      if (isW(id) && id > 6) { if (!hands.toss(id)) return; }
       else {
-        if (num(id) < 1) return;
-        add(id, -1);
+        const k = !isW(id)
+          ? id
+          : id === 1
+          ? (hands.apple ? 'apple' : 'bottle')
+          : id === 3
+          ? (bag.bomb ? 'bomb' : 'petard')
+          : 'molotov';
+        const n = all ? num(k) : Math.min(1, num(k));
+        if (!n) return;
+        add(k, -n);
+        lay(k, n);
+        if (isW(id) && hands.mode === id && !have(id)) hands.pick(0);
       }
       audio.hit('fall', p);
       api.say('выкинул: ' + name(id));
@@ -360,7 +479,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     const [x, y] = api.pt(e);
     if (!drag.g) {
       if (Math.hypot(x - drag.x, y - drag.y) < 7) return;
-      if (!have(drag.id)) {
+      if (!drag.o && !have(drag.id)) {
         drag = null;
         return;
       }
@@ -382,92 +501,90 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       return;
     }
     d.g.remove();
-    const o = spot(e), out = false;
+    const o = spot(e);
     endDrag();
     skip = performance.now() + 60;
-    move(d.id, d.from, o ? o.dataset.drop : out ? 'out' : '');
+    move(d.id, d.from, o ? o.dataset.drop : '', d.o);
   });
   addEventListener('pointercancel', endDrag);
   let skip = 0;
-  // плитка: тянется, выбирается, двойной клик берёт в руку
-  const tile = (id, from, n = '') => {
-    const b = el('button', 'cell');
-    b.type = 'button';
-    if (from !== 'bag') b.dataset.drop = from;
-    if (n) b.append(el('u', '', n));
-    if (id === null) {
-      b.classList.add('none');
-      b.setAttribute('aria-label', 'пустая ячейка ' + n);
-      return b;
-    }
-    b.insertAdjacentHTML('beforeend', pic(id));
-    b.append(el('b', '', count(id)));
-    if (!have(id)) b.classList.add('off');
-    b.setAttribute('aria-label', `${name(id)}${count(id) ? ', ' + count(id) : ''}`);
-    b.setAttribute('aria-pressed', id === sel);
+  // тянется, выбирается, двойной клик или правая кнопка берёт
+  const bind = (b, id, from, o = null) => {
+    const go = () => move(id, from, from === 'near' ? 'bag' : from === 'hand' ? 'bag' : 'hand', o);
     b.addEventListener('pointerdown', (e) => {
       if (e.button) return;
       const [x, y] = api.pt(e),
         r = box.getBoundingClientRect(),
-        o = api.pt({ clientX: r.left, clientY: r.top }),
-        o2 = api.pt({ clientX: r.right, clientY: r.bottom });
-      drag = { id, from, id0: e.pointerId, x, y, ox: Math.min(o[0], o2[0]) + 32, oy: Math.min(o[1], o2[1]) + 32 };
+        a = api.pt({ clientX: r.left, clientY: r.top }),
+        a2 = api.pt({ clientX: r.right, clientY: r.bottom });
+      drag = { id, from, o, id0: e.pointerId, x, y, ox: Math.min(a[0], a2[0]) + 32, oy: Math.min(a[1], a2[1]) + 32 };
     });
+    b.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (!api.touch) go();
+    };
     b.onclick = () => {
       if (performance.now() < skip) return;
-      const now = performance.now();
-      if (sel === id && now - lastTap < 380) {
+      const now = performance.now(), key = from + id;
+      if (lastKey === key && now - lastTap < 380) {
         lastTap = 0;
-        move(id, from, 'hand');
+        go();
         return;
       }
       lastTap = now;
+      lastKey = key;
       sel = id;
+      selO = o;
       draw();
     };
     return b;
   };
-  let lastTap = 0;
-  function draw() {
-    if (drag) endDrag();
-    const S = hands.slots;
-    const guns = [0, 5, 6, ...ARMS, 1, 4, 3, 2].filter((m) => m && !S.includes(m) && have(m)),
-      items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
-    if (sel === null || (!isW(sel) && !have(sel))) sel = hands.mode || items[0] || 5;
-    const wear = el('div', 'wear'), hand = el('div', 'hand');
-    hand.append(tile(hands.apple ? 'apple' : hands.mode, 'hand'), el('span', '', 'в руке'));
-    const belt = el('div', 'belt');
-    S.forEach((v, i) => belt.append(tile(v, 's' + i, i + 1)));
-    const out = el('div', 'cell out');
-    out.dataset.drop = 'out';
-    out.innerHTML = I(L('M11 15h26M20 15v-4h8v4M15 15l2 25h14l2-25M21 21v13M27 21v13', '#b9bebf', 2.5));
-    out.setAttribute('aria-label', 'выкинуть');
-    belt.append(out);
-    wear.append(hand, belt);
-    const grid = el('div', 'grid');
-    grid.dataset.drop = 'bag';
-    for (const k of [...guns, ...items]) grid.append(tile(k, 'bag'));
-    if (!guns.length && !items.length) grid.append(el('p', '', 'пусто. поройся в мусорках, загляни в ларёк'));
-    for (let i = guns.length + items.length; i < 10 && (guns.length || items.length); i++) {
-      const e = el('i', 'cell none');
-      grid.append(e);
+  let lastTap = 0, lastKey = '', selO = null, lookT = 0;
+  const side = (id) =>
+      isW(id) && id > 6 ? `<img class="long" alt="" draggable="false" src="${asset(`items/g${id}.webp`)}">` : pic(id),
+    say1 = (b, id, n) => b.setAttribute('aria-label', n ? `${name(id)}, ${n}` : name(id));
+  // строка списка
+  const line = (id, from, n, o) => {
+    const b = el('button', 'line'), i = el('i');
+    b.type = 'button';
+    i.innerHTML = pic(id);
+    b.append(i, el('span', '', name(id)), el('b', '', n));
+    say1(b, id, n);
+    b.setAttribute('aria-pressed', id === sel && (o?.it || o?.gun) === (selO?.it || selO?.gun));
+    return bind(b, id, from, o);
+  };
+  // ячейка с цифрой: первые пять широкие, со стволом сбоку
+  const cell = (id, i) => {
+    const b = el('button', i < 5 ? 'gun' : 'cell'), from = 's' + i;
+    b.type = 'button';
+    b.dataset.drop = from;
+    b.append(el('u', '', i + 1));
+    if (id === null) {
+      b.classList.add('none');
+      b.setAttribute('aria-label', 'пустая ячейка ' + (i + 1));
+      return b;
     }
-    const act = el('div', 'act');
-    if (sel !== null) {
-      act.append(el('strong', '', name(sel)));
-      if (isW(sel)) {
-        if (sel === hands.mode && sel) act.append(btn('убрать', () => move(sel, 'hand', 'bag')));
-        else if (sel !== hands.mode && have(sel)) act.append(btn('в руку', () => move(sel, 'bag', 'hand'), 'go'));
-      } else if (THINGS[sel][2]) act.append(btn(THINGS[sel][2], () => use(sel), 'go'));
-      if (sel === 'apple' && have(sel)) {
-        act.append(btn('кидать', () => {
-          hands.fruit();
-          hide();
-        }));
-      }
-      const o = pal(), gk = isW(sel) ? { 1: 'bottle', 3: bag.bomb ? 'bomb' : 'petard', 4: 'molotov' }[sel] : sel;
-      if (o && gk && num(gk)) act.append(btn('отдать: ' + (o.name || 'игрок'), () => give(gk)));
+    b.insertAdjacentHTML('beforeend', i < 5 ? side(id) : pic(id));
+    const a = isW(id) && id > 6 && have(id) ? hands.arms[id] : null, n = el('b', '', a ? a.mag : count(id));
+    if (a) n.append(el('small', '', ' / ' + a.ammo));
+    if (i < 5) b.append(el('span', '', name(id)));
+    b.append(n);
+    b.classList.toggle('off', !have(id));
+    b.classList.toggle('held', isW(id) && id === hands.mode && id > 0);
+    say1(b, id, count(id));
+    b.setAttribute('aria-pressed', id === sel && !selO);
+    return bind(b, id, from);
+  };
+  const seg = (L, now, f) => {
+    const s = el('div', 'tabs');
+    for (const k of L) {
+      const b = btn(k, () => f(k));
+      b.setAttribute('aria-pressed', k === now);
+      s.append(b);
     }
+    return s;
+  };
+  const crafts = () => {
     const list = el('div', 'make');
     for (const r of MAKE) {
       const [k, , need] = r,
@@ -477,38 +594,137 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
         ok = Object.entries(need).every(([q, m]) => num(q) >= m),
         had = k === 'nbat' && bag.nbat;
       pi.innerHTML = THINGS[k][1];
-      const line = el('span');
+      const l = el('span');
       Object.entries(need).forEach(([q, m], i) => {
-        if (i) line.append(', ');
-        line.append(el('em', num(q) >= m ? 'ok' : '', `${THINGS[q][0]} ${Math.min(num(q), m)}/${m}`));
+        if (i) l.append(', ');
+        l.append(el('em', num(q) >= m ? 'ok' : '', `${THINGS[q][0]} ${Math.min(num(q), m)}/${m}`));
       });
-      txt.append(el('strong', '', THINGS[k][0]), el('small', '', WHY[k]), line);
+      txt.append(el('strong', '', THINGS[k][0]), el('small', '', WHY[k]), l);
       const b = btn(had ? 'есть' : 'собрать', () => make(r));
       b.disabled = !ok || !!had;
       row.append(pi, txt, b);
       list.append(row);
     }
-    const foot = el('div', 'foot');
+    return list;
+  };
+  // что можно сделать с выбранным
+  const acts = () => {
+    const act = el('div', 'act');
+    if (selO) {
+      const o = selO;
+      act.append(btn('поднять', () => move(o.id, 'near', 'bag', o), 'go'));
+      return act;
+    }
+    if (sel === null) return act;
+    const w = isW(sel);
+    if (w) {
+      if (sel === hands.mode && sel) act.append(btn('убрать', () => move(sel, 'hand', 'bag')));
+      else if (sel !== hands.mode && have(sel)) act.append(btn('в руку', () => move(sel, 'bag', 'hand'), 'go'));
+    } else if (THINGS[sel][2]) act.append(btn(THINGS[sel][2], () => use(sel), 'go'));
+    if (sel === 'apple' && have(sel)) {
+      act.append(btn('кидать', () => {
+        hands.fruit();
+        hide();
+      }));
+    }
+    const o = pal(), gk = w ? { 1: 'bottle', 3: bag.bomb ? 'bomb' : 'petard', 4: 'molotov' }[sel] : sel;
+    if (o && gk && num(gk)) act.append(btn('отдать: ' + (o.name || 'игрок'), () => give(gk)));
+    if (have(sel) && ![0, 2, 5, 6, 'nbat'].includes(sel)) {
+      act.append(btn('выкинуть', () => move(sel, 'bag', 'out')));
+      if (gk && num(gk) > 1) act.append(btn('все', () => move(sel, 'bag', 'out', null, true)));
+    }
+    return act;
+  };
+  const bar = (t, v, c) => {
+    const d = el('div', 'life ' + c), i = el('i'), b = el('b');
+    b.style.width = clamp(v, 0, 100) + '%';
+    i.append(b);
+    d.append(el('span', '', t), i, el('em', '', Math.round(v)));
+    return d;
+  };
+  const stamp = (L = near()) =>
+    [
+      L.map((o) => o.id + ':' + o.n),
+      Math.ceil(api.hp()),
+      Math.ceil(api.armor()),
+      hands.mode,
+      hands.arms[hands.mode]?.mag,
+    ]
+      .join();
+  function draw() {
+    if (drag) endDrag();
+    const S = hands.slots, L = near();
+    seenKey = stamp(L);
+    const arms = [5, 6, ...ARMS, 1, 4, 3, 2].filter((m) => !S.includes(m) && have(m)),
+      items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
+    if (selO && !L.some((o) => (o.it || o.gun) === (selO.it || selO.gun))) selO = null;
+    if (!selO && sel !== null && !have(sel)) sel = null;
+    const top = box.querySelector('.bag .list')?.scrollTop || 0;
+    // рядом
+    const A = el('section', 'near'), al = el('div', 'list');
+    A.dataset.drop = 'out';
+    A.append(el('h3', '', 'рядом'), al);
+    for (const o of L) al.append(line(o.id, 'near', o.n > 1 ? o.n : '', o));
+    if (!L.length) al.append(el('p', '', 'пусто. Тяни сюда, чтобы выкинуть'));
+    // рюкзак
+    const B = el('section', 'bag'), bl = el('div', 'list');
+    B.append(
+      seg(['рюкзак', 'собрать'], tab, (k) => {
+        tab = k;
+        draw();
+      }),
+      bl,
+    );
+    if (tab === 'рюкзак') {
+      B.dataset.drop = 'bag';
+      for (const k of [...arms, ...items]) bl.append(line(k, 'bag', count(k)));
+      if (!arms.length && !items.length) bl.append(el('p', '', 'пусто. Поройся в мусорках, загляни в ларёк'));
+      B.append(acts());
+    } else bl.append(crafts());
+    // сам
+    const M = el('section', 'me'), foot = el('div', 'foot');
+    M.dataset.drop = 'hand';
+    const health = api.hp();
+    M.append(bar('здоровье', health, health < 35 ? 'low' : ''), bar('броник', api.armor(), 'vest'));
+    if (health < 100 && num('bint')) foot.append(btn('перевязаться', () => use('bint'), 'go'));
     foot.append(
+      btn('одежда', () => api.wear()),
       btn('отлить', () => {
         hide();
         pee();
       }),
-      el('span', '', 'материалы: мусорки, багажники, ларёк'),
     );
-    const y = box.querySelector('.scroll')?.scrollTop || 0, sc = el('div', 'scroll');
-    {
-      const a = el('div'), b = el('div');
-      a.append(wear, act, el('h3', '', 'остальное, тяни в ячейку или в руку'), grid, foot);
-      b.append(el('h3', '', 'собрать самому'), list);
-      sc.append(a, b);
-    }
-    box.replaceChildren(sc);
-    sc.scrollTop = y;
+    M.append(foot);
+    // стволы
+    const G = el('section', 'guns'), big = el('div', 'big'), small = el('div', 'small');
+    S.forEach((v, i) => (i < 5 ? big : small).append(cell(v, i)));
+    G.append(big, small);
+    box.replaceChildren(A, B, M, G);
+    bl.scrollTop = top;
+    const r = M.getBoundingClientRect(),
+      a = api.pt({ clientX: r.left, clientY: r.top }),
+      b = api.pt({ clientX: r.right, clientY: r.bottom });
+    view = {
+      x: (a[0] + b[0]) / 2,
+      y0: Math.min(a[1], b[1]),
+      y1: Math.max(a[1], b[1]) - (api.touch ? 58 : 92),
+      w: Math.abs(a[0] - b[0]),
+    };
   }
+  // Кэрика посередине можно крутить
+  box.addEventListener('pointerdown', (e) => {
+    if (e.target.classList.contains('me')) spin = { id: e.pointerId, x: api.pt(e)[0], r: rot };
+  });
+  addEventListener('pointermove', (e) => {
+    if (spin?.id === e.pointerId) rot = spin.r + (api.pt(e)[0] - spin.x) * 0.012;
+  });
+  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, (e) => spin?.id === e.pointerId && (spin = null));
   const show = () => {
       if (on || !api.free()) return;
       on = true;
+      tab = 'рюкзак';
+      rot = 0.35;
+      sel = selO = null;
       api.open();
       box.hidden = false;
       draw();
@@ -693,6 +909,11 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     make,
     use,
     move,
+    near,
+    ground,
+    get view() {
+      return on && view ? { ...view, rot } : null;
+    },
     face: (v) => ({
       html: v > 6 ? `<img class="long" alt="" src="${asset(`items/g${v}.webp`)}">` : pic(v),
       name: name(v),
@@ -739,6 +960,13 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     },
     update(dt, cold) {
       clock += dt;
+      for (let i = ground.length - 1; i >= 0; i--) {
+        if ((ground[i].t += dt) > 300) ground.splice(i, 1)[0].m.removeFromParent();
+      }
+      if (on && !drag && (lookT -= dt) < 0) {
+        lookT = 0.4;
+        if (stamp() !== seenKey) draw();
+      }
       full = Math.min(9, full + (me ? -dt : dt * 0.16));
       if (me) {
         const T = clock - me, pw = clamp(T * 2.5, 0, 1) * clamp(full * 0.9, 0.25, 1);

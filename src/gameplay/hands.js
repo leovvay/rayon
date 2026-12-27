@@ -9,7 +9,7 @@ import { ARMS, GUN } from './arsenal.js';
 // Руки: кулак, бутылки, спички. Всё, что летит, считается честно: стены, потолок, машины, люди.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   NAMES = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', ...ARMS.map((k) => GUN[k].name)],
-  SLOTS = [0, 5, 6, 1, 4, 2, 3, 7, 8, null, null, null, null, null, null],
+  SLOTS = [null, null, 7, 5, 4, 6, 1, 3, 2, 0, null, null, null, null, null],
   APPLE = 9; // яблоко летит как бутылка, но с этим номером
 const bottleGeo = () =>
   new THREE.LatheGeometry(
@@ -433,16 +433,6 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         ? (loadT > 0 ? ' перезаряжаю' : ` ${A[mode].mag} / ${A[mode].ammo}`)
         : '');
     el.dataset.k = mode;
-    document.getElementById('tItem').textContent = [
-      'кулак',
-      ap ? 'ябл. ' + have1() : 'бут. ' + n,
-      'спички',
-      'петарда',
-      'мол. ' + bag.molotov,
-      'бита',
-      'нож',
-      ...ARMS.map((k) => GUN[k].brief + ' ' + A[k].mag),
-    ][mode];
     document.documentElement.classList.toggle('gun', mode > 6);
   };
   show();
@@ -459,6 +449,17 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
           ? v
           : null;
       });
+      // старый порядок никто не трогал: разложить по-новому, длинные стволы вперёд
+      if (q.slice(0, 7).join() === '0,5,6,1,4,2,3') {
+        const own = ARMS.filter((k) => k !== 7 && A[k].own).sort((a, b) => !!GUN[b].long - !!GUN[a].long),
+          rest = q.slice(7).filter((v) => typeof v === 'string'),
+          L = [null, null, 7, 5, 4, 6, 1, 3, 2, 0, null, null, null, null, null];
+        for (const v of [...own, ...rest]) {
+          const e = L.indexOf(null);
+          if (e >= 0) L[e] = v;
+        }
+        L.forEach((v, i) => SLOTS[i] = v);
+      }
     }
   } catch { /* хранилища нет */ }
   const shards = (at, k, v = [0, 0.4, 0]) => {
@@ -1414,6 +1415,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         );
         s.own = false;
         s.mag = s.ammo = 0;
+        if (SLOTS.includes(m)) hands.clearSlot(SLOTS.indexOf(m));
       } else if (m === 1 && ap && bag.apple) bag.apple--;
       else if (m === 1 && n) n--;
       else if (m === 3 && (bag.petard || bag.bomb)) bag[bag.bomb ? 'bomb' : 'petard']--;
