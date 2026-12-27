@@ -26,6 +26,7 @@ import { makeForest } from './npc/forest.js';
 import { makeCrew } from './npc/crew.js';
 import { makeHands } from './gameplay/hands.js';
 import { makeGuns } from './gameplay/guns.js';
+import { makeClimb } from './gameplay/climb.js';
 import { makeLaw } from './npc/police.js';
 import { makeMedics } from './npc/ambulance.js';
 import { makeCorpses } from './npc/corpses.js';
@@ -41,6 +42,7 @@ import { makeJobs } from './gameplay/quests.js';
 import { makeHub, makeWheel, page } from './ui/pause-menu.js';
 import { makePlayers } from './ui/players.js';
 import { makeArmory } from './ui/gun-shop.js';
+import { makeTuneShop } from './ui/tune-shop.js';
 import { makeGunBar } from './ui/gun-bar.js';
 import { makePadEditor } from './ui/pad-editor.js';
 import { cfg, loadCfg, makeMenu } from './ui/settings.js';
@@ -490,6 +492,7 @@ const flyB = (on) => $('tFly').setAttribute('aria-pressed', on),
 const pause = () => {
   hub?.close(false);
   armory?.close(false);
+  tuning?.close(false);
   wheel?.close(false);
   players?.close();
   pack?.hide();
@@ -517,7 +520,7 @@ chip.onclick = (e) => {
 let locked = false, drag = false, wheelT = 0, qT = 0;
 document.addEventListener('pointerlockchange', () => {
   const l = document.pointerLockElement === cv;
-  if (locked && !l && playing && !hub.on && !armory.on) hub.open('карта');
+  if (locked && !l && playing && !hub.on && !armory.on && !tuning.on) hub.open('карта');
   locked = l;
 });
 const freeze = () => {
@@ -564,7 +567,9 @@ cv.addEventListener('mousedown', (e) => {
   }
 });
 addEventListener('wheel', (e) => {
-  if (!playing || fly || hub.on || armory.on || Math.abs(e.deltaY) < 4 || performance.now() - wheelT < 180) return;
+  if (
+    !playing || fly || hub.on || armory.on || tuning.on || Math.abs(e.deltaY) < 4 || performance.now() - wheelT < 180
+  ) return;
   wheelT = performance.now();
   if (players.on) {
     players.turn(e.deltaY > 0 ? 1 : -1);
@@ -593,16 +598,16 @@ addEventListener('mousemove', (e) => {
     wheel.move(e.movementX, e.movementY);
     return;
   }
-  if (!playing || hub.on || armory.on || !(locked || drag)) return;
+  if (!playing || hub.on || armory.on || tuning.on || !(locked || drag)) return;
   if (Math.abs(e.movementX) > 400) return;
   const sn = 0.0021 * (cfg.sens / 100) * (1 - hands.slow);
   yaw -= e.movementX * sn;
   pitch = clamp(pitch - e.movementY * sn * (cfg.invY ? -1 : 1), -1.45, 1.45);
 });
 addEventListener('keydown', (e) => {
-  if (armory.on) {
+  if (armory.on || tuning.on) {
     if (e.metaKey || e.ctrlKey) return;
-    if (!e.repeat || e.code.startsWith('Arrow')) armory.key(e.code);
+    if (!e.repeat || e.code.startsWith('Arrow')) (tuning.on ? tuning : armory).key(e.code);
     e.preventDefault();
     return;
   }
@@ -743,8 +748,8 @@ addEventListener('blur', () => {
 // мигалки: только маячки, с сиреной, выключить
 const uazCar = autos.cars.find((q) => q.tag === 'uaz'),
   medCar = autos.cars.find((q) => q.tag === 'med'),
-  lawCars = autos.cars.filter((q) => q.type === 'uaz'),
-  blue = [uazCar, medCar, ...lawCars.filter((q) => q !== uazCar)], // у кого маячки
+  lawCars = autos.cars.filter((q) => q === uazCar || q.tag === 'patrol'),
+  blue = [uazCar, medCar, ...lawCars.filter((q) => q !== uazCar && q.lamp)], // у кого маячки
   beam = () => {
     const o = life.ride;
     if (!blue.includes(o) || life.seat) return;
@@ -918,6 +923,28 @@ function move(dt) {
     p.y = clamp(p.y, G.height(p.x, p.z) + 0.5, 140);
     speed = 0;
   } else {
+    if (climb.step(p, dt)) {
+      vel.set(0, 0, 0);
+      vy = 0;
+      air = false;
+      speed = 0;
+      wantJump = false;
+      if (!climb.on) audio.step(true, false);
+      return;
+    }
+    // прыжок у машины, забора, гаража: залезает. В полёте цепляется сам, если жмёшь вперёд
+    if (!flop && (wantJump || (air && f > 0.4 && vy < 3.2))) {
+      const l = Math.hypot(tmp.x, tmp.z), dx = l > 0.3 ? tmp.x / l : -sy, dz = l > 0.3 ? tmp.z / l : -cy;
+      if (climb.go(p, dx, dz, air)) {
+        wantJump = false;
+        audio.hit('swing', p);
+        return;
+      }
+    }
+    if (!air) {
+      const v = climb.ride(p);
+      if (v > 9 && !flop) knocked(3.2, vel.x + v * 0.4, vel.z);
+    }
     if (wantJump && !air && !flop) {
       vy = PLAYER.jump;
       air = true;
@@ -933,7 +960,7 @@ function move(dt) {
       p.x += (vel.x * dt) / N;
       p.z += (vel.z * dt) / N;
       world.resolve(p, PLAYER.radius);
-      const h = world.height(p.x, p.z, p.y);
+      const h = climb.floor(p.x, p.z, p.y);
       if (air) {
         if (vy <= 0 && p.y <= h) {
           p.y = h;
@@ -1048,6 +1075,7 @@ const shot = (d, dx, dz, pal = false) => {
   }
   health -= d;
   hpT = 6;
+  guns.blood.hit(goreAt.copy(p).setY(p.y + 1.1 - low * 0.5), goreDir.set(dx, 0, dz), 0.8);
   shake = Math.max(shake, 0.55);
   red(0.5);
   audio.hit('flesh', p);
@@ -1065,6 +1093,7 @@ const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
     if (flop > 0 || fly || !playing || life.ride) return;
     health -= m === 6 ? 40 : m === 5 ? 36 : 20;
     hpT = 6;
+    guns.blood.hit(goreAt.copy(p).setY(p.y + 1.3), goreDir.set(dx, 0, dz), m > 4 ? 0.8 : 0.35, { wall: false });
     shake = Math.max(shake, 0.9);
     red(0.55);
     audio.hit(m === 6 ? 'stab' : 'punch', p);
@@ -1107,6 +1136,11 @@ const swear = (i = Math.floor(Math.random() * SWEAR.length), quiet = false) => {
 };
 const knocked = (s = 2.4, vx = vel.x * 0.6, vz = vel.z * 0.6) => {
   if (life.ride || fly || flop > 0) return;
+  if (climb.on) {
+    climb.stop();
+    air = true;
+    vy = 0;
+  }
   s = Math.max(s, 3.7);
   sway.roll = sway.stun = 0;
   if (!third) face = yaw + Math.PI;
@@ -1227,7 +1261,7 @@ const standAt = () => {
       world.resolve(q1, 0.45);
       L.push({ x: q1.x, z: q1.z, a, k });
     }
-    // ещё наряд у магазина и ОМОН, который появляется по розыску
+    // ещё наряд у магазина и тяжёлый патруль, который появляется по розыску
     const s = shops.portals[0];
     if (s && !touch) {
       const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
@@ -1237,7 +1271,11 @@ const standAt = () => {
         L.push({ x: q1.x, z: q1.z, a: s.yaw + (k === 14 ? 0.5 : -0.4), k, talk: 1 });
       }
     }
-    for (const k of touch ? [51, 52, 53, 18, 19, 55] : [51, 52, 53, 54, 18, 19, 55, 56]) {
+    for (
+      const k of touch
+        ? [51, 52, 53, 18, 19, 55, 57, 58, 57, 59, 60, 59, 61, 62, 61, 62]
+        : [51, 52, 53, 54, 18, 19, 55, 56, 57, 58, 57, 58, 59, 60, 59, 60, 61, 62, 61, 62, 61, 62]
+    ) {
       L.push({ x: A.x, z: A.z, a: 0, k });
     }
     for (const k of [20, 21]) L.push({ x: A.x, z: A.z, a: 0, k });
@@ -1374,6 +1412,7 @@ life = await makeLife({
     flop: () => flop > 0 || !playing || fly,
     dir: () => new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)),
     armory: () => armory.open(),
+    emptied: (o) => emptied(o),
     heal: (f) => {
       if (health >= 100) {
         talk.over(f, 'Здоровый ты, не мешай работать.');
@@ -1422,7 +1461,7 @@ life = await makeLife({
 
 // ── онлайн и выбор персонажа ──
 let zoo = null, crew = null;
-let startShow = false;
+let startShow = false, inHand = () => 0; // руки появятся ниже, а сеть может спросить раньше
 const net = makeNet({
   scene,
   T,
@@ -1439,11 +1478,15 @@ const net = makeNet({
     fly,
     down: flop > 0,
     held: !!grab.k,
+    climb: climb.on,
     ride: life.rideNo(),
+    tune: life.ride?.car && !life.seat ? autos.tuned(life.ride) : '',
     st: life.ride?.st || 0, // на лавке и в автобусе ни руля, ни направления нет
     look: me.look,
     name: me.name,
+    item: playing && !fly ? inHand() : 0,
   }),
+  onItem: (q, k) => hands.wear(q, k),
   onCount: (n) => {
     chip.textContent = n > 1 ? `онлайн: ${n}${touch ? '' : ', Tab'}` : n ? 'онлайн, пока один' : 'играешь один';
     micB.hidden = !voice || !n || !navigator.mediaDevices?.getUserMedia;
@@ -1451,7 +1494,9 @@ const net = makeNet({
   onEvent: (
     e,
     o,
-  ) => (e[0] === 16
+  ) => (e[0] > 16
+    ? hands.remote(e, o)
+    : e[0] === 16
     ? audio.hit('horn', { x: o.x, y: o.y, z: o.z })
     : e[0] > 12
     ? pack.remote(e, o)
@@ -1566,6 +1611,8 @@ const hands = makeHands({
       armT = 25;
     },
     aim: (v, eye) => aimDir(v, eye),
+    touch,
+    slain: (o) => o?.j && died(o),
     den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     speed: () => speed,
     solids: [stair.g, ...(flat?.g ? [flat.g] : []), flat2.g],
@@ -1592,6 +1639,21 @@ const hands = makeHands({
     event: (e) => net.event(e),
     mates: () => net.others.values(),
     tag: () => net.tag,
+    // попал в того, кто сидит в машине. true, если насмерть
+    riderHit: (o, k, dmg) => {
+      const who = crews.hurt(o, k, dmg);
+      if (!who) {
+        if (o.kit || o.tag === 'uaz') law.crime('cop', p, null);
+        else law.crime('gun', p, null);
+        return false;
+      }
+      if (law.lost(o, who, k)) law.add(0.55);
+      else {
+        law.crime('gun', p, null);
+        traffic.lost(o, who, k);
+      }
+      return true;
+    },
     lift: (x, z) => relief.at(x, z) - relief.at(p.x, p.z),
     beaten,
     feed: (k, o) => {
@@ -1604,7 +1666,13 @@ const hands = makeHands({
     },
   },
 });
-// ── физика и взрывы ──
+inHand = () => hands.mode;
+// ── лазание, физика и взрывы ──
+const climb = makeClimb({
+  world,
+  autos,
+  closed: (q) => !!world.insideStairs?.(q.x, q.z, q.y) || flat2.inside(q.x, q.z, q.y) || !!life.ride,
+});
 const loose = makeLoose({ scene, world, autos, life, audio, G }),
   boom = makeBoom({
     scene,
@@ -1657,6 +1725,7 @@ guns = makeGuns({
   api: {
     zoo: () => zoo,
     birds: () => birds,
+    lite: touch,
     solids,
     den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     snow: () => S.win.value > 0.5,
@@ -1665,6 +1734,7 @@ guns = makeGuns({
     down: (f) => {
       if (f.o.gear) law.add(0.55);
     },
+    rider: (o, from, dir) => crews.ray(o, from, dir),
     take: (k, n) => !life.ride && !fly && playing && hands.give2(k, n),
     armed: () => hands.mode > 6 || armT > 0 || law.stars > 2,
     shot,
@@ -1680,6 +1750,13 @@ guns = makeGuns({
     },
   },
 });
+// сбили машиной или взрывом: брызги, насмерть: лужа
+const goreAt = new THREE.Vector3(), goreDir = new THREE.Vector3();
+life.bleed = (f, vx, vz) => {
+  if (f.o.safe) return;
+  if (vx === undefined) guns.blood.pool(f);
+  else guns.blood.hit(goreAt.copy(f.g.position).setY(f.g.position.y + 1), goreDir.set(vx, 0, vz), 1.2, { f });
+};
 // куда целимся: от третьего лица сперва смотрим, что под прицелом у камеры, потом стреляем туда из рук
 const aimP = new THREE.Vector3(),
   aimDir = (v, eye) => {
@@ -1720,6 +1797,7 @@ const nav = makeNav({
       { x: mainAt.o.x, z: mainAt.o.z, kind: 'home' },
       ...(shops.portals[0] ? [{ x: shops.portals[0].a[0], z: shops.portals[0].a[2], kind: 'shop' }] : []),
       { x: SPOT.x, z: SPOT.z, kind: 'skate' },
+      { x: world.bay.x, z: world.bay.z, kind: 'tune' },
       ...shops.portals.filter((q) => q.in.endsWith('оружейный')).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'gun' })),
       ...shops.portals.filter((q) => q.flat).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'flat' })),
     ],
@@ -1753,7 +1831,15 @@ law = makeLaw({
       say(t);
     },
     news: (k) => {
-      const t = { wanted: 'тебя ищут мусора', riot: 'вызвали подкрепление' }[k];
+      const t = {
+        wanted: 'тебя ищет патруль',
+        riot: 'вызвали подкрепление',
+        buh: 'за тобой выслали буханку',
+        sev: 'едет чёрная семёрка',
+        quiet: 'за тебя взялся Отдел тишины',
+        army: 'на район заехали военные',
+        tigr: 'военные подогнали броневик',
+      }[k];
       if (t) say(t);
     },
     busted: () => {
@@ -1779,6 +1865,18 @@ const medics = makeMedics({
   api: { p, dummy: new THREE.Vector3(), quiet: () => !law.stars && law.state === 'post' },
 });
 life.busy = (f) => !!medics?.job && medics.job.f === f && medics.state === 'work';
+const bodies = [];
+const emptied = (o) => { // сел за руль вместо убитого: тот остаётся на асфальте
+  crews.clear(o).forEach((b, i) => {
+    const g = new THREE.Group(), q = autos.W(o, 0.3 - (i >> 1) * 0.9, 0, (i % 2 ? 1 : -1) * (o.S.W + 1.25));
+    g.add(b);
+    g.position.set(q.x, world.height(q.x, q.z, o.pos.y + 0.4), q.z);
+    g.rotation.y = o.a + 0.4 + i;
+    scene.add(rigid(g));
+    bodies.push(g);
+    if (bodies.length > 6) bodies.shift().removeFromParent();
+  });
+};
 const crews = makeOccupants({ autos, light: () => S.k === 'summer', lite: touch });
 const corpses = makeCorpses({ scene, world, life, medics, talk, audio, player: () => p, lite: touch });
 life.bury = corpses.bury;
@@ -1801,6 +1899,7 @@ zoo = makeZoo({
   say,
   life,
   api: {
+    gore: (at, dir) => guns.blood.hit(at, dir, 0.7, { size: 0.7 }),
     pet: (o) => {
       if (o.fur === 'ginger' && talk.bag.q.vas === 1) {
         talk.bag.q.vas = 2;
@@ -1976,7 +2075,7 @@ function shineAll(t) {
     for (const o of autos.cars) {
       if (o.wreck) continue;
       if (o.flow || o.by || o === life.ride || o.beam) {
-        const big = o.type === 'uaz' || o.type === 'med';
+        const big = !!o.S.wb || !!o.S.khaki;
         car(
           o.pos.x,
           o.pos.y,
@@ -1993,10 +2092,10 @@ function shineAll(t) {
     }
     for (const b of traffic.all) if (b.bus) car(b.x, b.y || 0, b.z, b.a, b.f, b.r, 0.95, 0.75, b.brk || b.stop);
     for (const o of blue) {
-      if (!o?.beam || o.wreck) continue;
+      if (!o?.beam || o.lampOut || o.wreck) continue;
       const k = (t * 2.2) % 1, u = (k * 2) % 1;
       if (u < 0.3 || (u > 0.45 && u < 0.75)) {
-        autos.W(o, 0.4, 2.3, k < 0.5 ? 0.4 : -0.4, hd);
+        autos.W(o, o.lamp[0] + 0.1, o.lamp[1] + 0.2, k < 0.5 ? o.lamp[2] : -o.lamp[2], hd);
         night.shine(hd.x, hd.y, hd.z, BLUE, 3.2);
       }
     }
@@ -2120,7 +2219,7 @@ nav.blips = () =>
     })),
     ...[...net.others.values()].map((o) => ({ x: o.x, z: o.z, k: 'mate', name: o.name })),
   ].filter((b) => law.stars || b.k === 'mate' || b.k === 'med' || Math.hypot(b.x - p.x, b.z - p.z) < 60);
-// автомат лежит в милицейском УАЗе
+// автомат лежит в УАЗе патруля
 {
   const o = autos.cars.find((c) => c.tag === 'uaz'),
     at = new THREE.Vector3(),
@@ -2208,7 +2307,7 @@ pack = makePack({
             'Совсем стыд потерял!',
             'Нашёл место, свинья!',
             'За гаражи иди, бесстыжий!',
-            'Я всё участковому расскажу!',
+            'Я всё патрулю расскажу!',
           ][Math.floor(Math.random() * 4)],
         );
       }
@@ -2805,9 +2904,47 @@ const back = (go) => {
   if (!go || !playing || touch) return;
   lock();
   setTimeout(() => {
-    if (playing && !locked && !hub.on && !armory.on) say('кликни, чтобы смотреть мышкой');
+    if (playing && !locked && !hub.on && !armory.on && !tuning.on) say('кликни, чтобы смотреть мышкой');
   }, 500);
 };
+// мастерская в железном гараже: заехал, и открылось меню
+const NEAR0 = cam.near;
+const tuning = makeTuneShop({
+  box: $('tune'),
+  autos,
+  world,
+  bag: talk.bag,
+  life,
+  law,
+  audio,
+  say,
+  api: {
+    p,
+    save: () => talk.save(),
+    shut: () => hub.on && hub.close(),
+    freeze,
+    back,
+    uncam: () => {
+      cam.near = NEAR0;
+      cam.clearViewOffset();
+      cam.fov = PLAYER.fov;
+      cam.updateProjectionMatrix();
+    },
+  },
+});
+{ // пешком у машины в мастерской
+  const near = () =>
+    autos.cars.find((c) => c.live && !c.by && Math.hypot(c.pos.x - world.bay.x, c.pos.z - world.bay.z) < 2);
+  life.spots.push({
+    x: world.bay.x,
+    z: world.bay.z,
+    y: () => 0,
+    rad: 3.1,
+    label: () => 'открыть мастерскую',
+    test: () => !life.ride && !!near() && Math.hypot(p.x - world.bay.x, p.z - world.bay.z) > 1.4,
+    act: () => tuning.open(near()),
+  });
+}
 // оружейный: прилавок и то, что висит на стенах
 const scopeEl = $('scope');
 let scopeK = 0;
@@ -2986,7 +3123,7 @@ const setSeason = (k, d = dayPart.now) => {
   if (same) return;
   const what = S.q.name + (d ? ', ' + d : '');
   if (boss.on) say(what + ': у всех на сервере');
-  else if (net.others.size) say(what + ': только у тебя, общую ставит главный');
+  else say(what + ': только у тебя. Для всех: код главного в настройках, раздел «район»');
 };
 setInterval(() => {
   if (!ready || !boss.season || !(boss.on || net.others.size)) return;
@@ -3000,7 +3137,7 @@ setInterval(() => {
 const giveUp = () => {
   if (!playing || !boss.on) return;
   jobs.peace();
-  if (law.peace()) say('звёзды сброшены, мусора отстали');
+  if (law.peace()) say('звёзды сброшены, патруль отстал');
   else say('тебя и так никто не ищет');
 };
 const toEdit = (back) => {
@@ -3221,6 +3358,8 @@ function frame(dt) {
     }
     hero.obj.position.set(p.x, eyeY, p.z);
     hero.obj.rotation.y = face;
+    hero.climb = climb.on;
+    if (climb.on) hero.obj.rotation.y = face = Math.atan2(climb.on.dx, climb.on.dz);
     if (!hero.down) {
       hero.update(
         dt,
@@ -3393,10 +3532,10 @@ function frame(dt) {
     cam.updateProjectionMatrix();
     if (!tp) hero.obj.visible = false;
   }
-  autos.inside(ride?.car && !third && !fly ? ride : null);
+  autos.inside(ride?.car && !third && !fly && !tuning.on ? ride : null);
   force.update(dt);
   handsAt = playing && !fly && (!ride || (hands.mode > 6 && (!!ride.car || !!ride.pose))) && !flop && !life.locked &&
-    !grab.k;
+    !grab.k && !climb.on;
   if (shake > 0.01) {
     const k = shake * 0.07;
     cam.position.x += Math.sin(t * 91) * k;
@@ -3404,6 +3543,9 @@ function frame(dt) {
     cam.position.z += Math.sin(t * 83) * k;
     shake *= Math.exp(-dt * 7);
   }
+  tuning.update(dt);
+  const shopV = tuning.cam(cam, dir, dt);
+  if (shopV) hero.obj.visible = false;
   cam.lookAt(tmp.copy(cam.position).add(dir));
   if (!tp && !fly && !editor.on && !bagV && (hero.jolt || sway.roll > 0)) { // от первого лица качает взгляд
     const s = Math.sin(yaw), c = Math.cos(yaw), k = Math.sin(sway.roll * Math.PI);
@@ -3412,7 +3554,7 @@ function frame(dt) {
   }
   const fov = PLAYER.fov + (ride?.car ? Math.min(12, speed * 0.5) : speed > 3.6 && !third ? 4 : 0) -
     hands.narrow;
-  if (!editor.on && !bagV && Math.abs(cam.fov - fov) > 0.05) {
+  if (!editor.on && !bagV && !shopV && Math.abs(cam.fov - fov) > 0.05) {
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 6);
     cam.updateProjectionMatrix();
   }
@@ -3651,6 +3793,7 @@ window.district = {
   wheel,
   players,
   armory,
+  tuning,
   padEdit,
   jobs,
   crew,

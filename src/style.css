@@ -481,6 +481,22 @@ html:not(.gun) #cross::before {
 #cross.dead i {
   filter: brightness(0) saturate(100%) invert(22%) sepia(90%) saturate(3000%) hue-rotate(350deg);
 }
+#cross::after {
+  content: 'в голову';
+  position: absolute;
+  left: 50%;
+  top: 34px;
+  transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #ff5a4a;
+  text-shadow: 0 1px 3px #000;
+  opacity: 0;
+}
+#cross.top::after {
+  animation: hit 1.1s ease-in;
+}
 @keyframes hit {
   from {
     opacity: 1;
@@ -928,6 +944,12 @@ html:not(.gun) #cross::before {
   margin: 0;
   color: #b3b8ba;
   font-size: 15px;
+}
+#made {
+  max-width: 330px;
+  margin: 6px 0 0;
+  color: #8f9699;
+  font-size: 13px;
 }
 #start.off ~ #snd {
   display: none;
@@ -2059,6 +2081,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 
 /* ── оружейный ── */
 #armory[hidden],
+#tune[hidden],
 #war .vest[hidden] {
   display: none;
 }
@@ -2529,6 +2552,17 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 .gun.car #pad #tLoad {
   --r: 200px;
   --b: 100px;
+}
+.bomb:not(.c4) #pad #tAim,
+.c4 #pad #tLoad {
+  display: block;
+}
+#tLoad .bang,
+.c4 #tLoad .load {
+  display: none;
+}
+.c4 #tLoad .bang {
+  display: block;
 }
 .nofire2 #pad #tHit2 {
   display: none;
@@ -3339,4 +3373,127 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   top: calc(var(--hb) + 10px);
   bottom: auto;
   left: 57%;
+}
+
+/* мастерская: узкий список слева, справа машина */
+#tune {
+  position: fixed;
+  z-index: 7;
+  left: calc(var(--sl) + 24px);
+  top: calc(var(--st) + 24px);
+  bottom: calc(var(--sb) + 24px);
+  width: min(336px, 42vw);
+  display: flex;
+  flex-direction: column;
+  color: #eceeee;
+}
+#tune header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 12px 14px;
+  background: #14171a;
+}
+#tune h2 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
+#tune header p {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#tune button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#tune button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+#tune .x {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 32px;
+  padding: 2px 12px;
+  border: 1px solid rgba(255,255,255,.35);
+  background: none;
+  font-size: 14px;
+}
+#tune .list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.35) transparent;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#tune .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 14px;
+  background: rgba(15,18,20,.78);
+  text-align: left;
+}
+#tune .row i {
+  width: 18px;
+  height: 18px;
+  border: 1px solid rgba(255,255,255,.4);
+}
+#tune .row strong {
+  flex: 1;
+  font-weight: 600;
+}
+#tune .row span {
+  font-size: 14px;
+  color: #c9cdce;
+  font-variant-numeric: tabular-nums;
+}
+#tune .row.own span {
+  color: #d8a43a;
+}
+#tune .row[aria-pressed=true] {
+  background: #eceeee;
+  color: #15181a;
+}
+#tune .row[aria-pressed=true] span {
+  color: #3c4245;
+}
+#tune .go {
+  min-height: 46px;
+  background: #d8a43a;
+  color: #17130a;
+  font-weight: 700;
+}
+#tune .said {
+  margin: 0;
+  padding: 10px 14px;
+  background: #14171a;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.h480 #tune {
+  top: calc(var(--st) + 8px);
+  bottom: calc(var(--sb) + 8px);
+  left: calc(var(--sl) + 12px);
+}
+.h480 #tune header {
+  padding: 6px 12px;
+}
+.h480 #tune h2 {
+  font-size: 19px;
+}
+.w640.up #tune {
+  top: auto;
+  right: calc(var(--sr) + 12px);
+  left: calc(var(--sl) + 12px);
+  width: auto;
+  height: 46vh;
 }
