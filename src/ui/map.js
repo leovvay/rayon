@@ -294,6 +294,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     skate: ['#e0954f', 'рампа'],
     gun: ['#e2503f', 'оружейный'],
     tune: ['#d8a43a', 'мастерская'],
+    nos: ['#4fa3ff', 'нитро'],
     garage: ['#c9b48a', 'гаражи'],
     cop: ['#5b8cff', 'патруль'],
     me: ['#ffffff', 'ты'],
@@ -381,7 +382,7 @@ export function makeNav({ D, city, homes, places, streets }) {
         g.lineTo(-r * 0.8, r);
         g.lineTo(-r * 0.8, 0);
         g.closePath();
-      } else if (kind === 'job' || kind === 'way') {
+      } else if (kind === 'job' || kind === 'way' || kind === 'nos') {
         g.moveTo(0, -r * 1.3);
         g.lineTo(r * 1.1, 0);
         g.lineTo(0, r * 1.3);

@@ -26,6 +26,7 @@ const NAMES = {
   tRot: 'поворот экрана',
   tBrake: 'тормоз',
   tBeam: 'мигалки',
+  tNos: 'нитро',
 };
 const KEY = 'rayon.pad', H = document.documentElement;
 

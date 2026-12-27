@@ -74,10 +74,11 @@ export function makeTuneShop({ box, autos, world, bag, life, law, audio, say, ap
   };
   const cats = () => {
     const L = [], fix = fixCost(o);
-    if (fix > 0) L.push({ k: 'fix', t: 'починить', r: `${fix} р` });
+    L.push({ k: 'fix', t: 'починить', r: fix > 0 ? `${fix} р` : 'целая' });
     L.push({ k: 'sell', t: 'продать', r: o.tag === 'dad' ? 'не возьму' : `${worth(o)} р` });
     const t = read(saved);
     MENU.forEach((m, i) => fits(o.S, m) && L.push({ k: i, t: m.t, r: m.o[t[i]] }));
+    L.splice(1, 0, L.pop()); // нитро сразу под починкой
     return L;
   };
   const show = () => { // примерка
@@ -121,6 +122,10 @@ export function makeTuneShop({ box, autos, world, bag, life, law, audio, say, ap
       const c = cats()[sel];
       if (c.k === 'sell') return sell();
       if (c.k === 'fix') {
+        if (!fixCost(o)) {
+          hello = 'Да она целая, чего её чинить.';
+          return draw();
+        }
         if (pay(fixCost(o))) {
           autos.mend(o);
           audio.hit('craft', api.p);
@@ -142,6 +147,7 @@ export function makeTuneShop({ box, autos, world, bag, life, law, audio, say, ap
     saved = write(t);
     autos.tune(o, saved);
     keep(o, saved);
+    if (m.k === 'o') api.nitro?.(o);
     audio.hit('craft', api.p);
     hello = sel ? 'Поставил. Огонь.' : 'Вернул как было.';
     draw();

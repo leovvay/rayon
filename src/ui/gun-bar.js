@@ -1,3 +1,5 @@
+import { CHOP } from '../gameplay/arsenal.js';
+
 // Полоса внизу на телефоне: два последних ствола, граната и бинт. Коснулся: взял, ещё раз: убрал, подержал: колесо.
 const el = (t, c) => {
   const o = document.createElement(t);
@@ -57,7 +59,7 @@ export function makeGunBar({ paint, box, hands, pack, wheel, health, playing }) 
   };
   return () => {
     const m = hands.mode;
-    if ((m > 4 && m < 19) || m === 1) {
+    if ((m > 4 && m < 19) || m === CHOP || m === 1) {
       let i = pair.indexOf(m);
       if (i < 0) pair[i = used[0] < used[1] ? 0 : 1] = m;
       if (was !== m) used[i] = ++n;

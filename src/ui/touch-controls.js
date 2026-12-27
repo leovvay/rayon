@@ -129,5 +129,6 @@ export function touchControls(
   tap('tGive', () => giveUp());
   tap('tForce', () => g.grip());
   tap('tBeam', beam);
+  tap('tNos', () => keys.add('KeyX'), () => keys.delete('KeyX'));
   tap('tBrake', () => keys.add('Space'), () => keys.delete('Space'));
 }
