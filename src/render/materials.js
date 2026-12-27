@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { LOOK, MOOD } from '../core/config.js';
+import { N } from '../world/daytime.js';
 
 // туман плотнее к верхним этажам: «низкое небо»
 THREE.ShaderChunk.fog_vertex = `
@@ -161,8 +162,8 @@ export function makeMaterials(T) {
   M.carDirty = prop({ snow: 1, salt: 0.85, tex: 0.05, bump: 0, rough: 0.35, dirt: 0.2, key: 'cd' });
 
   // ── стекло: комната за ним и отражение неба ──
-  const glass = (frame) =>
-    new THREE.ShaderMaterial({
+  const glass = (frame) => {
+    const m = new THREE.ShaderMaterial({
       fog: true,
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
         tR: { value: null },
@@ -189,7 +190,7 @@ export function makeMaterials(T) {
         #include <fog_vertex>
       }`,
       fragmentShader: `
-      uniform sampler2D tR; uniform vec3 uSky; varying vec2 vU; varying vec3 vW; varying vec3 vWN; varying float vT; varying float vSeed;
+      uniform sampler2D tR; uniform vec3 uSky; uniform float uNi, uWk, uNt; varying vec2 vU; varying vec3 vW; varying vec3 vWN; varying float vT; varying float vSeed;
       #include <common>
       #include <fog_pars_fragment>
       void main() {
@@ -201,18 +202,27 @@ export function makeMaterials(T) {
         vec3 R = reflect(V, N);
         float f = .07 + .93 * pow(1. - clamp(-dot(V, N), 0., 1.), 4.);
         float tree = smoothstep(.02, .34, R.y + sin(vW.x * 3. + vW.y * 5. + vSeed * 9.) * .04);
-        c = mix(c, mix(vec3(.10, .105, .11), uSky, tree), clamp(f + .10 * tree, 0., 1.));
+        vec3 room = c; c *= 1. - .93 * uNi;
+        c = mix(c, mix(vec3(.10, .105, .11) * (1. - .9 * uNi), uSky, tree), clamp(f + .10 * tree, 0., 1.));
+        if (uNi > .01) { // вечером в квартирах горит свет: у кого жёлтый, у кого белый, у кого телевизор
+          float s1 = fract(vSeed * 91.73), s2 = fract(vSeed * 37.31), s3 = fract(vSeed * 53.17), st = step(10.5, vT) * step(vT, 11.5);
+          vec3 tone = s2 < .62 ? vec3(1., .66, .33) : s2 < .93 ? vec3(1., .88, .70) : vec3(.36, .52, 1.) * (.55 + .45 * sin(uNt * 7. + sin(uNt * 2.3 + vSeed * 60.) * 3.));
+          float lit = max(step(s1, uWk), st) * uNi * mix(.55, 1.1, s3) * mix(1., .6, st);
+          c += (room * 1.5 + .035) * mix(tone, vec3(1., .74, .42), st) * lit * mix(1.1, .72, vU.y); }
         ${
         frame
           ? `
         vec2 q = vec2(vU.x * 3., vU.y); float b = min(min(fract(q.x), 1. - fract(q.x)) * .7, min(q.y, 1. - q.y) * 1.45);
-        c = mix(vec3(.5), c, smoothstep(.045, .06 + fwidth(b), b));`
+        c = mix(vec3(.5) * (1. - .93 * uNi), c, smoothstep(.045, .06 + fwidth(b), b));`
           : ''
       }
         gl_FragColor = vec4(c, 1.);
         #include <fog_fragment>
       }`,
     });
+    Object.assign(m.uniforms, { uNi: N.n, uWk: N.win, uNt: N.t });
+    return m;
+  };
   M.glass = glass(false);
   M.glass.uniforms.tR.value = T.rooms;
   M.glassFar = glass(true);

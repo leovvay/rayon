@@ -418,6 +418,53 @@ function bark() {
   return tex(c);
 }
 
+// сосновая кора: чешуйчатые пластины с глубокими трещинами между ними
+function pineBark() {
+  const S = 512, [c, g] = canvas(S), [c2, h] = canvas(S), r = rng(67);
+  g.fillStyle = '#4a3b31';
+  g.fillRect(0, 0, S, S);
+  h.fillStyle = '#000';
+  h.fillRect(0, 0, S, S);
+  for (let i = 0; i < 1900; i++) {
+    const x = r() * S, y = r() * S, w = r.range(20, 52), l = r.range(10, 30), n = 8, k = r.range(0.82, 1.1), P = [];
+    for (let j = 0; j < n; j++) {
+      const a = (j / n) * 6.283, q = r.range(0.72, 1.08);
+      P.push([Math.cos(a) * w * 0.5 * q, Math.sin(a) * l * 0.5 * q]);
+    }
+    const [R, G, B] = r.pick([[122, 102, 86], [108, 90, 78], [134, 112, 92], [96, 84, 76], [128, 98, 76]]);
+    for (const ox of [-S, 0, S]) {
+      for (const oy of [-S, 0, S]) {
+        const X = x + ox, Y = y + oy;
+        if (X < -40 || X > S + 40 || Y < -40 || Y > S + 40) continue;
+        const poly = (q, m, dx, dy) => {
+          q.beginPath();
+          P.forEach(([a, b], j) => q[j ? 'lineTo' : 'moveTo'](X + a * m + dx, Y + b * m + dy));
+          q.closePath();
+          q.fill();
+        };
+        g.fillStyle = 'rgba(38,28,23,.5)';
+        poly(g, 1.1, 1.5, 2);
+        g.fillStyle = `rgb(${R * k | 0},${G * k | 0},${B * k | 0})`;
+        poly(g, 1, 0, 0);
+        g.fillStyle = `rgba(${R * k * 1.22 | 0},${G * k * 1.2 | 0},${B * k * 1.18 | 0},.55)`;
+        poly(g, 0.62, -1.5, -1.5);
+        const v = 90 + k * 110 | 0;
+        h.fillStyle = 'rgba(0,0,0,.6)';
+        poly(h, 1.12, 1, 1);
+        h.fillStyle = `rgb(${v},${v},${v})`;
+        poly(h, 1, 0, 0);
+      }
+    }
+  }
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(30,22,18,.25)' : 'rgba(190,172,150,.16)';
+    g.fillRect(r() * S, r() * S, r.range(2, 9), 1);
+  }
+  const d = h.getImageData(0, 0, S, S).data, H = new Float32Array(S * S);
+  for (let i = 0; i < H.length; i++) H[i] = d[i * 4] / 255;
+  return { map: tex(c), nrm: normalTex(H, S, 2.4) };
+}
+
 // плакучие берёзовые прутья на прозрачной карточке
 function twigs() {
   const S = 512, [c, g] = canvas(S), r = rng(71);
@@ -450,7 +497,7 @@ function twigs() {
 function spruce() {
   const W = 512, H = 256, [c, g] = canvas(W, H), r = rng(81);
   const needle = (x, y, a, l) => {
-    g.strokeStyle = r.pick(['#1c231d', '#232c23', '#182019', '#2a3428', '#20291f']);
+    g.strokeStyle = r.pick(['#1d2a1f', '#26362a', '#1a261c', '#304230', '#22301f', '#3a4e34']);
     g.lineWidth = r.range(1.6, 2.8);
     g.beginPath();
     g.moveTo(x, y);
@@ -458,7 +505,7 @@ function spruce() {
     g.stroke();
   };
   const spray = (x, y, a, len) => {
-    for (let d = 0; d < len; d += 2.2) {
+    for (let d = 0; d < len; d += 1.8) {
       const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, l = r.range(7, 13);
       needle(px, py, a + r.range(0.4, 0.9), l);
       needle(px, py, a - r.range(0.4, 0.9), l);
@@ -470,9 +517,9 @@ function spruce() {
     spray(x, y, -0.95 + r.range(-0.2, 0.25), L);
   }
   spray(0, H / 2, 0, W - 16);
-  g.globalCompositeOperation = 'source-atop'; // остатки снега
+  g.globalCompositeOperation = 'source-atop'; // синим помечен снег: зимой он белеет, летом становится хвоей
   for (let i = 0; i < 34; i++) {
-    g.fillStyle = `rgba(178,184,188,${r.range(0.1, 0.42)})`;
+    g.fillStyle = `rgba(40,60,255,${r.range(0.15, 0.55)})`;
     g.beginPath();
     g.ellipse(r() * W, H / 2 + r.range(-60, 60), r.range(5, 24), r.range(2, 7), r.range(-0.5, 0.5), 0, 7);
     g.fill();
@@ -751,6 +798,7 @@ export function makeTextures(lite) {
     concrete: q(concrete()),
     brick: q(brick()),
     bark: q(bark()),
+    pineBark: q(pineBark()),
     twigs: q(twigs()),
     spruce: q(spruce()),
     pine: q(pine()),
