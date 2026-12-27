@@ -75,6 +75,8 @@ export const SPECS = {
     ws: [0.3, 1.1],
     rs: [-1.88, -1.5],
     face: 'modern',
+    grille: 'slim',
+    tail: 1,
     round: 0.09,
     top: [[-1.92, 0.9], [-1.87, 0.98], [0.95, 0.99], [1.55, 0.9], [1.95, 0.76], [2.05, 0.64]],
     gh: [[-1.9, 0.98], [-1.62, 1.36], [-1.3, 1.46], [-0.4, 1.5], [0.0, 1.49], [0.3, 1.44], [1.16, 0.99]],
@@ -92,6 +94,7 @@ export const SPECS = {
     ws: [0.36, 1.2],
     rs: [-1.86, -1.12],
     face: 'modern',
+    grille: 'wide',
     round: 0.09,
     top: [[-2.3, 0.86], [-2.24, 0.99], [-1.9, 1.03], [1.05, 0.98], [1.7, 0.89], [2.18, 0.74], [2.3, 0.62]],
     gh: [[-1.95, 1.0], [-1.1, 1.34], [-0.8, 1.42], [-0.35, 1.45], [0.05, 1.44], [0.36, 1.39], [1.26, 0.98]],
@@ -109,6 +112,7 @@ export const SPECS = {
     ws: [0.34, 1.05],
     rs: [-2.1, -1.74],
     face: 'modern',
+    grille: 'tall',
     round: 0.09,
     top: [[-2.18, 1.0], [-2.12, 1.1], [0.9, 1.11], [1.6, 1.04], [2.08, 0.9], [2.22, 0.74]],
     gh: [[-2.14, 1.1], [-1.86, 1.5], [-1.55, 1.6], [-0.5, 1.65], [0.05, 1.64], [0.34, 1.57], [1.12, 1.1]],
@@ -127,6 +131,8 @@ export const SPECS = {
     ws: [0.5, 1.42],
     rs: [-2.14, -1.99],
     face: 'modern',
+    grille: 'slim',
+    tail: 1,
     round: 0.08,
     top: [[-2.18, 0.95], [-2.12, 1.03], [1.3, 1.04], [1.75, 0.92], [2.06, 0.78], [2.16, 0.65]],
     gh: [[-2.15, 1.03], [-2.03, 1.58], [-1.86, 1.71], [-0.4, 1.77], [0.2, 1.74], [0.5, 1.66], [1.5, 1.04]],
@@ -809,27 +815,126 @@ export function carGeometry(o) {
       D.push(box(wx[1] - wx[0] - 2 * Ra, 0.09, 0.03, 0.01, 0.31, z * (W - 0.02), '#17181a'));
     }
   } else {
+    // обычная современная машина: фара идёт с носа на крыло по форме кузова, между фарами решётка
+    const cm = '#a9adb0',
+      gl = '#0d0e10',
+      H = hw(X),
+      tall = o.grille === 'tall',
+      wide = o.grille === 'wide',
+      yF = T1 - 0.075,
+      rz = hw(r),
+      yR = T0 - (tall || o.tail ? 0.15 : 0.11),
+      hR = tall || o.tail ? 0.2 : 0.13;
+    const wrap = (x0, x1, dy, h, c, w, at = (x) => interp(top, x), n = 4) => {
+      for (let i = 0; i < n; i++) {
+        const xa = lerp(x0, x1, i / n),
+          xb = lerp(x0, x1, (i + 1) / n),
+          ya = at(xa) + dy,
+          yb = at(xb) + dy,
+          k = Math.sign(xa - xb),
+          za = hw(xa),
+          zb = hw(xb);
+        for (const z of [1, -1]) {
+          D.push(
+            box(
+              Math.hypot(xa - xb, za - zb) + 0.006,
+              typeof h === 'function' ? h((i + 0.5) / n) : h,
+              w,
+              (xa + xb) / 2,
+              (ya + yb) / 2,
+              z * ((za + zb) / 2 - 0.004),
+              c,
+              0,
+              z * Math.atan2((zb - za) * k, Math.abs(xa - xb)),
+              Math.atan2((ya - yb) * k, Math.abs(xa - xb)),
+            ),
+          );
+        }
+      }
+    };
+    wrap(X - 0.01, X - 0.44, -0.082, (q) => 0.094 - q * 0.05, gl, 0.024);
+    wrap(X - 0.01, X - 0.36, -0.12, (q) => 0.013 - q * 0.004, '#eef3f6', 0.032);
+    wrap(X - 0.05, X - 0.2, -0.074, 0.046, '#b9c6cd', 0.031, undefined, 2);
+    wrap(X - 0.33, X - 0.42, -0.074, 0.026, '#a8622a', 0.03, undefined, 1);
+    for (const z of [1, -1]) {
+      const w = wide ? 0.25 : 0.29;
+      D.push(
+        box(0.028, 0.096, w, X + 0.006, yF, z * (H - w / 2), gl),
+        box(0.02, 0.052, 0.07, X + 0.02, yF + 0.012, z * (H - 0.075), '#d5dee3'),
+        box(0.02, 0.052, 0.07, X + 0.02, yF + 0.012, z * (H - 0.165), '#c3ced4'),
+        box(0.02, 0.012, w - 0.02, X + 0.022, yF - 0.038, z * (H - w / 2), '#eef3f6'),
+        // ниша противотуманки в бампере
+        box(0.03, 0.085, 0.19, X + 0.004, 0.44, z * (H - 0.13), '#15161a'),
+        box(0.018, 0.04, 0.075, X + 0.02, 0.44, z * (H - 0.12), '#aeb9bf'),
+      );
+    }
+    const gw = 2 * (H - (wide ? 0.27 : 0.31));
+    if (tall) { // внедорожник: высокая решётка в хромированной рамке и светлая защита снизу
+      D.push(
+        box(0.03, 0.2, gw, X + 0.006, T1 - 0.125, 0, gl),
+        box(0.045, 0.018, gw + 0.03, X + 0.014, T1 - 0.026, 0, cm),
+        box(0.045, 0.016, gw * 0.9, X + 0.014, T1 - 0.228, 0, cm),
+        box(0.06, 0.05, W * 1.2, X - 0.005, 0.31 + up0, 0, '#9a9ea1'),
+      );
+      for (let i = 0; i < 4; i++) D.push(box(0.036, 0.013, gw * 0.96, X + 0.014, T1 - 0.066 - i * 0.04, 0, '#4a4e52'));
+    } else {
+      D.push(
+        box(0.03, wide ? 0.105 : 0.06, gw, X + 0.006, yF - (wide ? 0.004 : 0), 0, gl),
+        box(0.042, 0.012, gw, X + 0.014, yF + (wide ? 0.05 : 0.031), 0, cm),
+      );
+      if (wide) {
+        for (let i = 0; i < 3; i++) {
+          D.push(box(0.036, 0.009, gw * 0.97, X + 0.013, yF + 0.022 - i * 0.027, 0, '#6d7276'));
+        }
+      } else D.push(box(0.038, 0.009, gw * 0.98, X + 0.012, yF, 0, '#5a5e62'));
+    }
     D.push(
-      box(0.12, 0.13, W * 1.5, X - 0.01, 0.34, 0, '#17181a'),
-      box(0.06, 0.09, W * 1.0, X + 0.012, 0.5, 0, '#0c0d0e'),
-      box(0.05, 0.02, W * 1.0, X + 0.03, 0.56, 0, '#83868a'),
-      box(0.14, 0.2, W * 1.6, r + 0.0, 0.42, 0, '#1a1b1c'),
+      // эмблема без марки, нижний воздухозаборник с сеткой, губа
+      paint(
+        new THREE.CylinderGeometry(0.042, 0.042, 0.014, 20).rotateZ(Math.PI / 2).translate(
+          X + 0.03,
+          tall ? T1 - 0.11 : yF + 0.004,
+          0,
+        ),
+        cm,
+      ),
+      box(0.03, tall ? 0.07 : 0.11, W * 0.98, X + 0.004, tall ? 0.42 : 0.42, 0, gl),
+      box(0.12, 0.05, W * 1.62, X - 0.04, 0.325 + up0 * 0.5, 0, '#17181a'),
     );
+    for (let i = 0; i < 3; i++) D.push(box(0.032, 0.007, W * 0.95, X + 0.01, 0.39 + i * 0.028, 0, '#2b2e31'));
+    // корма: фонари заходят на крыло, чёрный низ бампера с отражателями, ручка багажника
+    const yT = () => yR;
+    wrap(r + 0.01, r + (tall ? 0.16 : 0.27), 0, hR * 0.92, '#4d0b0c', 0.022, yT, 3);
+    wrap(r + 0.02, r + (tall ? 0.13 : 0.22), hR * 0.2, 0.024, '#8d1417', 0.03, yT, 2);
     for (const z of [1, -1]) {
       D.push(
-        box(0.4, 0.13, 0.05, X - 0.24, T1 + 0.045, z * (hw(X - 0.24) - 0.012), '#a9b1b6', 0, z * -0.3),
-        box(0.1, 0.11, 0.26, X - 0.045, T1 + 0.02, z * (hw(X) - 0.17), '#c4cbcf'),
+        box(0.026, hR + 0.018, 0.3, r - 0.016, yR, z * (rz - 0.15), '#430909'),
+        box(0.034, 0.03, 0.13, r - 0.024, yR - hR * 0.3, z * (rz - 0.2), '#b9bfc2'),
+        box(0.034, 0.03, 0.1, r - 0.024, yR - hR * 0.3, z * (rz - 0.075), '#a05a22'),
+        box(0.02, 0.035, 0.2, r - 0.02, 0.47, z * (rz - 0.16), '#6d0f10'),
+        box(0.02, 0.028, 0.09, r - 0.04, 0.3, z * 0.5, '#7d8184'),
       );
-      for (const c of wx) {
-        D.push(
-          paint(
-            new THREE.TorusGeometry(Ra + 0.01, 0.02, 6, 24, Math.PI).translate(c, R, z * (hw(c) - 0.004)),
-            '#17181a',
-          ),
-        );
+      if (tall) {
+        for (const c of wx) {
+          D.push(
+            paint(
+              new THREE.TorusGeometry(Ra + 0.01, 0.026, 6, 24, Math.PI).translate(c, R, z * (hw(c) - 0.006)),
+              '#17181a',
+            ),
+          );
+        }
       }
-      D.push(box(wx[1] - wx[0] - 2 * Ra, 0.09, 0.03, 0.01, 0.31, z * (W - 0.02), '#17181a'));
+      D.push(
+        box(wx[1] - wx[0] - 2 * Ra, 0.09, 0.03, 0.01, 0.31, z * (W - 0.02), '#17181a'),
+        // грань по борту
+        rod([1.0, belt - 0.13, z * hw(1) * 0.979], [-1.15, belt - 0.115, z * hw(-1.15) * 0.979], 0.004, '#1c1d1f'),
+      );
     }
+    D.push(
+      box(0.05, 0.16, W * 1.5, r - 0.004, 0.37, 0, '#17181a'),
+      box(0.03, 0.026, 0.56, r - 0.018, yR + 0.02 + 0.05, 0, cm),
+      box(0.14, 0.045, 0.03, C + 0.25, interp(gh, C + 0.25) + 0.018, 0, '#17181a', 0, 0, -0.3),
+    );
   }
   for (const z of [1, -1]) {
     if (!okt) {
@@ -859,8 +964,16 @@ export function carGeometry(o) {
     if (okt) D.push(box(0.1, 0.075, 0.185, ws[1] - 0.192, belt + 0.112, z * (wBelt + 0.101), '#625c4e'));
   }
   D.push(
-    box(0.02, 0.11, 0.5, X + (old ? 0.165 : okt ? 0.03 : 0.13), okt ? 0.49 : 0.46, 0, '#8f8f8a'),
-    box(0.02, 0.11, 0.5, r - (old ? 0.06 : 0.03), old ? 0.66 : mod ? 0.78 : 0.7, 0, '#8f8f8a'),
+    box(0.02, 0.11, 0.5, X + (old ? 0.165 : mod && !o.med ? 0.035 : 0.13), okt ? 0.49 : 0.46, 0, '#8f8f8a'),
+    box(
+      0.02,
+      0.11,
+      0.5,
+      r - (old ? 0.06 : 0.03),
+      old ? 0.66 : mod ? (okt || o.med ? 0.78 : T0 - 0.13) : 0.7,
+      0,
+      '#8f8f8a',
+    ),
     rod([r + 0.12, 0.27, -0.5], [r - 0.14, 0.26, -0.5], 0.024, '#3a3a3a'),
   );
   const wsx = ws[1] + 0.03;
@@ -1043,13 +1156,21 @@ export function carGeometry(o) {
     wheelL.push(box(0.15, 0.028, 0.012, 0.1, 0, 0, '#1b1b1c').rotateZ(a));
   }
   const steer = merge(wheelL).rotateY(-Math.PI / 2); // лицом к водителю
-  const lh = old ? 0.19 : okt ? 0.06 : mod ? 0.2 : 0.13,
-    ly = old ? 0.7 : okt ? 0.885 : mod ? belt - 0.12 : 0.71,
-    lz = old ? 0.56 : W - (okt ? 0.33 : mod ? 0.2 : 0.29),
+  const lh = old ? 0.19 : okt ? 0.06 : o.med ? 0.2 : mod ? 0.05 : 0.13,
+    ly = old
+      ? 0.7
+      : okt
+      ? 0.885
+      : o.med
+      ? belt - 0.12
+      : mod
+      ? T0 - (o.grille === 'tall' || o.tail ? 0.11 : 0.085)
+      : 0.71,
+    lz = old ? 0.56 : okt ? W - 0.33 : o.med ? W - 0.2 : mod ? hw(r) - 0.15 : W - 0.29,
     lw = old ? 0.36 : mod ? 0.26 : 0.46;
   const lights = merge([
-    box(0.05, lh, lw, r - (old ? 0.01 : 0.012), ly, lz, '#ffffff'),
-    box(0.05, lh, lw, r - (old ? 0.01 : 0.012), ly, -lz, '#ffffff'),
+    box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, lz, '#ffffff'),
+    box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, -lz, '#ffffff'),
   ]);
   const wheel = wheelGeo(R, face), at = [];
   for (const x of wx) for (const z of [1, -1]) at.push([x, R, z * (W - 0.095), z]);
@@ -1124,7 +1245,7 @@ export function carPaint(color, { dirt = 0.7, snow = 0.7, wb = 0, ...o } = {}) {
             tl = .1 + .26 * ns(vec3(normalize(rd.xz + 1e-4) * 5., 3.)) + .08 * ns(vec3(normalize(rd.xz + 1e-4) * 19., 1.)),
             bd = smoothstep(tl + .05, tl - .03, rd.y) * smoothstep(-.75, -.05, rd.y);
           outgoingLight *= 1. - bd * (.2 + .5 * fr) * (1. - dq);
-          outgoingLight += vec3(.9, .95, 1.) * .1 * fr * (1. - bd) * step(0., rd.y) * (1. - dq); }
+          outgoingLight += vec3(.9, .95, 1.) * .1 * (1. - .93 * uNi) * fr * (1. - bd) * step(0., rd.y) * (1. - dq); }
           #include <opaque_fragment>`,
         );
   };

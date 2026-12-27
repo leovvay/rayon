@@ -55,6 +55,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   clear.envMapIntensity = 0.5;
   const thin = glass.clone(); // в машине люди: стекло светлее, чтобы их было видно
   thin.opacity = 0.17;
+  let dimK = 1;
   let seen = null; // изнутри стекло почти не видно
   const charD = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -268,7 +269,10 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         snow: o.snow,
         ...(o.tag === 'black' ? { roughness: 0.16 } : o.tag === 'uaz' || o.tag === 'med' ? { wb: 1 } : {}),
       });
-    if (env.value) mat.envMap = env.value;
+    if (env.value) {
+      mat.envMap = env.value;
+      mat.envMapIntensity = dimK;
+    }
     root.rotation.order = 'YZX';
     root.add(body);
     if (o.wreck) mat.userData.u.uChar.value = 1;
@@ -617,6 +621,12 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     rest(o) {
       seat(o);
       if (o.live) pose(o, 1);
+    },
+    // ночью отражения гаснут вместе с небом
+    set dim(k) {
+      dimK = k;
+      for (const o of cars) if (o.mat) o.mat.envMapIntensity = o.mat.envMap ? k : 1;
+      glass.envMapIntensity = thin.envMapIntensity = 1.7 * k;
     },
     set env(e) {
       env.value = e;
