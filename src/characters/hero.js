@@ -764,6 +764,30 @@ export function makeHero(T, src = null) {
         head.rotation.set(b ? -0.3 : 0, 0, 0);
         return;
       }
+      if (this.bar) { // на турнике: хват сверху, тело чуть раскачивается
+        const k = smooth(0, 1, this.bar.k), sh = 1.44 * sy, sway = Math.sin(t * 1.9) * 0.04 * (1 - k);
+        H.position.y += this.bar.h - sh - lerp(0.6, 0.17, k) * sy;
+        H.rotation.set(sway, H.rotation.y, 0);
+        for (const s of [-1, 1]) {
+          const l = limb[s];
+          l.sh.rotation.set(lerp(-3.02, -2.5, k) - sway, 0, s * lerp(0.1, 0.42, k));
+          l.el.rotation.set(lerp(-0.12, -2.15, k), 0, 0);
+          l.hip.rotation.set(-0.1 - k * 0.22 + sway * 2, 0, s * 0.03);
+          l.kn.rotation.x = 0.35 + k * 0.75 + (s > 0 ? 0.12 : 0);
+          restFist(l.fs, s);
+          l.fs.visible = true;
+          l.palm.visible = false;
+        }
+        body.position.y = 0.98;
+        body.rotation.set(-0.05 - k * 0.1, 0, 0);
+        head.rotation.set(-0.25 - k * 0.15, 0, 0);
+        this.hung = true;
+        return;
+      }
+      if (this.hung) {
+        this.hung = false;
+        H.rotation.x = 0;
+      }
       H.rotation.z = 0;
       limb[1].hip.rotation.z = limb[-1].hip.rotation.z = 0;
       amt += ((speed > 0.2 ? 1 : 0) - amt) * Math.min(1, dt * 9);
@@ -880,6 +904,21 @@ export function makeHero(T, src = null) {
       } else if (this.rolled) {
         this.rolled = false;
         H.rotation.x = H.rotation.z = 0;
+      }
+      if (this.kick > 0) { // удар по мячу правой
+        const k = Math.sin(this.kick * Math.PI), l = limb[-1];
+        l.hip.rotation.x = lerp(l.hip.rotation.x, this.kick > 0.6 ? 0.7 : -1.3, k);
+        l.kn.rotation.x = lerp(l.kn.rotation.x, this.kick > 0.6 ? 1.5 : 0.15, k);
+        body.rotation.x -= 0.12 * k;
+        this.kick = Math.max(0, this.kick - dt * 3);
+      }
+      if (this.lob > 0) { // бросок двумя руками
+        const k = Math.sin(this.lob * Math.PI);
+        for (const s of [-1, 1]) {
+          limb[s].sh.rotation.x = lerp(limb[s].sh.rotation.x, -2.75, k);
+          limb[s].el.rotation.x = lerp(limb[s].el.rotation.x, -0.35, k);
+        }
+        this.lob = Math.max(0, this.lob - dt * 1.9);
       }
       if (this.arm > 0 && this.hold) {
         body.rotation.y += 0.3 * this.arm;
