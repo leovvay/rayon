@@ -23,6 +23,7 @@ const SHOPS = [ // дом, стена (номер или две точки), м�
   [119, 3, 8.4, 'мебель', 'mebel', [13, 10]],
   [105, [[18.8, 216.7], [22.6, 229.8]], 6.9, 'банк', 'bank', [10, 8], [9.6, '#1f7f41', 'БАНК']],
   [106, 5, 69, 'пункт выдачи', 'boxes', [7, 6], [6, '#2c4a8c', 'ПУНКТ ВЫДАЧИ']],
+  [125, [[29.1, -79.9], [40.8, -95.2]], 13.45, 'оружейный', 'guns', [8, 7]], // третьи ворота в гаражах
 ];
 const signTex = (text, bg) => {
   const [c, g] = canvas(1024, 144);
@@ -41,6 +42,119 @@ const signTex = (text, bg) => {
   g.fillText(text, 512, 78);
   return tex(c, { repeat: false });
 };
+// что висит на стене оружейного: номер ствола, место, высота, наклон
+const GUNWALL = [[13, -2.2, 2.35], [12, -2.0, 1.9], [11, -2.2, 1.4], [8, -0.4, 1.4], [9, -0.4, 2.35], [10, 0.7, 2.2], [
+  14,
+  0.75,
+  1.5,
+], [7, 1.35, 1.5]];
+// подвал: кирпич, бетон и щит с дырками, свет от лампы сразу нарисован
+const caveTex = () => {
+  const glow = (g, w, h, y, a) => {
+    const q = g.createRadialGradient(w / 2, h * y, 0, w / 2, h * y, w * 0.62);
+    q.addColorStop(0, 'rgba(0,0,0,0)');
+    q.addColorStop(1, `rgba(8,6,4,${a})`);
+    g.fillStyle = q;
+    g.fillRect(0, 0, w, h);
+  };
+  const [a, g] = canvas(1024, 512), r = rng(77);
+  g.fillStyle = '#6f675b';
+  g.fillRect(0, 0, 1024, 512);
+  for (let y = 0, j = 0; y < 512; y += 16, j++) {
+    for (let x = j % 2 ? -20 : 0; x < 1024; x += 41) {
+      const v = r.range(-14, 14);
+      g.fillStyle = `rgb(${128 + v},${88 + v * 0.8},${66 + v * 0.6})`;
+      g.fillRect(x + 1, y + 1, 38, 13);
+      g.fillStyle = `rgba(20,12,8,${r.range(0, 0.22)})`;
+      g.fillRect(x + 1 + r() * 20, y + 1 + r() * 7, r() * 18, r() * 6);
+    }
+  }
+  g.fillStyle = 'rgba(214,208,190,.5)'; // облезшая побелка понизу
+  for (let x = 0; x < 1024; x += 2) {
+    g.fillRect(
+      x,
+      430 - Math.sin(x * 0.021) * 11 - Math.sin(x * 0.067 + 2) * 8 - Math.sin(x * 0.19) * 4 - r() * 3,
+      2,
+      130,
+    );
+  }
+  glow(g, 1024, 512, 0.35, 0.62);
+  const [b, f] = canvas(1024, 1024);
+  f.fillStyle = '#6b6860';
+  f.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 9000; i++) {
+    f.fillStyle = r() < 0.5 ? `rgba(30,28,24,${r() * 0.16})` : `rgba(180,174,160,${r() * 0.12})`;
+    const s = r.range(1, 5);
+    f.fillRect(r() * 1024, r() * 1024, s, s);
+  }
+  for (let i = 0; i < 14; i++) { // пятна масла и трещины
+    const x = r() * 1024, y = r() * 1024, R = r.range(20, 90), q = f.createRadialGradient(x, y, 0, x, y, R);
+    q.addColorStop(0, 'rgba(14,12,10,.4)');
+    q.addColorStop(1, 'rgba(14,12,10,0)');
+    f.fillStyle = q;
+    f.fillRect(x - R, y - R, R * 2, R * 2);
+    f.strokeStyle = 'rgba(24,22,18,.6)';
+    f.lineWidth = 1.4;
+    f.beginPath();
+    let X = r() * 1024, Y = r() * 1024;
+    f.moveTo(X, Y);
+    for (let k = 0; k < 9; k++) f.lineTo(X += r.range(-50, 50), Y += r.range(-50, 50));
+    f.stroke();
+  }
+  glow(f, 1024, 1024, 0.7, 0.6);
+  const [c, d] = canvas(1536, 384);
+  for (let y = 0; y < 384; y += 48) { // доски
+    const v = r.range(-10, 10);
+    d.fillStyle = `rgb(${150 + v},${116 + v},${76 + v})`;
+    d.fillRect(0, y, 1536, 48);
+    for (let i = 0; i < 60; i++) {
+      d.fillStyle = `rgba(60,36,16,${r.range(0.04, 0.16)})`;
+      d.fillRect(r() * 1536, y + r() * 46, r.range(60, 420), r.range(0.6, 2));
+    }
+    d.fillStyle = 'rgba(20,12,6,.75)';
+    d.fillRect(0, y, 1536, 2);
+    for (let x = 40; x < 1536; x += 364) d.fillRect(x, y + 22, 4, 4);
+  }
+  glow(d, 1536, 384, 0.4, 0.45);
+  return [a, b, c].map((q) => tex(q, { repeat: false }));
+};
+const tinTex = () => {
+  const [c, g] = canvas(736, 120), r = rng(1125);
+  g.fillStyle = '#8f9a86';
+  g.fillRect(0, 0, 736, 120);
+  g.font = '700 82px "Arial Narrow", "Helvetica Neue", Arial, sans-serif';
+  g.textBaseline = 'middle';
+  let x = 46;
+  for (const q of 'ОРУЖИЕ') { // кисточкой, буквы пляшут
+    g.save();
+    g.translate(x, 60 + r.range(-4, 4));
+    g.rotate(r.range(-0.05, 0.05));
+    g.fillStyle = '#7a1f18';
+    g.fillText(q, 0, 0);
+    g.restore();
+    x += g.measureText(q).width + 16;
+  }
+  g.fillStyle = '#7a1f18'; // стрелка вниз, к воротам
+  g.fillRect(650, 24, 12, 48);
+  g.beginPath();
+  g.moveTo(630, 66);
+  g.lineTo(682, 66);
+  g.lineTo(656, 100);
+  g.fill();
+  for (let i = 0; i < 90; i++) {
+    g.globalAlpha = r.range(0.1, 0.5);
+    g.fillStyle = r.pick(['#5a2f1c', '#7a4a2a', '#c9cbb8']);
+    const s = r.range(1, 7);
+    g.fillRect(
+      r() < 0.6 ? r() * 736 : r.pick([0, 700]) + r() * 36,
+      r() < 0.5 ? r() * 14 : 104 + r() * 16,
+      s,
+      s * r.range(0.5, 3),
+    );
+  }
+  g.globalAlpha = 1;
+  return tex(c, { repeat: false });
+};
 const lit = (g) => {
   const n = g.attributes.normal, c = g.attributes.color;
   for (let i = 0; i < c.count; i++) {
@@ -51,7 +165,7 @@ const lit = (g) => {
 };
 
 export function buildShops(scene, D, M, world, G) {
-  const out = { portals: [], rooms: [], bottles: [], clerks: [] },
+  const out = { portals: [], rooms: [], bottles: [], clerks: [], racks: [] },
     solid = [],
     glassM = new THREE.MeshStandardMaterial({
       color: '#0d1012',
@@ -120,6 +234,16 @@ export function buildShops(scene, D, M, world, G) {
       world.circle(...at(-w / 2 - 0.4, 0.6), 0.28);
       G.thaw(...at(dx, 1.4), 1.6, 0.4);
     }
+    if (kind === 'guns') { // над воротами жестянка от руки и лампа под козырьком
+      add(box(1.9, 0.36, 0.03, 0, 2.55, 0.03, '#3a3d3f'));
+      mesh(
+        new THREE.PlaneGeometry(1.84, 0.3).translate(0, 2.55, 0.05),
+        new THREE.MeshStandardMaterial({ map: tinTex(), roughness: 0.75, metalness: 0.2 }),
+      );
+      add(rod([1.15, 2.72, 0], [1.15, 2.78, 0.3], 0.012, '#2a2c2e'));
+      add(paint(new THREE.ConeGeometry(0.13, 0.11, 18, 1, true).translate(1.15, 2.72, 0.32), '#4a5a4c'));
+      add(paint(new THREE.SphereGeometry(0.045, 12, 8).translate(1.15, 2.68, 0.32), '#ffe9b0'));
+    }
     // зал висит над крышей и виден только изнутри
     const [W, L] = hall,
       Y = 58 + no * 5,
@@ -147,14 +271,17 @@ export function buildShops(scene, D, M, world, G) {
         return m;
       });
     put(W, 0.1, L, 0, -0.05, -L / 2, '#8a877d');
-    for (let a = -W / 2; a < W / 2; a += 0.6) put(0.012, 0.004, L, a, 0.002, -L / 2, '#6d6a62');
-    for (let c = 0; c < L; c += 0.6) put(W, 0.004, 0.012, 0, 0.002, -c, '#6d6a62');
+    const cave = kind === 'guns'; // подвал: кирпич и бетон вместо кафеля
+    for (let a = -W / 2; a < W / 2 && !cave; a += 0.6) put(0.012, 0.004, L, a, 0.002, -L / 2, '#6d6a62');
+    for (let c = 0; c < L && !cave; c += 0.6) put(W, 0.004, 0.012, 0, 0.002, -c, '#6d6a62');
     put(W, 0.1, L, 0, H, -L / 2, '#a5a398');
     put(0.1, H, L, -W / 2, H / 2, -L / 2, '#a9a594');
     put(0.1, H, L, W / 2, H / 2, -L / 2, '#a9a594');
     put(W, H, 0.1, 0, H / 2, -L, '#a9a594');
     put(W, H, 0.1, 0, H / 2, 0, '#a9a594');
-    for (const X of [-W / 4, W / 4]) for (let c = 1.6; c < L; c += 2.6) put(0.2, 0.05, 1.7, X, H - 0.08, -c, '#ffffff');
+    for (const X of cave ? [] : [-W / 4, W / 4]) {
+      for (let c = 1.6; c < L; c += 2.6) put(0.2, 0.05, 1.7, X, H - 0.08, -c, '#ffffff');
+    }
     put(1.3, 2.3, 0.06, 0, 1.15, -0.07, '#2b2e30');
     put(1.0, 2.0, 0.07, 0, 1.15, -0.075, '#b9c3c8');
     put(0.5, 0.2, 0.05, 0, 2.5, -0.08, '#2f7a48');
@@ -250,6 +377,55 @@ export function buildShops(scene, D, M, world, G) {
         put(0.1, 0.05, 0.42, -W / 2 + 0.8, 1.0, c, '#1b1d1f');
         block(-W / 2 + 0.42, c, 0.38, 0.44);
       }
+    } else if (kind === 'guns') { // подвал под гаражом: щиты с колышками, решётка, ящики, мишень
+      const wood = '#5a3d26',
+        flat = (w, h, m, X, y, c, ry = 0, rx = 0) =>
+          tx(new THREE.PlaneGeometry(w, h).rotateX(rx).rotateY(ry).translate(X, y, c), m),
+        [brick, floor, board] = caveTex().map((map) => new THREE.MeshBasicMaterial({ map, fog: false }));
+      flat(W, H, brick, 0, H / 2, -L + 0.052);
+      flat(L, H, brick, -W / 2 + 0.052, H / 2, -L / 2, Math.PI / 2);
+      flat(L, H, brick, W / 2 - 0.052, H / 2, -L / 2, -Math.PI / 2);
+      flat(W, L, floor, 0, 0.004, -L / 2, 0, -Math.PI / 2);
+      flat(W, L, floor, 0, H - 0.055, -L / 2, 0, Math.PI / 2);
+      flat(W - 0.3, 1.72, board, 0, 1.75, -L + 0.107);
+      flat(L - 4.4, 1.72, board, -W / 2 + 0.107, 1.75, -L / 2 - 1, Math.PI / 2);
+      for (const X of [-W / 4, W / 4]) { // лампы в жестяных колпаках на проводе
+        I.push(rod([X, H, -L + 1.5], [X, H - 0.35, -L + 1.5], 0.008, '#1a1b1c'));
+        I.push(paint(new THREE.ConeGeometry(0.24, 0.16, 20, 1, true).translate(X, H - 0.4, -L + 1.5), '#3f5a48'));
+        I.push(paint(new THREE.SphereGeometry(0.07, 14, 10).translate(X, H - 0.46, -L + 1.5), '#fff6d8'));
+      }
+      put(W - 0.3, 1.75, 0.05, 0, 1.75, -L + 0.08, '#7d6240');
+      put(W - 0.3, 0.05, 0.09, 0, 2.64, -L + 0.09, wood);
+      put(W - 0.3, 0.05, 0.09, 0, 0.86, -L + 0.09, wood);
+      put(0.05, 1.75, L - 4.4, -W / 2 + 0.08, 1.75, -L / 2 - 1, '#7d6240');
+      put(W - 0.4, 0.86, 0.55, 0, 0.43, -L + 0.36, '#4b3a28');
+      block(0, -L + 0.36, W / 2 - 0.2, 0.3);
+      GUNWALL.forEach(([k, a, h, tilt]) =>
+        out.racks.push({ k, g, at: [a, h, -L + 0.17], ry: Math.PI / 2, rz: tilt || 0 })
+      );
+      [[8, 1.35], [11, 1.95], [9, 2.4]].forEach(([k, h]) => {
+        out.racks.push({ k, g, at: [-W / 2 + 0.16, h, -L / 2 - 0.9], ry: 0, rz: 0 });
+      });
+      for (const [X, c, n] of [[-3.3, -2.1, 2], [-2.45, -1.9, 1], [2.9, -4.6, 3]]) { // зелёные ящики
+        for (let i = 0; i < n; i++) {
+          put(0.8, 0.3, 0.44, X, 0.15 + i * 0.32, c, i % 2 ? '#4d5838' : '#566140');
+          for (const e of [-0.28, 0.28]) put(0.03, 0.31, 0.46, X + e, 0.15 + i * 0.32, c, '#2c3322');
+          put(0.2, 0.05, 0.02, X, 0.2 + i * 0.32, c + 0.23, '#c7bfa0');
+        }
+        block(X, c, 0.42, 0.24);
+      }
+      for (const [R, c] of [[0.34, '#e9e5da'], [0.26, '#1b1c1d'], [0.18, '#e9e5da'], [0.1, '#a5261f']]) {
+        I.push(
+          paint(
+            new THREE.CylinderGeometry(R, R, 0.012, 32).rotateZ(Math.PI / 2).translate(
+              W / 2 - 0.07 - (0.4 - R) * 0.1,
+              1.7,
+              -4.9,
+            ),
+            c,
+          ),
+        );
+      }
     } else if (kind === 'mebel') {
       sofa(-W / 2 + 1.6, -L + 1.2, '#6a4a3a');
       sofa(-W / 2 + 4.4, -L + 1.2, '#46525c');
@@ -288,7 +464,7 @@ export function buildShops(scene, D, M, world, G) {
         put(0.02, 0.05, 1.1, W / 2 - 0.85, 2.02, -c, '#eef6ff');
         block(W / 2 - 0.45, -c, 0.38, 0.58);
       }
-    } else {
+    } else if (kind !== 'guns') {
       put(1.2, 0.03, 0.03, W / 2 - 1.2, 1.7, -3.6, '#8d9092');
       put(0.9, 1.9, 0.05, W / 2 - 0.7, 1.05, -L + 1.2, '#c5d0d4');
     }

@@ -6,8 +6,8 @@ import { distSeg } from './collision.js';
 import { relief } from './terrain.js';
 
 // Сутки: солнце садится, загораются окна, фонари и фары.
-// Игровой день длится 48 минут. Время берётся с часов, поэтому у всех игроков оно одно и то же без всякой связи.
-export const DAY = 48 * 60;
+// Игровые сутки длятся 144 минуты, минута в игре это 6 секунд. Время берётся с часов, поэтому у всех игроков оно одно и то же без всякой связи.
+export const DAY = 144 * 60;
 export const NH = matchMedia('(pointer: coarse)').matches ? 4 : 7; // сколько живых огней светит разом
 const V4 = () => Array.from({ length: NH }, () => new THREE.Vector4());
 export const N = {
