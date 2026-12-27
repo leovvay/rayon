@@ -66,10 +66,7 @@ export function makeLoose({ scene, world, autos, life, audio, G }) {
     all.splice(i, 1);
     b.o.removeFromParent();
     b.gone = true;
-    if (b.c) {
-      const k = world.circles.indexOf(b.c);
-      if (k >= 0) world.circles.splice(k, 1);
-    }
+    if (b.c) world.removeCircle(b.c);
   };
   const wake = (b) => {
     b.sleep = false;

@@ -155,19 +155,32 @@ export function makeBus(kind, route) {
   add(Q.body, Q.mat).castShadow = true;
   add(new THREE.PlaneGeometry(L - 0.5, 1.2).rotateY(Math.PI).translate(0, 1.88, -W - 0.026), Q.left);
   add(new THREE.PlaneGeometry(L - 0.5, 1.2).translate(0, 1.88, W + 0.026), Q.right);
-  add(new THREE.PlaneGeometry(2.3, 1.45).rotateY(Math.PI / 2).translate(6.075, 1.82, 0), Q.glassy);
-  add(new THREE.PlaneGeometry(2.1, 0.95).rotateY(-Math.PI / 2).translate(-6.06, 1.95, 0), Q.glassy);
+  add(
+    merge([
+      new THREE.PlaneGeometry(2.3, 1.45).rotateY(Math.PI / 2).translate(6.075, 1.82, 0),
+      new THREE.PlaneGeometry(2.1, 0.95).rotateY(-Math.PI / 2).translate(-6.06, 1.95, 0),
+    ]),
+    Q.glassy,
+  );
   add(new THREE.PlaneGeometry(1.9, 0.3).rotateY(Math.PI / 2).translate(6.1, 2.68, 0), board(route, true));
-  add(new THREE.PlaneGeometry(0.75, 0.26).translate(3.3, 2.62, W + 0.04), board(route));
-  add(new THREE.PlaneGeometry(0.75, 0.26).rotateY(-Math.PI / 2).translate(-6.085, 2.62, 0), board(route));
-  for (const s of [-1, 1]) {
-    add(new THREE.CircleGeometry(0.13, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.92), Q.lampF);
-    add(new THREE.CircleGeometry(0.1, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.64), Q.lampF);
-  }
+  add(
+    merge([
+      new THREE.PlaneGeometry(0.75, 0.26).translate(3.3, 2.62, W + 0.04),
+      new THREE.PlaneGeometry(0.75, 0.26).rotateY(-Math.PI / 2).translate(-6.085, 2.62, 0),
+    ]),
+    board(route),
+  );
+  add(
+    merge([-1, 1].flatMap((s) => [
+      new THREE.CircleGeometry(0.13, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.92),
+      new THREE.CircleGeometry(0.1, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.64),
+    ])),
+    Q.lampF,
+  );
   const back = merge([-1, 1].map((s) => box(0.03, 0.42, 0.16, -6.09, 1.05, s * 1.0, '#fff')));
   const lamp = add(back, Q.lampB);
+  add(merge(BUS.doors.map((x) => new THREE.PlaneGeometry(1.14, 2.02).translate(x, 1.36, W + 0.03))), Q.cabin);
   for (const x of BUS.doors) {
-    add(new THREE.PlaneGeometry(1.14, 2.02).translate(x, 1.36, W + 0.03), Q.cabin);
     for (const s of [-1, 1]) { // две створки, открываются наружу
       const h = new THREE.Group(), e = -s * 0.28;
       h.position.set(x + s * 0.57, 1.36, W + 0.045);

@@ -1,3 +1,4 @@
+import { indexed } from '../render/geometry.js';
 import * as THREE from 'three';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { inside } from './collision.js';
@@ -507,9 +508,10 @@ const showT = {},
     q.addColorStop(0.62, 'rgba(220,235,245,0)');
     g.fillStyle = q;
     g.fillRect(0, 0, w, h);
+    const map = tex(c, { repeat: false });
     return new THREE.MeshStandardMaterial({
-      map: tex(c, { repeat: false }),
-      emissiveMap: tex(c, { repeat: false }),
+      map,
+      emissiveMap: map,
       emissive: '#8f8878',
       emissiveIntensity: 0.55,
       roughness: 0.1,
@@ -581,7 +583,7 @@ export function buildCustom(scene, b, M, world, G) {
   const flush = () => {
     for (const [L, m] of [[walls, M.concrete], [solid, M.prop]]) {
       if (L.length) {
-        const q = new THREE.Mesh(merge(L), m);
+        const q = new THREE.Mesh(indexed(merge(L)), m);
         q.castShadow = q.receiveShadow = true;
         scene.add(q);
       }

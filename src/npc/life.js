@@ -4,11 +4,8 @@ import { rigid } from '../world/terrain.js';
 import { box, clamp, lerp, merge, paint, rng, rod } from '../core/utils.js';
 import { loft } from '../core/utils.js';
 import { tint } from '../characters/heads.js';
-import { S as Se } from '../core/seasons.js';
 import { PEOPLE } from '../characters/residents.js';
-import { makePerson } from '../characters/figure.js';
-import { makeHero, warmHero } from '../characters/hero.js';
-import { later } from '../core/bits.js';
+import { prepareWardrobe } from './wardrobe.js';
 import { makeRagdoll } from '../characters/ragdoll.js';
 import { kindOf, tough } from './talk.js';
 
@@ -162,24 +159,9 @@ const KINDS = {
   moped: { make: moped, max: 11, fast: 15, acc: 5, seat: -0.17, back: -0.36, name: 'на скутер' },
 };
 
-// персонаж со своим набором вещей в роли прохожего
-function dressed(look) {
-  const h = makeHero(null, look), { rig } = h;
-  return { g: h.obj, l: rig.l, arms: rig.arms, kn: rig.kn, el: rig.el, head: rig.head, body: rig.body, hold3: h.hold3 };
-}
-const satchel = (o) => {
-  const g = merge([
-    box(0.26, 0.32, 0.14, 0, 0.24, -0.2, o.pack),
-    box(0.2, 0.15, 0.05, 0, 0.17, -0.29, o.pack),
-    box(0.04, 0.3, 0.02, -0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.04, 0.3, 0.02, 0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.27, 0.02, 0.15, 0, 0.34, -0.2, '#d9d6cc'),
-  ]);
-  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
-};
-
-export function makeLife(
+export async function makeLife(
   {
+    progress,
     scene,
     world,
     G,
@@ -682,13 +664,6 @@ export function makeLife(
       });
     })(),
     blobG = new THREE.PlaneGeometry(0.95, 0.8).rotateX(-Math.PI / 2);
-  // одежда по сезону: летом легко, в остальное время тепло; второй набор шьётся, когда понадобится
-  const things = {
-      phone: () => merge([box(0.012, 0.13, 0.066, 0, 0, 0, '#0d0e10')]),
-      smoke: () =>
-        merge([rod([0, 0, 0], [0, 0, 0.055], 0.0036, '#e8e4da'), rod([0, 0, 0.055], [0, 0, 0.066], 0.0038, '#d8571c')]),
-    },
-    thingM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
   const lying = () => {
     let b = null;
     for (const f of folk) {
@@ -714,38 +689,16 @@ export function makeLife(
       if (b) life.haul(b.f);
     },
   });
-  const suit = (f) => {
-    if (f.o.look && !f.ready) {
-      f.gone = true; // оденем позже, по одному, чтобы вход не тормозил
-      return;
+  class Resident extends THREE.Group {
+    updateMatrixWorld(force) {
+      // У скрытых людей пропускаем все кости. При падении поза запрашивается с force.
+      if (this.visible || force) super.updateMatrixWorld(force);
     }
-    if (f.gone) return;
-    const light = (Se.k === 'summer' || !!f.stand?.y) && !f.o.own, key = light ? 'light' : 'warm';
-    let q = f.suits[key];
-    if (!q) {
-      q = f.suits[key] = f.o.look ? dressed(f.o.look) : makePerson(f.o, { light, sit: f.sit, lite });
-      f.g.add(q.g);
-      if (f.o.pack) q.body?.add(satchel(f.o));
-      if (things[f.job]) {
-        const m = new THREE.Mesh(things[f.job](), thingM);
-        m.position.set(0, -0.345, 0.04);
-        q.el[0].add(m);
-      }
-    }
-    for (const k in f.suits) f.suits[k].g.visible = f.suits[k] === q;
-    f.l = q.l;
-    f.arms = q.arms;
-    f.kn = q.kn;
-    f.el = q.el;
-    f.head = q.head;
-    f.body = q.body;
-    f.grip = q.grip;
-    f.hold3 = q.hold3;
-  };
+  }
   const born = (o, extra) => {
     const f = {
       o,
-      g: new THREE.Group(),
+      g: new Resident(),
       suits: {},
       h: o.h,
       a: 0,
@@ -822,19 +775,7 @@ export function makeLife(
     sitters.push(f);
   }
   const all = [...folk, ...sitters];
-  Se.on(() => {
-    for (const f of all) suit(f);
-  });
-  const late = folk.filter((f) => f.o.look);
-  const dress = setInterval(() => {
-    const f = late.shift();
-    if (!f) return clearInterval(dress);
-    later(warmHero(f.o.look), () => {
-      f.ready = true;
-      f.gone = false;
-      suit(f);
-    });
-  }, 1700);
+  const suit = await prepareWardrobe(all, lite, progress, api.cam);
   const FAR = lite ? 60 : 95;
   for (const f of all) {
     spots.push({
@@ -904,6 +845,7 @@ export function makeLife(
   }
   function folkUpdate(dt, t) {
     trim();
+    const bike = veh.includes(life.ride) ? life.ride.g.position : null;
     for (const f of sitters) {
       const p = f.g.position, dx = api.p.x - p.x, dz = api.p.z - p.z;
       f.g.visible = Math.hypot(api.cam.x - p.x, api.cam.z - p.z) < FAR;
@@ -923,6 +865,7 @@ export function makeLife(
         f.g.visible = false;
         continue;
       }
+      if (f.pendingSuit && !f.down) suit(f);
       if (f.o.kid || f.o.kind === 'mama') { // ночью дети и мамы дома
         if (api.dark() && !f.down) {
           if (!f.home) {
@@ -998,12 +941,8 @@ export function makeLife(
       if (f.stand) f.m = was > 0 ? 1 : f.m * Math.exp(-dt * 6);
       else {
         const L = f.path.L;
-        let hit = block || f.talking;
-        for (const o of veh) {
-          if (!hit && dist([o.g.position.x, o.g.position.z], [x + ux * f.d * 0.5, z + uz * f.d * 0.5]) < 0.6) {
-            hit = life.ride === o;
-          }
-        }
+        const hit = block || f.talking ||
+          (bike && Math.hypot(bike.x - x - ux * f.d * 0.5, bike.z - z - uz * f.d * 0.5) < 0.6);
         f.hit = hit;
         f.m += ((hit ? 0 : 1) - f.m) * Math.min(1, dt * 6);
         f.s += f.d * f.v * f.m * dt;

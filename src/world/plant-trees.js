@@ -1,4 +1,5 @@
 // Деревья, кусты, трава, а также город вокруг двора и магазины: деревья должны знать, где они стоят.
+import { StaticInstances } from '../render/instances.js';
 import { EXTRA, HOME } from '../core/config.js';
 import { SPOT } from '../vehicles/skateboard.js';
 import { buildCity } from './city.js';
@@ -13,12 +14,45 @@ import { rng } from '../core/utils.js';
 import { distSeg, inside } from './collision.js';
 
 export async function plantTrees(
-  { D, G, M, T, autos, breath, hedges, homeRings, later, len, lotG, mainAt, porches, r, roadDist, scene, touch, world },
+  {
+    D,
+    G,
+    M,
+    T,
+    autos,
+    breath,
+    hedges,
+    homeRings,
+    later,
+    len,
+    lotG,
+    mainAt,
+    porches,
+    r,
+    roadDist,
+    scene,
+    shade,
+    touch,
+    world,
+  },
 ) {
-  const rings = [...homeRings, ...D.buildings.filter((b) => b.id !== HOME.id).map((b) => b.p)],
-    near = (x, z) => {
-      let d = 1e9;
-      for (const g of rings) {
+  const bounds = (g) => {
+    const X = g.map((p) => p[0]), Z = g.map((p) => p[1]);
+    return { g, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) };
+  };
+  const rings = [...homeRings, ...D.buildings.filter((b) => b.id !== HOME.id).map((b) => b.p)].map(bounds),
+    woods = D.woods.map(bounds),
+    inWood = (x, z) => {
+      for (const w of woods) {
+        if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1 && inside(x, z, w.g)) return true;
+      }
+      return false;
+    },
+    near = (x, z, limit = 1e9) => {
+      let d = limit;
+      for (const b of rings) {
+        if (x < b.x0 - d || x > b.x1 + d || z < b.z0 - d || z > b.z1 + d) continue;
+        const g = b.g;
         if (Math.abs(g[0][0] - x) > 90 || Math.abs(g[0][1] - z) > 90) continue;
         if (inside(x, z, g)) return 0;
         for (let i = 0; i < g.length; i++) d = Math.min(d, distSeg(x, z, g[i], g[(i + 1) % g.length]));
@@ -36,7 +70,7 @@ export async function plantTrees(
     for (let z = -288; z < 288; z += 4.9) {
       const X = x + r.range(-2.2, 2.2),
         Z = z + r.range(-2.2, 2.2),
-        wood = D.woods.some((w) => inside(X, Z, w)),
+        wood = inWood(X, Z),
         q = r();
       if (
         G.roadAt(X, Z) > 0.03 || G.walkAt(X, Z) > 0.12 || roadDist(X, Z) < 0.9 ||
@@ -168,20 +202,21 @@ export async function plantTrees(
   const walk0 = G.walkAt;
   G.walkAt = (x, z) => Math.max(walk0(x, z), G.trodAt(x, z)); // на протоптанном трава не растёт
   await breath(38);
-  const forest = buildTrees(scene, T, trees, touch);
+  const forest = buildTrees(scene, T, trees, touch, shade);
   // у стен отмостка, у подъездов плиты: там трава не растёт
   const slab = (x, z) =>
     (Math.abs(x - SPOT.x) < SPOT.hu + 0.1 && Math.abs(z - SPOT.z) < SPOT.hv + 0.1) ||
-    world.plats.some((p) => {
+    world.platformsAt(x, z).some((p) => {
       const dx = x - p.x, dz = z - p.z;
       return Math.abs(dx) + Math.abs(dz) < (p.hx + p.hz) * 1.5 + 1 && Math.abs(dx * p.c - dz * p.s) < p.hx + 0.35 &&
         Math.abs(dx * p.s + dz * p.c) < p.hz + 0.5;
     });
-  const inWood = (x, z) => D.woods.some((w) => inside(x, z, w));
-  buildGrass(scene, G, (x, z) => near(x, z) < 0.6 || slab(x, z) || inWood(x, z));
-  buildForestFloor({ scene, T, G, D, world, trees, blocked: (x, z) => near(x, z) < 1 || slab(x, z), lite: touch });
-  const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch, inWood);
-  buildTrails(scene, G, D, M, trees, (x, z) => near(x, z) < 0.8, touch);
+  const detail = new StaticInstances();
+  buildGrass(detail, G, (x, z) => near(x, z, 0.6) < 0.6 || slab(x, z) || inWood(x, z));
+  buildForestFloor({ detail, T, G, D, world, trees, blocked: (x, z) => near(x, z, 1) < 1 || slab(x, z), lite: touch });
+  const lawn = makeLawn(scene, G, (x, z) => near(x, z, 1.05) < 1.05 || slab(x, z), touch, inWood);
+  buildTrails(scene, detail, G, D, M, trees, (x, z) => near(x, z, 0.8) < 0.8, touch);
+  const plants = detail.build(scene);
   G.walkAt = walk0;
   for (const b of later) buildCustom(scene, b, M, world, G);
   // город вокруг двора
@@ -209,5 +244,5 @@ export async function plantTrees(
     );
   }
   G.finish();
-  return { city, flat2, forest, garden, lawn, near, shops, trees };
+  return { city, flat2, forest, garden, lawn, near, plants, shops, trees };
 }

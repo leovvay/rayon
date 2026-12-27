@@ -3507,7 +3507,17 @@ for (const k of ['keydown', 'mousedown', 'click', 'wheel', 'pointerdown', 'touch
 }
 const breath = (n, ms = 90) => {
   $('go').textContent = `собираю двор: ${n}%`;
-  return !touch && document.hidden ? null : new Promise((q) => setTimeout(q, weak ? ms * 2.5 : touch ? ms : 0));
+  if (!touch) return document.hidden ? null : new Promise((q) => setTimeout(q, 0));
+
+
+  return new Promise((done) => {
+    const id = setTimeout(done, ms);
+    const next = () => {
+      clearTimeout(id);
+      done();
+    };
+    requestAnimationFrame(weak ? () => requestAnimationFrame(next) : next);
+  });
 };
 
 return { $: $, touch: touch, weak: weak, boot: boot, breath: breath };})();
@@ -4871,18 +4881,27 @@ const smooth = (a, b, x) => {
 };
 
 function tileNoise(size, cells, octaves, seed, gain = 0.5) {
-  const out = new Float32Array(size * size);
+  const out = new Float32Array(size * size),
+    cell = new Int32Array(size),
+    next = new Int32Array(size),
+    weight = new Float64Array(size);
   let amp = 1, sum = 0;
   for (let o = 0; o < octaves; o++) {
     const n = cells << o;
     const r = rng(seed + o * 101);
-    const grid = new Float32Array(n * n).map(() => r());
+    const grid = new Float32Array(n * n);
+    for (let i = 0; i < grid.length; i++) grid[i] = r();
+
+    for (let i = 0; i < size; i++) {
+      const f = (i / size) * n, c = Math.floor(f), t = f - c;
+      cell[i] = c;
+      next[i] = (c + 1) % n;
+      weight[i] = t * t * (3 - 2 * t);
+    }
     for (let y = 0; y < size; y++) {
-      const fy = (y / size) * n, y0 = Math.floor(fy), ty = fy - y0;
-      const sy = ty * ty * (3 - 2 * ty), a = (y0 % n) * n, b = ((y0 + 1) % n) * n;
+      const sy = weight[y], a = cell[y] * n, b = next[y] * n;
       for (let x = 0; x < size; x++) {
-        const fx = (x / size) * n, x0 = Math.floor(fx), tx = fx - x0;
-        const sx = tx * tx * (3 - 2 * tx), c = x0 % n, d = (x0 + 1) % n;
+        const sx = weight[x], c = cell[x], d = next[x];
         const top = grid[a + c] + (grid[a + d] - grid[a + c]) * sx;
         const bot = grid[b + c] + (grid[b + d] - grid[b + c]) * sx;
         out[y * size + x] += (top + (bot - top) * sy) * amp;
@@ -4972,7 +4991,10 @@ function normalTex(height, size, strength) {
     for (let x = 0; x < size; x++) {
       const l = height[y * size + ((x + size - 1) % size)], r = height[y * size + ((x + 1) % size)];
       const u = height[((y + size - 1) % size) * size + x], d = height[((y + 1) % size) * size + x];
-      const nx = (l - r) * strength, ny = (u - d) * strength, k = 1 / Math.hypot(nx, ny, 1), i = (y * size + x) * 4;
+      const nx = (l - r) * strength,
+        ny = (u - d) * strength,
+        k = 1 / Math.sqrt(nx * nx + ny * ny + 1),
+        i = (y * size + x) * 4;
       data[i] = (nx * k * 0.5 + 0.5) * 255;
       data[i + 1] = (ny * k * 0.5 + 0.5) * 255;
       data[i + 2] = (k * 0.5 + 0.5) * 255;
@@ -5023,38 +5045,6 @@ function rod(a, b, r0, color, r1 = r0, seg = 7) {
 }
 const merge = (list) => mergeGeometries(list, false);
 
-class Batch {
-  constructor() {
-    this.kinds = new Map();
-  }
-  add(key, make, matrix, color = null, tile = 0) {
-    let k = this.kinds.get(key);
-    if (!k) this.kinds.set(key, k = { ...make(), m: [], c: [], t: [] });
-    k.m.push(matrix.clone());
-    k.c.push(color ? color.clone() : null);
-    k.t.push(tile);
-  }
-  build(parent) {
-    for (const k of this.kinds.values()) {
-      const g = new THREE.BufferGeometry();
-      for (const n in k.geo.attributes) g.setAttribute(n, k.geo.attributes[n]);
-      g.setIndex(k.geo.index);
-      g.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(k.t), 1));
-      const mesh = new THREE.InstancedMesh(g, k.mat, k.m.length);
-      const white = new THREE.Color(1, 1, 1);
-      k.m.forEach((m, i) => {
-        mesh.setMatrixAt(i, m);
-        if (k.c.some(Boolean)) mesh.setColorAt(i, k.c[i] || white);
-      });
-      mesh.castShadow = !!k.cast;
-      mesh.receiveShadow = !!k.receive;
-      mesh.computeBoundingSphere();
-      if (k.lod) mesh.userData.lod = [0, k.lod];
-      parent.add(mesh);
-    }
-  }
-}
-
 function loft(S, seg = 24, wr = 0, seed = 1, open = false) {
   const P = [], U = [], I = [], n = S.length, r = rng(seed), ph = [r() * 6, r() * 6, r() * 6];
   S.forEach(([y, a, b, cx = 0, cz = 0], i) => {
@@ -5084,7 +5074,7 @@ function loft(S, seg = 24, wr = 0, seed = 1, open = false) {
   return g;
 }
 
-return { rng: rng, lerp: lerp, clamp: clamp, smooth: smooth, tileNoise: tileNoise, canvas: canvas, thin: thin, halve: halve, tex: tex, normalTex: normalTex, dataTex: dataTex, paint: paint, box: box, rod: rod, merge: merge, Batch: Batch, loft: loft };})();
+return { rng: rng, lerp: lerp, clamp: clamp, smooth: smooth, tileNoise: tileNoise, canvas: canvas, thin: thin, halve: halve, tex: tex, normalTex: normalTex, dataTex: dataTex, paint: paint, box: box, rod: rod, merge: merge, loft: loft };})();
 $m["src/characters/residents.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { canvas: canvas, clamp: clamp, lerp: lerp, loft: loft, merge: merge, rng: rng, smooth: smooth, tex: tex, tileNoise: tileNoise } = $m["src/core/utils.js"];
 
@@ -7434,7 +7424,7 @@ const work = (ms = 4) => {
     }
     if (r.done) {
       line.shift();
-      q.done();
+      q.done(r.value);
       return;
     }
     if (performance.now() > end) return;
@@ -7494,7 +7484,7 @@ const tab = (T, x, k = 1) => {
   return T[T.length - 1][k];
 };
 const ell = (x, z, a, b) => {
-  const q = Math.hypot(x / a, z / b), g = Math.hypot(x / a / a, z / b / b);
+  const u = x / a, v = z / b, q = Math.sqrt(u * u + v * v), g = Math.sqrt((u / a) ** 2 + (v / b) ** 2);
   return g < 1e-6 ? -Math.min(a, b) : (q * (q - 1)) / g;
 };
 const seg = (x, y, z, A, B, r0, r1) => {
@@ -7502,7 +7492,8 @@ const seg = (x, y, z, A, B, r0, r1) => {
     dy = B[1] - A[1],
     dz = B[2] - A[2],
     t = clamp(((x - A[0]) * dx + (y - A[1]) * dy + (z - A[2]) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
-  return Math.hypot(x - A[0] - dx * t, y - A[1] - dy * t, z - A[2] - dz * t) - r0 - (r1 - r0) * t;
+  const a = x - A[0] - dx * t, b = y - A[1] - dy * t, c = z - A[2] - dz * t;
+  return Math.sqrt(a * a + b * b + c * c) - r0 - (r1 - r0) * t;
 };
 const rbox = (x, y, z, a, b, c, r) => {
   const X = Math.abs(x) - a + r, Y = Math.abs(y) - b + r, Z = Math.abs(z) - c + r;
@@ -7995,7 +7986,7 @@ function* skinSteps(f, lo, hi, h, { ao = null, col = null } = {}) {
       g[0] = f(x + e, y, z) - f(x - e, y, z);
       g[1] = f(x, y + e, z) - f(x, y - e, z);
       g[2] = f(x, y, z + e) - f(x, y, z - e);
-      const l = Math.hypot(...g) || 1;
+      const l = Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) || 1;
       g[0] /= l;
       g[1] /= l;
       g[2] /= l;
@@ -8025,7 +8016,7 @@ function* skinSteps(f, lo, hi, h, { ao = null, col = null } = {}) {
 }
 
 function weigh(G, fn) {
-  const P = G.attributes.position, n = P.count, I = new Uint16Array(n * 4), W = new Float32Array(n * 4);
+  const P = G.attributes.position, n = P.count, I = new Uint8Array(n * 4), W = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     const L = fn(P.getX(i), P.getY(i), P.getZ(i)).filter((q) => q[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4),
       s = L.reduce((a, q) => a + q[1], 0);
@@ -8100,9 +8091,12 @@ function sheet(W, H, xr, y1, yr) {
     }
   };
   const pack = () => {
-    const a = g.getImageData(0, 0, W, H).data,
-      b = h.getImageData(0, 0, W, H).data,
-      o = new Uint8Array(a.buffer.slice(0));
+
+    const a = g.getImageData(0, 0, W, H).data;
+    c.width = c.height = 0;
+    const b = h.getImageData(0, 0, W, H).data;
+    ch.width = ch.height = 0;
+    const o = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
     for (let i = 0; i < o.length; i += 4) o[i + 3] = b[i];
     const t = new THREE.DataTexture(o, W, H);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -8112,7 +8106,6 @@ function sheet(W, H, xr, y1, yr) {
     t.generateMipmaps = true;
     t.anisotropy = 8;
     t.needsUpdate = true;
-    for (const q of [c, ch]) q.width = q.height = 0;
     return thin(t);
   };
   return { g, h, W, H, each, line, seam, pack };
@@ -9298,9 +9291,10 @@ void FWD;
 
 return { fistQ: fistQ, grab: grab, seat: seat, restFist: restFist, reach: reach, fistTo: fistTo, holdGun: holdGun, holdThing: holdThing, SEAT: SEAT };})();
 $m["src/characters/figure.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { drain: drain, slow: slow } = $m["src/core/bits.js"];
 const { clamp: clamp, loft: loft, merge: merge, paint: paint, rng: rng, smooth: smooth, tileNoise: tileNoise } = $m["src/core/utils.js"];
 const { FACES: FACES, gearOf: gearOf, headGeometry: headGeometry, personMaterial: personMaterial, REG: REG, UV: UV } = $m["src/characters/residents.js"];
-const { armT: armT, bareArm: bareArm, bareW: bareW, boot: boot, cloth: cloth, ell: ell, fist: fist, hand: hand, HIP: HIP, jacketW: jacketW, legT: legT, pants: pants, pantsTex: pantsTex, pantsW: pantsW, ridge: ridge, seg: seg, SH: SH, sheet: sheet, skinOf: skinOf, smin: smin, sneaker: sneaker, sneakerPart: sneakerPart, tab: tab, TH: TH, TL: TL, weigh: weigh } = $m["src/characters/body.js"];
+const { armT: armT, bareArm: bareArm, bareW: bareW, boot: boot, cloth: cloth, ell: ell, fist: fist, hand: hand, HIP: HIP, jacketW: jacketW, legT: legT, pants: pants, pantsTex: pantsTex, pantsW: pantsW, ridge: ridge, seg: seg, SH: SH, sheet: sheet, skinOf: skinOf, skinSteps: skinSteps, smin: smin, sneaker: sneaker, sneakerPart: sneakerPart, tab: tab, TH: TH, TL: TL, weigh: weigh } = $m["src/characters/body.js"];
 const { restFist: restFist } = $m["src/characters/grip.js"];
 
 const memo = (f, m = new Map()) => (...a) => {
@@ -9411,7 +9405,7 @@ function garment(kind, sleeve, neck, fem, belly, puff) {
     return d;
   };
 }
-const topGeo = memo((kind, sleeve, neck, fem, belly, puff, sit) => {
+const topGeo = slow(function* (kind, sleeve, neck, fem, belly, puff, sit) {
   const f = garment(kind, sleeve, neck, fem, belly, puff),
     long = kind === 'dress' || kind === 'half',
     w0 = jacketW(false, true);
@@ -9424,7 +9418,7 @@ const topGeo = memo((kind, sleeve, neck, fem, belly, puff, sit) => {
     return [L[0], L[1], [0, r], [6, l * (1 - k)], [7, l * k], [1, b - l - r]];
   };
   return weigh(
-    skinOf(f, [-0.66, HEMS[kind] - 0.045, -0.25], [0.66, 1.56, 0.25], Hq, {
+    yield* skinSteps(f, [-0.66, HEMS[kind] - 0.045, -0.25], [0.66, 1.56, 0.25], Hq, {
       ao: {
         r: [[0.02, 0.28], [0.05, 0.3]],
         f: (x, y, z) => Math.min(f(x, y, z), y < 0.95 && !long ? pants(x, y, z, false) : 1),
@@ -9446,20 +9440,23 @@ const bareLeg = (X, y, z) => {
     0.05 - t,
   );
 };
-const legGeo = memo((bare) => {
+const legGeo = slow(function* (bare) {
   const f = bare ? bareLeg : (x, y, z) => pants(x, y, z, false) + 0.028 * smooth(0.79, 0.88, y);
   return weigh(
-    skinOf(f, [-0.31, 0.0, -0.18], [0.31, 1.06, 0.18], bare ? Hq * 0.8 : Hq, {
+    yield* skinSteps(f, [-0.31, 0.0, -0.18], [0.31, 1.06, 0.18], bare ? Hq * 0.8 : Hq, {
       ao: { r: [[0.02, 0.28], [0.05, 0.3]], f },
       col: bare ? flesh : null,
     }),
     pantsW,
   );
 });
-const armG = memo(() =>
-    weigh(skinOf(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.015 : 0.0115, { col: flesh }), bareW)
-  ),
-  flesh = () => [0.62, 0.36, 0.28];
+const flesh = () => [0.62, 0.36, 0.28];
+const armG = slow(function* () {
+  return weigh(
+    yield* skinSteps(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.015 : 0.0115, { col: flesh }),
+    bareW,
+  );
+});
 const handG = memo((s, shut) =>
   skinOf(
     shut ? fist(s) : hand(s),
@@ -9469,11 +9466,11 @@ const handG = memo((s, shut) =>
     { ao: { r: [[0.006, 0.35], [0.018, 0.3]], f: shut ? fist(s) : hand(s) }, col: flesh },
   )
 );
-const shoeG = memo((low, hex, mono) => {
+const shoeG = slow(function* (low, hex, mono) {
   const f = low ? sneaker : boot,
     c = new THREE.Color(hex),
     w = mono ? new THREE.Color('#15110e') : new THREE.Color(c.r + c.g + c.b > 1.2 ? '#efede6' : '#d2cfc6');
-  return skinOf(f, [-0.075, -0.52, -0.11], [0.075, -0.25, 0.225], LITE ? 0.011 : 0.0075, {
+  return yield* skinSteps(f, [-0.075, -0.52, -0.11], [0.075, -0.25, 0.225], LITE ? 0.011 : 0.0075, {
     ao: { r: [[0.012, 0.3], [0.03, 0.2]], f },
     col: low
       ? (...q) => {
@@ -9790,6 +9787,8 @@ const topMat = memo((k, col, extra, det, seed) => {
     { leather: 0.42, nylon: 0.58, puffer: 0.56, uni: 0.8 }[k] || 0.93,
   );
 });
+const headG = memo((face, hat, locks, lite) => headGeometry(face, 0, { hat, locks, lite, neck: false }));
+const gearG = memo((gear) => merge(gearOf({ gear, w: 1 })));
 const neckG = memo((fem) =>
   UV(
     loft([
@@ -9817,7 +9816,11 @@ const bagG = memo(() =>
 );
 const SPH = () => new THREE.Sphere(V3(0, 0.9, 0), 1.3);
 
-function makePerson(o, { light = false, sit = false, lite = false } = {}) {
+function makePerson(o, options) {
+  return drain(personSteps(o, options));
+}
+
+function* personSteps(o, { light = false, sit = false, lite = false } = {}) {
   const f = FACES[o.face],
     fem = !f.m && !o.kid,
     gran = light && f.old > 0.6 && fem,
@@ -9869,7 +9872,7 @@ function makePerson(o, { light = false, sit = false, lite = false } = {}) {
       if (fs) fs.visible = on;
       palm.visible = !on;
     };
-    mesh(shoeG(low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : 0), shoeM(), kn);
+    mesh(yield* shoeG.steps(low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : 0), shoeM(), kn);
     L[s] = { sh, el, hip, kn, grip };
   }
   IN.updateMatrixWorld(true);
@@ -9894,8 +9897,18 @@ function makePerson(o, { light = false, sit = false, lite = false } = {}) {
     TK = light ? o.sk : o.k,
     sleeve = light ? (gran ? 'l' : 's') : 'c',
     neck = light ? 'crew' : TK === 'wool' ? 'lapel' : 'stand';
+  const top = yield* topGeo.steps(
+    kind,
+    sleeve,
+    neck,
+    F,
+    o.belly ? 1 : 0,
+    TK === 'puffer' && !light ? 1 : 0,
+    sit ? 1 : 0,
+  );
+  yield;
   wear(
-    topGeo(kind, sleeve, neck, F, o.belly ? 1 : 0, TK === 'puffer' && !light ? 1 : 0, sit ? 1 : 0),
+    top,
     topMat(
       TK,
       light ? o.top : o.coat,
@@ -9907,33 +9920,30 @@ function makePerson(o, { light = false, sit = false, lite = false } = {}) {
         o.gear || (o.med ? 'med' : ''),
         o.riot ? 1 : '',
       ].join('|'),
-      f.seed,
+
+      TK === 'uni' || TK === 'nylon' ? 0 : f.seed,
     ),
   );
-  wear(legGeo(bareL ? 1 : 0), bareL ? tone(gran ? '#a9806a' : f.skin) : legMat(o.leg, o.lk === 'denim'));
-  if (sleeve === 's') wear(armG(), skin);
+  yield;
+  wear(yield* legGeo.steps(bareL ? 1 : 0), bareL ? tone(gran ? '#a9806a' : f.skin) : legMat(o.leg, o.lk === 'denim'));
+  if (sleeve === 's') wear(yield* armG.steps(), skin);
   for (const s of [-1, 1]) {
     L[s].sh.rotation.z = 0;
     L[s].hip.rotation.z = 0;
     L[s].sh.scale.set(slimA, 1, slimA);
     L[s].hip.scale.set(slimL, 1, slimL);
   }
+  yield;
   const M = personMaterial(o, light, lite);
+  yield;
   mesh(neckG(F), M, body);
-  const G = [
-      headGeometry(o.face, 0, {
-        hat: light ? (f.old > 0.95 && fem ? 'scarf' : 'none') : o.hat,
-        locks: o.locks || 0,
-        lite,
-        neck: false,
-      }),
-    ],
-    hd = mesh(merge(G), M, head);
+  const hat = light ? (f.old > 0.95 && fem ? 'scarf' : 'none') : o.hat;
+  const hd = mesh(headG(o.face, hat, o.locks || 0, lite), M, head);
   hd.position.y = 0.032;
   if (o.kid) head.scale.setScalar(1.17);
   if (!light && !o.gear && TK === 'wool' && !(o.hat === 'scarf')) mesh(scarfG(), M, body);
   if (o.gear) {
-    const q = mesh(merge(gearOf({ ...o, w: 1 })), M, body);
+    const q = mesh(gearG(o.gear), M, body);
     q.position.y = -0.98;
     q.scale.set(1.13, 1, 1.17);
     if (o.gear === 'cop') q.position.z = 0.002;
@@ -10004,7 +10014,7 @@ const backM = memo(() => {
   return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 });
 });
 
-return { makePerson: makePerson };})();
+return { makePerson: makePerson, personSteps: personSteps };})();
 $m["src/vehicles/occupants.js"] = (() => {
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { makePerson: makePerson } = $m["src/characters/figure.js"];
@@ -10515,6 +10525,61 @@ const NET = {
 };
 
 return { HOME: HOME, LOOK: LOOK, STYLE: STYLE, EXTRA: EXTRA, MOOD: MOOD, PLAYER: PLAYER, NET: NET };})();
+$m["src/render/geometry.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+
+
+
+
+function indexed(geo) {
+  const pos = geo.attributes.position, attrs = Object.values(geo.attributes);
+  if (
+    geo.index || pos.count < 24 || !(pos.array instanceof Float32Array) ||
+    attrs.some((a) => a.isInstancedBufferAttribute || a.isInterleavedBufferAttribute)
+  ) {
+    return geo;
+  }
+  const n = pos.count, ids = new Uint32Array(n), unique = new Uint32Array(n);
+  const recent = new Int32Array(Math.min(4096, 2 ** Math.ceil(Math.log2(n)))).fill(-1);
+  const xyz = new Uint32Array(pos.array.buffer, pos.array.byteOffset, pos.array.length);
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+
+    const h = Math.imul(xyz[i * 3], 31) + Math.imul(xyz[i * 3 + 1], 17) + xyz[i * 3 + 2];
+    const k = (h ^ h >>> 12 ^ h >>> 24) & (recent.length - 1), prev = recent[k];
+    recent[k] = i;
+    if (prev >= 0) {
+      let same = true;
+      for (const a of attrs) {
+        const s = a.itemSize;
+        for (let j = 0; j < s; j++) {
+          if (a.array[i * s + j] !== a.array[prev * s + j]) {
+            same = false;
+            break;
+          }
+        }
+        if (!same) break;
+      }
+      if (same) {
+        ids[i] = ids[prev];
+        continue;
+      }
+    }
+    ids[i] = count;
+    unique[count++] = i;
+  }
+  if (count > n * 0.9) return geo;
+  for (const [name, a] of Object.entries(geo.attributes)) {
+    const s = a.itemSize, src = a.array, data = new src.constructor(count * s);
+    for (let i = 0; i < count; i++) {
+      const start = unique[i] * s;
+      for (let j = 0; j < s; j++) data[i * s + j] = src[start + j];
+    }
+    geo.setAttribute(name, new THREE.BufferAttribute(data, s, a.normalized));
+  }
+  return geo.setIndex(new THREE.BufferAttribute(count < 65535 ? new Uint16Array(ids) : ids, 1));
+}
+
+return { indexed: indexed };})();
 $m["src/render/comic-style.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 
 const pick = () => {
@@ -10596,15 +10661,164 @@ float hatch(vec2 v, float l) { float z = zd(v); if (z > 45. || l > .27) return 0
 vec3 comic(vec3 c) { float l = dot(c, vec3(.3, .59, .11)), n = 6., s = l * n, f = floor(s) + smoothstep(.3, .7, fract(s)); c *= mix(1., (f + .25) / (n * max(l, .02) + .25), .6); l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, 1.34); return clamp((c - .5) * 1.08 + .575, 0., 1.); }`;
 
 return { TOON: TOON, setStyle: setStyle, TOONPOST: TOONPOST };})();
-$m["src/world/collision.js"] = (() => {
+$m["src/world/obstacles.js"] = (() => {
+
+const CELL = 16, MAX_CELLS = 64;
+const cell = (x) => Math.floor(x / CELL);
+const key = (i, j) => i * 65536 + j;
+const order = (a, b) => a - b;
+const tooLarge = (x0, x1, z0, z1, limit = MAX_CELLS) =>
+  !Number.isSafeInteger(x0) || !Number.isSafeInteger(x1) || !Number.isSafeInteger(z0) || !Number.isSafeInteger(z1) ||
+  (x1 - x0 + 1) * (z1 - z0 + 1) > limit;
+
+
+const empty = [];
+class SurfaceGrid {
+  constructor() {
+    this.cells = new Map();
+    this.count = 0;
+  }
+  at(list, x, z) {
+    if (list !== this.list || list.length < this.count) {
+      this.cells.clear();
+      this.count = 0;
+      this.list = list;
+    }
+    for (; this.count < list.length; this.count++) {
+      const p = list[this.count];
+
+      const r = p.ring ? 0 : p.hx + p.hz + 1;
+      const x0 = cell(p.x0 ?? p.x - r),
+        x1 = cell(p.x1 ?? p.x + r),
+        z0 = cell(p.z0 ?? p.z - r),
+        z1 = cell(p.z1 ?? p.z + r);
+      if (tooLarge(x0, x1, z0, z1, 1024)) return list;
+      for (let i = x0; i <= x1; i++) {
+        for (let j = z0; j <= z1; j++) {
+          const k = key(i, j);
+          let a = this.cells.get(k);
+          if (!a) this.cells.set(k, a = []);
+          a.push(p);
+        }
+      }
+    }
+    return this.cells.get(key(cell(x), cell(z))) || empty;
+  }
+}
+
+class ObstacleGrid {
+  constructor(segments) {
+    this.segments = segments;
+    this.cells = new Map();
+    this.onFoot = [];
+    this.always = [];
+    this.ids = [];
+    this.seen = [];
+    this.stamp = 0;
+    this.count = 0;
+  }
+  reset() {
+    this.cells.clear();
+    this.onFoot.length = this.always.length = this.count = 0;
+  }
+  remove(list, o) {
+    const i = list.indexOf(o);
+    if (i < 0) return;
+    list.splice(i, 1);
+    if (i < this.count) this.reset();
+  }
+
+  sync(list) {
+    if (list !== this.list || list.length < this.count) this.reset();
+    this.list = list;
+    for (let i = this.count; i < list.length; i++) {
+      const o = list[i];
+      this.seen[i] = 0;
+      if (this.segments ? o.car || o.moving : o.man || o.loose) {
+
+
+        if (this.segments && (o.moving || o.cam)) this.always.push(i);
+        else this.onFoot.push(i);
+        continue;
+      }
+      const x0 = cell(this.segments ? Math.min(o.ax, o.bx) : o[0] - o[2]),
+        x1 = cell(this.segments ? Math.max(o.ax, o.bx) : o[0] + o[2]),
+        z0 = cell(this.segments ? Math.min(o.az, o.bz) : o[1] - o[2]),
+        z1 = cell(this.segments ? Math.max(o.az, o.bz) : o[1] + o[2]);
+      if (tooLarge(x0, x1, z0, z1)) {
+        this.always.push(i);
+        continue;
+      }
+      for (let x = x0; x <= x1; x++) {
+        for (let z = z0; z <= z1; z++) {
+          const k = key(x, z);
+          let a = this.cells.get(k);
+          if (!a) this.cells.set(k, a = []);
+          a.push(i);
+        }
+      }
+    }
+    this.count = list.length;
+  }
+  collect(indices, x0, z0, x1, z1, after) {
+    for (const i of indices) {
+      if (i <= after || this.seen[i] === this.stamp) continue;
+      const o = this.list[i];
+      if (this.segments) {
+        if (
+          (o.ax < x0 && o.bx < x0) || (o.ax > x1 && o.bx > x1) ||
+          (o.az < z0 && o.bz < z0) || (o.az > z1 && o.bz > z1)
+        ) continue;
+      } else if (o[0] < x0 - o[2] || o[0] > x1 + o[2] || o[1] < z0 - o[2] || o[1] > z1 + o[2]) continue;
+      this.seen[i] = this.stamp;
+      this.ids.push(i);
+    }
+  }
+  query(list, x0, z0, x1, z1, onFoot = false, after = -1) {
+    if (list !== this.list || list.length !== this.count) this.sync(list);
+
+    x0 -= 1e-9;
+    z0 -= 1e-9;
+    x1 += 1e-9;
+    z1 += 1e-9;
+    const a = cell(x0), b = cell(x1), c = cell(z0), d = cell(z1);
+    this.ids.length = 0;
+    if (tooLarge(a, b, c, d)) {
+      for (let i = after + 1; i < list.length; i++) this.ids.push(i);
+      return this.ids;
+    }
+    this.stamp++;
+    for (let x = a; x <= b; x++) {
+      for (let z = c; z <= d; z++) {
+        const bucket = this.cells.get(key(x, z));
+        if (bucket) this.collect(bucket, x0, z0, x1, z1, after);
+      }
+    }
+    if (this.always.length) this.collect(this.always, x0, z0, x1, z1, after);
+    if (onFoot && this.onFoot.length) this.collect(this.onFoot, x0, z0, x1, z1, after);
+    if (this.ids.length > 1) this.ids.sort(order);
+    return this.ids;
+  }
+  near(list, p, r, wheels, after) {
+    return this.query(list, p.x - r, p.z - r, p.x + r, p.z + r, !wheels, after);
+  }
+}
+
+return { SurfaceGrid: SurfaceGrid, ObstacleGrid: ObstacleGrid };})();
+$m["src/world/collision.js"] = (() => {const { ObstacleGrid: ObstacleGrid, SurfaceGrid: SurfaceGrid } = $m["src/world/obstacles.js"];
+
 class World {
   constructor() {
     this.segs = [];
     this.circles = [];
+    this.wallGrid = new ObstacleGrid(true);
+    this.circleGrid = new ObstacleGrid(false);
     this.stairs = null;
     this.ground = () => 0;
     this.plats = [];
     this.surfs = [];
+    this.platforms = new SurfaceGrid();
+    this.roofs = new SurfaceGrid();
     this.grad = () => [0, 0];
   }
   seg(a, b, y0 = -5, y1 = 99, cam = true) {
@@ -10615,6 +10829,22 @@ class World {
   }
   circle(x, z, r) {
     this.circles.push([x, z, r]);
+  }
+  removeSeg(s) {
+    this.wallGrid.remove(this.segs, s);
+  }
+  removeCircle(c) {
+    this.circleGrid.remove(this.circles, c);
+  }
+  platformsAt(x, z) {
+    return this.platforms.at(this.plats, x, z);
+  }
+
+  wallsAlong(x0, z0, x1, z1) {
+    return this.wallGrid.query(this.segs, Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1));
+  }
+  trunksAlong(x0, z0, x1, z1) {
+    return this.circleGrid.query(this.circles, Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1));
   }
   obb(x, z, hx, hz, a, y1 = 99) {
     const c = Math.cos(a),
@@ -10628,7 +10858,9 @@ class World {
   resolve(p, r, wheels = false) {
     for (let k = 0; k < 3; k++) {
       let hit = false;
-      for (const s of this.segs) {
+      let walls = this.wallGrid.near(this.segs, p, r, wheels);
+      for (let i = 0; i < walls.length;) {
+        const index = walls[i++], s = this.segs[index];
         if (p.y < s.y0 || p.y > s.y1 || (wheels && s.car)) continue;
         const dx = s.bx - s.ax, dz = s.bz - s.az, L = dx * dx + dz * dz;
         let t = ((p.x - s.ax) * dx + (p.z - s.az) * dz) / L;
@@ -10638,9 +10870,13 @@ class World {
           p.x += (ex / d) * (r - d);
           p.z += (ez / d) * (r - d);
           hit = true;
+          walls = this.wallGrid.near(this.segs, p, r, wheels, index);
+          i = 0;
         }
       }
-      for (const c of this.circles) {
+      let circles = this.circleGrid.near(this.circles, p, r, wheels);
+      for (let i = 0; i < circles.length;) {
+        const index = circles[i++], c = this.circles[index];
         const ex = p.x - c[0], ez = p.z - c[1], R = r + c[2];
         if (wheels && (c.man || c.loose)) continue;
         if (Math.abs(ex) > R || Math.abs(ez) > R) continue;
@@ -10649,6 +10885,8 @@ class World {
           p.x += (ex / d) * (R - d);
           p.z += (ez / d) * (R - d);
           hit = true;
+          circles = this.circleGrid.near(this.circles, p, r, wheels, index);
+          i = 0;
         }
       }
       if (!hit) break;
@@ -10657,9 +10895,12 @@ class World {
 
   ray(x0, z0, x1, z1, y) {
     let best = 1;
-    for (const s of this.segs) {
+    const rx = x1 - x0, rz = z1 - z0;
+    const walls = this.wallsAlong(x0, z0, x1, z1);
+    for (const i of walls) {
+      const s = this.segs[i];
       if (!s.cam || y < s.y0 || y > s.y1) continue;
-      const rx = x1 - x0, rz = z1 - z0, sx = s.bx - s.ax, sz = s.bz - s.az, den = rx * sz - rz * sx;
+      const sx = s.bx - s.ax, sz = s.bz - s.az, den = rx * sz - rz * sx;
       if (Math.abs(den) < 1e-9) continue;
       const t = ((s.ax - x0) * sz - (s.az - z0) * sx) / den, u = ((s.ax - x0) * rz - (s.az - z0) * rx) / den;
       if (t > 0 && t < best && u >= 0 && u <= 1) best = t;
@@ -10676,11 +10917,11 @@ class World {
       if (h !== null) return h;
     }
     let h = this.ground(x, z);
-    for (const p of this.plats) {
+    for (const p of this.platformsAt(x, z)) {
       const dx = x - p.x, dz = z - p.z, u = Math.abs(dx * p.c - dz * p.s), v = Math.abs(dx * p.s + dz * p.c);
       if (u < p.hx && v < p.hz) h = Math.max(h, p.y);
     }
-    for (const s of this.surfs) {
+    for (const s of this.roofs.at(this.surfs, x, z)) {
       if (s.y > h && s.y <= y + 0.62 && x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1 && inside(x, z, s.ring)) h = s.y;
     }
     return h;
@@ -10695,14 +10936,15 @@ function distSeg(x, z, a, b) {
 function inside(x, z, ring) {
   let c = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
   }
   return c;
 }
 
 return { World: World, distSeg: distSeg, inside: inside };})();
-$m["src/world/terrain.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+$m["src/world/terrain.js"] = (() => {const { indexed: indexed } = $m["src/render/geometry.js"];
+const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { box: box, merge: merge, rod: rod } = $m["src/core/utils.js"];
 const { distSeg: distSeg, inside: inside } = $m["src/world/collision.js"];
 
@@ -11099,7 +11341,7 @@ function buildSteps(scene, mats, world) {
   });
   if (!L.length) return;
   for (const [Q, mt] of [[L, mats.bare], [X, mats.bare]]) {
-    const g = merge(Q), m = new THREE.Mesh(g, mt);
+    const g = indexed(merge(Q)), m = new THREE.Mesh(g, mt);
     m.castShadow = m.receiveShadow = true;
     m.frustumCulled = false;
     scene.add(m);
@@ -11107,6 +11349,60 @@ function buildSteps(scene, mats, world) {
 }
 
 return { relief: relief, twin: twin, rigid: rigid, loadRelief: loadRelief, buildSteps: buildSteps };})();
+$m["src/world/ground-strips.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { relief: relief } = $m["src/world/terrain.js"];
+
+
+function groundStrips(scene, geo, mat) {
+  const pos = geo.attributes.position, idx = geo.index.array, rows = new Map(), strips = [];
+  const Y = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) Y[i] = pos.getY(i) + relief.at(pos.getX(i), pos.getZ(i));
+  for (let i = 0; i < idx.length; i += 3) {
+    const x = Math.floor(pos.getX(idx[i]) / 12), z = Math.floor(pos.getZ(idx[i]) / 24);
+    let row = rows.get(z);
+    if (!row) rows.set(z, row = new Map());
+    let tile = row.get(x);
+    if (!tile) row.set(x, tile = []);
+    tile.push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  const v = new THREE.Vector3();
+  for (const row of rows.values()) {
+    const tiles = [], g = new THREE.BufferGeometry(), box = new THREE.Box3();
+    for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
+    const indices = new Uint32Array([...row.values()].reduce((s, t) => s + t.length, 0));
+    let offset = 0;
+    for (const x of [...row.keys()].sort((a, b) => a - b)) {
+      const t = row.get(x), bounds = new THREE.Box3();
+      for (const i of t) bounds.expandByPoint(v.set(pos.getX(i), Y[i], pos.getZ(i)));
+      box.union(bounds);
+      indices.set(t, offset);
+      tiles.push({ bounds, start: offset, end: offset + t.length });
+      offset += t.length;
+    }
+    g.setIndex(new THREE.BufferAttribute(indices, 1));
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.frustumCulled = mesh.matrixAutoUpdate = false;
+    mesh.receiveShadow = true;
+    mesh.renderOrder = 1;
+    scene.add(mesh);
+    strips.push({ mesh, tiles });
+  }
+  return ({ eye, frustum, shadow }) => {
+    for (const { mesh, tiles } of strips) {
+      let start = Infinity, end = 0;
+      for (const t of tiles) {
+        if (eye && !frustum.intersectsBox(t.bounds) && !shadow?.intersectsBox(t.bounds)) continue;
+        start = Math.min(start, t.start);
+        end = t.end;
+      }
+      mesh.visible = end > 0;
+      if (end) mesh.geometry.setDrawRange(start, end - start);
+    }
+  };
+}
+
+return { groundStrips: groundStrips };})();
 $m["src/gameplay/sport.js"] = (() => {
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { clamp: clamp, merge: merge, rod: rod } = $m["src/core/utils.js"];
@@ -11526,11 +11822,13 @@ function makeSport({ scene, world, G, M, loose, life, audio, talk, people, lite,
 }
 
 return { PITCH: PITCH, GOALS: GOALS, HOOPS: HOOPS, makeSport: makeSport };})();
-$m["src/world/ground.js"] = (() => {const { TOON: TOON } = $m["src/render/comic-style.js"];
+$m["src/world/ground.js"] = (() => {const { indexed: indexed } = $m["src/render/geometry.js"];
+const { TOON: TOON } = $m["src/render/comic-style.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { S: S } = $m["src/core/seasons.js"];
 const { EXTRA: EXTRA } = $m["src/core/config.js"];
 const { relief: relief } = $m["src/world/terrain.js"];
+const { groundStrips: groundStrips } = $m["src/world/ground-strips.js"];
 const { GOALS: GOALS, PITCH: PITCH } = $m["src/gameplay/sport.js"];
 const { box: box, canvas: canvas, merge: merge, rng: rng, smooth: smooth, tex: tex } = $m["src/core/utils.js"];
 
@@ -11612,6 +11910,7 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   const Q = 1024, [c2, g2] = canvas(Q);
   g2.drawImage(c, 0, 0, Q, Q);
   const d = g2.getImageData(0, 0, Q, Q).data, road = new Float32Array(Q * Q), walk = new Float32Array(Q * Q);
+  c2.width = c2.height = 0;
   for (let i = 0; i < Q * Q; i++) {
     road[i] = Math.min(1, d[i * 4] / 255);
     walk[i] = Math.min(1, (d[i * 4 + 1] / 255) * 1.6);
@@ -11653,8 +11952,10 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   trodden(gT, uT, kT);
   g.globalCompositeOperation = 'source-over';
   const dT = gT.getImageData(0, 0, Q, Q).data, trod = new Float32Array(Q * Q);
+  cT[0].width = cT[0].height = 0;
   for (let i = 0; i < Q * Q; i++) trod[i] = (dT[i * 4 + 1] / 255) * 1.3;
   const mask = tex(c, { srgb: false, repeat: false });
+  mask.once = true;
   mask.flipY = false;
   const blur = (a, R) => {
     let s = a;
@@ -11839,13 +12140,22 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
-  {
-    const st = new Float32Array(vn);
-    for (let i = 0; i < vn; i++) st[i] = samp(flatM, P[i * 3], P[i * 3 + 2]);
-    geo.setAttribute('aSt', new THREE.BufferAttribute(st, 1));
-  }
   geo.setIndex(new THREE.BufferAttribute(new Uint32Array(I), 1));
   geo.computeVertexNormals();
+
+
+  {
+    const st = new Float32Array(vn * 2), normal = geo.attributes.normal, v = new THREE.Vector3();
+    for (let i = 0; i < vn; i++) {
+      const x = P[i * 3], z = P[i * 3 + 2];
+      const [dx, dz] = relief.grad(x, z, 0.7), [sx, sz] = relief.grad(x, z, 1.2);
+      st[i * 2] = samp(flatM, x, z);
+      st[i * 2 + 1] = Math.sqrt(sx * sx + sz * sz);
+      v.set(normal.getX(i) - dx, normal.getY(i), normal.getZ(i) - dz).normalize();
+      normal.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.setAttribute('aSt', new THREE.BufferAttribute(st, 2));
+  }
 
   const Z = 2048, KZ = Z / (HALF * 2), [c3, g3] = canvas(Z), qx = (v) => (v + HALF) * KZ;
   g3.fillStyle = '#000';
@@ -11902,13 +12212,10 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
       uFall: S.fall,
       uBloom: S.bloom,
     });
-    s.vertexShader = 'attribute float aSt; varying float vSt, vSl; varying vec3 vW;\n' +
+    s.vertexShader = 'attribute vec2 aSt; varying float vSt, vSl; varying vec3 vW;\n' +
       s.vertexShader.replace(
         '#include <fog_vertex>',
-        '#include <fog_vertex>\nvW = position; vSt = aSt; vSl = length(vec2(eAt(position.xz - vec2(1.2, 0.)) - eAt(position.xz + vec2(1.2, 0.)), eAt(position.xz - vec2(0., 1.2)) - eAt(position.xz + vec2(0., 1.2)))) / 2.4;',
-      ).replace(
-        '#include <beginnormal_vertex>',
-        '#include <beginnormal_vertex>\nobjectNormal = normalize(objectNormal + vec3(eAt(position.xz - vec2(.7, 0.)) - eAt(position.xz + vec2(.7, 0.)), 0., eAt(position.xz - vec2(0., .7)) - eAt(position.xz + vec2(0., .7))) / 1.4);',
+        '#include <fog_vertex>\nvW = position; vSt = aSt.x; vSl = aSt.y;',
       );
     s.fragmentShader =
       `varying vec3 vW; varying float vSt, vSl; uniform highp sampler2D tE; uniform sampler2D tM, tX, tN, tS, tSn, tG, tGn, tAs, tAn, tD, tP, tL; uniform float uWin, uGreen, uFall, uBloom; uniform vec3 uTint; vec3 gN; float gR;\n#define TG(t, k) textureGrad(t, w * (k), dwx * (k), dwy * (k))\n#define TR(t, r, k) textureGrad(t, r * w * (k), r * dwx * (k), r * dwy * (k))\n` +
@@ -11985,27 +12292,7 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
           'normal = normalize(normal + (viewMatrix * vec4(gN.x, 0., gN.y, 0.)).xyz * .85);',
         );
   };
-
-  const cells = new Map(), idx = geo.index.array;
-  for (let i = 0; i < idx.length; i += 3) {
-    const a = idx[i] * 3, k = Math.floor((P[a] + 400) / 70) * 100 + Math.floor((P[a + 2] + 400) / 70);
-    let c = cells.get(k);
-    if (!c) cells.set(k, c = []);
-    c.push(idx[i], idx[i + 1], idx[i + 2]);
-  }
-  for (const c of cells.values()) {
-    const g = new THREE.BufferGeometry();
-    for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(c), 1));
-    const box = new THREE.Box3(), v = new THREE.Vector3();
-    for (const i of c) box.expandByPoint(v.fromBufferAttribute(geo.attributes.position, i));
-    g.boundingBox = box;
-    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.receiveShadow = true;
-    mesh.renderOrder = 1;
-    scene.add(mesh);
-  }
+  const cull = groundStrips(scene, geo, mat);
 
   const L = [];
   for (const R of D.roads) {
@@ -12039,11 +12326,19 @@ function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
     }
   }
   if (L.length) {
-    const k = new THREE.Mesh(merge(L), M.concrete);
+    const k = new THREE.Mesh(indexed(merge(L)), M.concrete);
     k.receiveShadow = true;
     scene.add(k);
   }
-  return { height, roadAt, walkAt, trodAt: (x, z) => samp(trod, x, z), thaw, finish: () => (aux.needsUpdate = true) };
+  return {
+    cull,
+    height,
+    roadAt,
+    walkAt,
+    trodAt: (x, z) => samp(trod, x, z),
+    thaw,
+    finish: () => (aux.needsUpdate = true),
+  };
 }
 
 return { buildGround: buildGround };})();
@@ -13697,15 +13992,20 @@ function coarse(geo, size = CELL[2]) {
     if (first === undefined) cell.set(k, i);
     to[i] = first ?? i;
   }
-  const total = src ? src.length : n, out = [];
+  const total = src ? src.length : n, limit = Math.floor(total * 0.7);
+  const out = n > 65535 ? new Uint32Array(limit) : new Uint16Array(limit);
+  let count = 0;
   for (let i = 0; i < total; i += 3) {
     const a = to[src ? src[i] : i], b = to[src ? src[i + 1] : i + 1], c = to[src ? src[i + 2] : i + 2];
-    if (a !== b && b !== c && a !== c) out.push(a, b, c);
+    if (a === b || b === c || a === c) continue;
+    if (count + 3 > limit) return geo;
+    out[count++] = a;
+    out[count++] = b;
+    out[count++] = c;
   }
-  if (out.length > total * 0.7) return geo;
   const g = new THREE.BufferGeometry();
   for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
-  g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(out, 1) : new THREE.Uint16BufferAttribute(out, 1));
+  g.setIndex(new THREE.BufferAttribute(out.slice(0, count), 1));
   g.boundingSphere = geo.boundingSphere;
   g.boundingBox = geo.boundingBox;
   return g;
@@ -17510,10 +17810,7 @@ function makeLoose({ scene, world, autos, life, audio, G }) {
     all.splice(i, 1);
     b.o.removeFromParent();
     b.gone = true;
-    if (b.c) {
-      const k = world.circles.indexOf(b.c);
-      if (k >= 0) world.circles.splice(k, 1);
-    }
+    if (b.c) world.removeCircle(b.c);
   };
   const wake = (b) => {
     b.sleep = false;
@@ -21001,19 +21298,32 @@ function makeBus(kind, route) {
   add(Q.body, Q.mat).castShadow = true;
   add(new THREE.PlaneGeometry(L - 0.5, 1.2).rotateY(Math.PI).translate(0, 1.88, -W - 0.026), Q.left);
   add(new THREE.PlaneGeometry(L - 0.5, 1.2).translate(0, 1.88, W + 0.026), Q.right);
-  add(new THREE.PlaneGeometry(2.3, 1.45).rotateY(Math.PI / 2).translate(6.075, 1.82, 0), Q.glassy);
-  add(new THREE.PlaneGeometry(2.1, 0.95).rotateY(-Math.PI / 2).translate(-6.06, 1.95, 0), Q.glassy);
+  add(
+    merge([
+      new THREE.PlaneGeometry(2.3, 1.45).rotateY(Math.PI / 2).translate(6.075, 1.82, 0),
+      new THREE.PlaneGeometry(2.1, 0.95).rotateY(-Math.PI / 2).translate(-6.06, 1.95, 0),
+    ]),
+    Q.glassy,
+  );
   add(new THREE.PlaneGeometry(1.9, 0.3).rotateY(Math.PI / 2).translate(6.1, 2.68, 0), board(route, true));
-  add(new THREE.PlaneGeometry(0.75, 0.26).translate(3.3, 2.62, W + 0.04), board(route));
-  add(new THREE.PlaneGeometry(0.75, 0.26).rotateY(-Math.PI / 2).translate(-6.085, 2.62, 0), board(route));
-  for (const s of [-1, 1]) {
-    add(new THREE.CircleGeometry(0.13, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.92), Q.lampF);
-    add(new THREE.CircleGeometry(0.1, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.64), Q.lampF);
-  }
+  add(
+    merge([
+      new THREE.PlaneGeometry(0.75, 0.26).translate(3.3, 2.62, W + 0.04),
+      new THREE.PlaneGeometry(0.75, 0.26).rotateY(-Math.PI / 2).translate(-6.085, 2.62, 0),
+    ]),
+    board(route),
+  );
+  add(
+    merge([-1, 1].flatMap((s) => [
+      new THREE.CircleGeometry(0.13, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.92),
+      new THREE.CircleGeometry(0.1, 16).rotateY(Math.PI / 2).translate(6.1, 0.82, s * 0.64),
+    ])),
+    Q.lampF,
+  );
   const back = merge([-1, 1].map((s) => box(0.03, 0.42, 0.16, -6.09, 1.05, s * 1.0, '#fff')));
   const lamp = add(back, Q.lampB);
+  add(merge(BUS.doors.map((x) => new THREE.PlaneGeometry(1.14, 2.02).translate(x, 1.36, W + 0.03))), Q.cabin);
   for (const x of BUS.doors) {
-    add(new THREE.PlaneGeometry(1.14, 2.02).translate(x, 1.36, W + 0.03), Q.cabin);
     for (const s of [-1, 1]) {
       const h = new THREE.Group(), e = -s * 0.28;
       h.position.set(x + s * 0.57, 1.36, W + 0.045);
@@ -21090,8 +21400,12 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
   const LEN = S.at(-1);
   const raw = (s) => {
     s = clamp(s, 0, LEN - 0.01);
-    let i = 1;
-    while (S[i] < s) i++;
+    let i = 1, end = S.length - 1;
+    while (i < end) {
+      const mid = (i + end) >> 1;
+      if (S[mid] < s) i = mid + 1;
+      else end = mid;
+    }
     const k = (s - S[i - 1]) / (S[i] - S[i - 1]);
     return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k];
   };
@@ -21148,7 +21462,7 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
     const near = home.reduce((m, h) => (Math.hypot(h.x, h.z) < Math.hypot(m.x, m.z) ? h : m), home[0] || halts[0]);
     scene.add(b.g);
     const segs = Array.from({ length: 4 }, () => {
-      const q = { ax: 1e5, az: 1e5, bx: 1e5, bz: 1e5, y0: -5, y1: 2.9, cam: false };
+      const q = { ax: 1e5, az: 1e5, bx: 1e5, bz: 1e5, y0: -5, y1: 2.9, cam: false, moving: true };
       world.segs.push(q);
       return q;
     });
@@ -21194,7 +21508,7 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
   ].filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]));
   const stopsNear = halts.filter((h) => Math.hypot(h.x, h.z) < 330);
   const seatAt = (h, i) => {
-    const q = at(h.s, h.dir, h.off - 1.7), u = ((i % 5) - 2) * 1.05, v = i > 4 ? 0.8 : 0;
+    const q = h.row ??= at(h.s, h.dir, h.off - 1.7), u = ((i % 5) - 2) * 1.05, v = i > 4 ? 0.8 : 0;
     return { x: q.x + Math.sin(q.a) * u - Math.cos(q.a) * v, z: q.z + Math.cos(q.a) * u + Math.sin(q.a) * v, a: q.a };
   };
   const doorOf = (c, i) => {
@@ -21470,10 +21784,13 @@ function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shop
       if (g > 0) room = Math.min(room, g + q.r - c.f - GAP);
     }
     if (c.x !== undefined) {
+      const s = Math.sin(c.a), k = Math.cos(c.a), width = c.bus ? BUS.W : 0.9;
       for (const q of obstacles) {
         if (q.o === h) continue;
-        const [u, w] = local(c, q.x, q.z);
-        if (u > c.f - 0.5 && u < 34 && Math.abs(w) < (c.bus ? BUS.W : 0.9) + q.r) {
+        const dx = q.x - c.x, dz = q.z - c.z;
+        if (Math.abs(dx) > 34 + width + q.r || Math.abs(dz) > 34 + width + q.r) continue;
+        const u = dx * s + dz * k;
+        if (u > c.f - 0.5 && u < 34 && Math.abs(-dx * k + dz * s) < width + q.r) {
           const g = u - c.f - q.r - 1.4;
           if (g < room) {
             room = g;
@@ -22829,9 +23146,25 @@ const PARTS = memo((kind, fur) => {
         col: C(0, T[0], T[1] - T[3] * i),
       });
     });
-  return { body, head: headG, face: merge(fx), legs, tails };
+
+
+  const parts = [...legs[0], ...legs[0], ...legs[1], ...legs[1], ...tails];
+  const furGeo = merge(parts), n = furGeo.attributes.position.count;
+  const joints = new Uint8Array(n * 4), weights = new Uint8Array(n * 4);
+  let at = 0;
+  parts.forEach((geo, bone) => {
+    for (let i = 0; i < geo.attributes.position.count; i++) {
+      joints[at] = bone;
+      weights[at] = 255;
+      at += 4;
+    }
+  });
+  furGeo.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
+  furGeo.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4, true));
+  return { body, head: headG, face: merge(fx), furGeo };
 });
 const furM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.6 }),
+  limbM = furM.clone(),
   eyeM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18 });
 
 function makeBeast(kind, fur) {
@@ -22845,7 +23178,7 @@ function makeBeast(kind, fur) {
       return e;
     },
     joint = (p, x, y, z) => {
-      const o = new THREE.Group();
+      const o = new THREE.Bone();
       o.position.set(x, y, z);
       p.add(o);
       return o;
@@ -22858,12 +23191,10 @@ function makeBeast(kind, fur) {
   add(P.head, head);
   add(P.face, head, eyeM);
   const legs = [];
-  for (const [k, Q] of [S.legF, S.legR].entries()) {
+  for (const Q of [S.legF, S.legR]) {
     for (const s of [-1, 1]) {
       const u = joint(b, s * Q[0], Q[1], Q[2]);
-      add(P.legs[k][0], u);
       const l = joint(u, 0, -S.leg * 0.5, 0);
-      add(P.legs[k][1], l);
       legs.push([u, l]);
     }
   }
@@ -22871,10 +23202,13 @@ function makeBeast(kind, fur) {
   let p = b;
   for (let i = 0; i < 3; i++) {
     const j = i ? joint(p, 0, 0, -S.tail[3]) : joint(p, 0, S.tail[0], S.tail[1]);
-    add(P.tails[i], j);
     tail.push(j);
     p = j;
   }
+  const limbs = new THREE.SkinnedMesh(P.furGeo, limbM), bones = [...legs.flat(), ...tail];
+  limbs.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+  limbs.boundingSphere = new THREE.Sphere(V(0, 0.3, 0), 1.5);
+  b.add(limbs);
   return { S, g, b, head, legs, tail };
 }
 
@@ -25524,6 +25858,7 @@ function makeTalk({ scene, cam, audio, say, hooks, touch }) {
         new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, fog: false }),
       );
     s.visible = false;
+    s.userData.bubble = true;
     s.renderOrder = 20;
     s.center.set(0.5, 0);
     scene.add(s);
@@ -26265,7 +26600,8 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
     if (k < 1) take(k * l, V(-d.x, 0, -d.z).normalize(), 'wall');
     const h = life.inside(a.x, a.z, a.y) ? -99 : world.height(b.x, b.z, b.y);
     if (b.y < h) take(a.y > h ? (l * (a.y - h)) / Math.max(1e-4, a.y - b.y) : 0, V(0, 1, 0), 'floor');
-    for (const c of world.circles) {
+    for (const i of world.trunksAlong(b.x, b.z, b.x, b.z)) {
+      const c = world.circles[i];
       if (
         c.man || c.loose || Math.abs(c[0] - b.x) > 1.5 || Math.abs(c[1] - b.z) > 1.5 || b.y > G.height(c[0], c[1]) + 6
       ) continue;
@@ -27834,7 +28170,8 @@ function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, autos, lif
       }
     }
     const X1 = from.x + dir.x * range, Z1 = from.z + dir.z * range, rx = X1 - from.x, rz = Z1 - from.z;
-    for (const s of world.segs) {
+    for (const i of world.wallsAlong(from.x, from.z, X1, Z1)) {
+      const s = world.segs[i];
       if (!s.cam) continue;
       const sx = s.bx - s.ax, sz = s.bz - s.az, den = rx * sz - rz * sx;
       if (Math.abs(den) < 1e-9) continue;
@@ -27853,7 +28190,8 @@ function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, autos, lif
       const t = (b - Math.sqrt(R * R - c)) / h;
       return t > 0 ? t : -1;
     };
-    for (const c of world.circles) {
+    for (const i of world.trunksAlong(from.x, from.z, from.x + dir.x * best.t, from.z + dir.z * best.t)) {
+      const c = world.circles[i];
       if (c.man || c.loose) continue;
       const t = disc(c[0], c[1], c[2]);
       if (t < 0 || t >= best.t) continue;
@@ -30338,6 +30676,18 @@ function makeNav({ D, city, homes, places, streets }) {
   }
   const nearest = (x, z, car) => {
     let b = 0, d = 1e9;
+
+
+    for (const i of around(x, z, 48)) {
+      const q = N[i];
+      if (car ? !q.main : !q.e.length) continue;
+      const e = (q.x - x) ** 2 + (q.z - z) ** 2;
+      if (e < d || (e === d && i < b)) {
+        d = e;
+        b = i;
+      }
+    }
+    if (d < 48 * 48) return b;
     for (let i = 0; i < N.length; i++) {
       const q = N[i];
       if (car ? !q.main : !q.e.length) continue;
@@ -30350,9 +30700,10 @@ function makeNav({ D, city, homes, places, streets }) {
     return b;
   };
   function route(ax, az, bx, bz, car = false) {
-    const s = nearest(ax, az, car),
-      t = nearest(bx, bz, car),
-      g = new Float32Array(N.length).fill(1e9),
+    return pathBetween(nearest(ax, az, car), nearest(bx, bz, car), car);
+  }
+  function pathBetween(s, t, car) {
+    const g = new Float32Array(N.length).fill(1e9),
       from = new Int32Array(N.length).fill(-1),
       H = [[0, s]],
       T = N[t];
@@ -30488,6 +30839,7 @@ function makeNav({ D, city, homes, places, streets }) {
   const base = () => (whole ||= paint(0, 0.7, ar.x0, ar.z0, ar.x1, ar.z1, true));
 
   const ground = (g, x0, z0, x1, z1, fine, n = 1) => {
+    let ready = true;
 
     if (!fine || n < 9) g.drawImage(base(), ar.x0, ar.z0, ar.x1 - ar.x0, ar.z1 - ar.z0);
     if (fine) {
@@ -30496,7 +30848,7 @@ function makeNav({ D, city, homes, places, streets }) {
         for (let j = Math.floor(z0 / TS); j <= Math.floor(z1 / TS); j++) {
           const c = tile(i, j, n > 0);
           if (c) g.drawImage(c, i * TS - 0.5, j * TS - 0.5, TS + 1, TS + 1);
-          else n = 0;
+          else ready = false;
           if (c && !c.old) {
             c.old = true;
             n--;
@@ -30504,6 +30856,7 @@ function makeNav({ D, city, homes, places, streets }) {
         }
       }
     }
+    return ready;
   };
 
   const ICON = {
@@ -30552,7 +30905,16 @@ function makeNav({ D, city, homes, places, streets }) {
         nav.mark(null);
         return;
       }
-      nav.path = d < 14 ? null : route(p.x, p.z, q.x, q.z, car);
+      if (d < 14) {
+        nav.path = null;
+        return;
+      }
+      const start = nearest(p.x, p.z, car), end = nearest(q.x, q.z, car);
+      if (nav.path && start === lastStart && end === lastEnd && car === lastCar) return;
+      nav.path = pathBetween(start, end, car);
+      lastStart = start;
+      lastEnd = end;
+      lastCar = car;
     },
     line(g, f, w) {
       const q = nav.path;
@@ -30613,7 +30975,7 @@ function makeNav({ D, city, homes, places, streets }) {
     },
     blips: () => [],
   };
-  let stamp = -9;
+  let stamp = -9, lastStart, lastEnd, lastCar;
 
   const cv = document.getElementById('radar'), q = cv.getContext('2d'), P = 336;
   cv.width = cv.height = P;
@@ -30625,7 +30987,8 @@ function makeNav({ D, city, homes, places, streets }) {
     if (Math.abs(t - streetT) > 0.6) {
       streetT = t;
       const s = streets.at(p.x, p.z);
-      caption.textContent = s ? s.label : 'дворы';
+      const text = s ? s.label : 'дворы';
+      if (caption.textContent !== text) caption.textContent = text;
     }
     const R = P / 2,
       z = 2.5 - clamp(sp / 14, 0, 1) * 1.15,
@@ -30702,6 +31065,7 @@ function makeNav({ D, city, homes, places, streets }) {
     cz = Z - y / sc;
     lim();
   };
+  let drawn = null;
   function draw() {
     if (!nav.open) return;
     raf = requestAnimationFrame(draw);
@@ -30710,6 +31074,12 @@ function makeNav({ D, city, homes, places, streets }) {
       bc.width = Math.round(w * d);
       bc.height = Math.round(h * d);
     }
+
+
+    const blips = nav.blips();
+    const state = [w, h, d, cx, cz, sc, me.x, me.z, yw, nav.path, nav.way?.x, nav.way?.z, nav.job?.x, nav.job?.z];
+    for (const b of blips) state.push(b.x, b.z, b.k, b.name);
+    if (drawn && drawn.length === state.length && state.every((v, i) => v === drawn[i])) return;
     const g = bc.getContext('2d');
     g.setTransform(d, 0, 0, d, 0, 0);
     g.fillStyle = '#141a17';
@@ -30718,7 +31088,7 @@ function makeNav({ D, city, homes, places, streets }) {
     g.translate(w / 2, h / 2);
     g.scale(sc, sc);
     g.translate(-cx, -cz);
-    ground(g, cx - w / 2 / sc, cz - h / 2 / sc, cx + w / 2 / sc, cz + h / 2 / sc, sc > 0.95, 1);
+    const ready = ground(g, cx - w / 2 / sc, cz - h / 2 / sc, cx + w / 2 / sc, cz + h / 2 / sc, sc > 0.95, 1);
     g.restore();
     const f = (x, z) => [w / 2 + (x - cx) * sc, h / 2 + (z - cz) * sc];
     drawStreetNames(g, streets, f, sc, w, h);
@@ -30737,7 +31107,7 @@ function makeNav({ D, city, homes, places, streets }) {
       nav.dot(g, x, y, o.kind, 7);
       label(x, y - 13, ICON[o.kind][1]);
     }
-    for (const b of nav.blips()) {
+    for (const b of blips) {
       const [x, y] = f(b.x, b.z);
       nav.dot(g, x, y, b.k, 6);
       if (b.k === 'mate') label(x, y - 11, b.name || 'друг');
@@ -30753,13 +31123,15 @@ function makeNav({ D, city, homes, places, streets }) {
       nav.dot(g, x, y, 'me', 10, -yw);
     }
     const L = nav.path?.len;
-    bi.textContent = nav.goal
+    const text = nav.goal
       ? (L
         ? 'до метки ' + (L > 950 ? (L / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(L / 10) * 10 + ' м')
         : 'метка рядом')
       : api.touch
       ? 'нажми на место, чтобы поставить метку'
       : 'клик: метка, колесо: масштаб, тащи мышкой';
+    if (bi.textContent !== text) bi.textContent = text;
+    drawn = ready ? state : null;
   }
   nav.open = false;
   nav.show = (p, yaw, a) => {
@@ -30776,6 +31148,7 @@ function makeNav({ D, city, homes, places, streets }) {
     draw();
   };
   nav.hide = () => {
+    drawn = null;
     nav.open = false;
     bx.classList.remove('on');
     cancelAnimationFrame(raf);
@@ -30866,6 +31239,128 @@ function makeBeam(scene, rigid) {
 }
 
 return { makeNav: makeNav, makeBeam: makeBeam };})();
+$m["src/npc/wardrobe.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { box: box, merge: merge, rod: rod } = $m["src/core/utils.js"];
+const { S: S } = $m["src/core/seasons.js"];
+const { later: later } = $m["src/core/bits.js"];
+const { makeHero: makeHero, warmHero: warmHero } = $m["src/characters/hero.js"];
+const { makePerson: makePerson, personSteps: personSteps } = $m["src/characters/figure.js"];
+
+function dressed(look) {
+  const h = makeHero(null, look), { rig } = h;
+  return { g: h.obj, l: rig.l, arms: rig.arms, kn: rig.kn, el: rig.el, head: rig.head, body: rig.body, hold3: h.hold3 };
+}
+const satchel = (o) => {
+  const g = merge([
+    box(0.26, 0.32, 0.14, 0, 0.24, -0.2, o.pack),
+    box(0.2, 0.15, 0.05, 0, 0.17, -0.29, o.pack),
+    box(0.04, 0.3, 0.02, -0.09, 0.27, 0.12, '#1d1e20'),
+    box(0.04, 0.3, 0.02, 0.09, 0.27, 0.12, '#1d1e20'),
+    box(0.27, 0.02, 0.15, 0, 0.34, -0.2, '#d9d6cc'),
+  ]);
+  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+};
+
+async function prepareWardrobe(all, lite, progress, cam) {
+
+  const things = {
+      phone: () => merge([box(0.012, 0.13, 0.066, 0, 0, 0, '#0d0e10')]),
+      smoke: () =>
+        merge([rod([0, 0, 0], [0, 0, 0.055], 0.0036, '#e8e4da'), rod([0, 0, 0.055], [0, 0, 0.066], 0.0038, '#d8571c')]),
+    },
+    thingM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
+  const summer = (f) => (S.k === 'summer' || !!f.stand?.y) && !f.o.own;
+  const suit = (f, prepare = false, ready = null) => {
+    if (f.o.look && !f.ready) {
+      f.gone = true;
+      return;
+    }
+    if (f.gone && !prepare) return;
+    const light = summer(f), key = light ? 'light' : 'warm';
+    let q = f.suits[key];
+    if (!q) {
+      q = f.suits[key] = ready ?? (f.o.look ? dressed(f.o.look) : makePerson(f.o, { light, sit: f.sit, lite }));
+      if (f.o.pack) q.body?.add(satchel(f.o));
+      if (things[f.job]) {
+        const m = new THREE.Mesh(things[f.job](), thingM);
+        m.position.set(0, -0.345, 0.04);
+        q.el[0].add(m);
+      }
+    }
+
+
+    if (q.g.parent !== f.g) q.g.visible = false;
+    f.pendingSuit = !!f.down && q.g.parent !== f.g;
+    if (f.gone || f.pendingSuit || q.g.parent === f.g) return;
+
+    for (const k in f.suits) {
+      const g = f.suits[k].g;
+      g.visible = g === q.g;
+      if (!g.visible) g.removeFromParent();
+    }
+    f.g.add(q.g);
+    f.l = q.l;
+    f.arms = q.arms;
+    f.kn = q.kn;
+    f.el = q.el;
+    f.head = q.head;
+    f.body = q.body;
+    f.grip = q.grip;
+    f.hold3 = q.hold3;
+  };
+
+
+  let start = performance.now();
+  for (let i = 0; i < all.length; i++) {
+    suit(all[i], true);
+    if (performance.now() - start > 12 || i === all.length - 1) {
+      await progress((i + 1) / all.length);
+      start = performance.now();
+    }
+  }
+
+
+  let cancel;
+  S.on(() => {
+    cancel?.();
+    cancel = null;
+    const queue = [];
+    for (const f of all) {
+      if (f.gone) continue;
+      const light = summer(f);
+      if (f.o.look || f.suits[light ? 'light' : 'warm']) suit(f);
+      else queue.push(f);
+    }
+    const distance = (f) => f.g.position.distanceToSquared(cam);
+    queue.sort((a, b) => distance(b) - distance(a));
+    const next = () => {
+      const f = queue.pop();
+      if (!f) {
+        cancel = null;
+        return;
+      }
+      const it = personSteps(f.o, { light: summer(f), sit: f.sit, lite });
+      cancel = later(it, (ready) => {
+        if (ready && !f.gone) suit(f, false, ready);
+        next();
+      });
+    };
+    next();
+  });
+  const late = all.filter((f) => f.o.look);
+  const dress = setInterval(() => {
+    const f = late.shift();
+    if (!f) return clearInterval(dress);
+    later(warmHero(f.o.look), () => {
+      f.ready = true;
+      f.gone = false;
+      suit(f);
+    });
+  }, 1700);
+  return suit;
+}
+
+return { prepareWardrobe: prepareWardrobe };})();
 $m["src/characters/ragdoll.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), H = 1 / 90, DOWN = V(0, -1, 0), UP = V(0, 1, 0);
@@ -31250,11 +31745,8 @@ const { rigid: rigid } = $m["src/world/terrain.js"];
 const { box: box, clamp: clamp, lerp: lerp, merge: merge, paint: paint, rng: rng, rod: rod } = $m["src/core/utils.js"];
 const { loft: loft } = $m["src/core/utils.js"];
 const { tint: tint } = $m["src/characters/heads.js"];
-const { S: Se } = $m["src/core/seasons.js"];
 const { PEOPLE: PEOPLE } = $m["src/characters/residents.js"];
-const { makePerson: makePerson } = $m["src/characters/figure.js"];
-const { makeHero: makeHero, warmHero: warmHero } = $m["src/characters/hero.js"];
-const { later: later } = $m["src/core/bits.js"];
+const { prepareWardrobe: prepareWardrobe } = $m["src/npc/wardrobe.js"];
 const { makeRagdoll: makeRagdoll } = $m["src/characters/ragdoll.js"];
 const { kindOf: kindOf, tough: tough } = $m["src/npc/talk.js"];
 
@@ -31407,23 +31899,9 @@ const KINDS = {
   moped: { make: moped, max: 11, fast: 15, acc: 5, seat: -0.17, back: -0.36, name: 'на скутер' },
 };
 
-function dressed(look) {
-  const h = makeHero(null, look), { rig } = h;
-  return { g: h.obj, l: rig.l, arms: rig.arms, kn: rig.kn, el: rig.el, head: rig.head, body: rig.body, hold3: h.hold3 };
-}
-const satchel = (o) => {
-  const g = merge([
-    box(0.26, 0.32, 0.14, 0, 0.24, -0.2, o.pack),
-    box(0.2, 0.15, 0.05, 0, 0.17, -0.29, o.pack),
-    box(0.04, 0.3, 0.02, -0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.04, 0.3, 0.02, 0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.27, 0.02, 0.15, 0, 0.34, -0.2, '#d9d6cc'),
-  ]);
-  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
-};
-
-function makeLife(
+async function makeLife(
   {
+    progress,
     scene,
     world,
     G,
@@ -31922,13 +32400,6 @@ function makeLife(
       });
     })(),
     blobG = new THREE.PlaneGeometry(0.95, 0.8).rotateX(-Math.PI / 2);
-
-  const things = {
-      phone: () => merge([box(0.012, 0.13, 0.066, 0, 0, 0, '#0d0e10')]),
-      smoke: () =>
-        merge([rod([0, 0, 0], [0, 0, 0.055], 0.0036, '#e8e4da'), rod([0, 0, 0.055], [0, 0, 0.066], 0.0038, '#d8571c')]),
-    },
-    thingM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
   const lying = () => {
     let b = null;
     for (const f of folk) {
@@ -31954,38 +32425,16 @@ function makeLife(
       if (b) life.haul(b.f);
     },
   });
-  const suit = (f) => {
-    if (f.o.look && !f.ready) {
-      f.gone = true;
-      return;
+  class Resident extends THREE.Group {
+    updateMatrixWorld(force) {
+
+      if (this.visible || force) super.updateMatrixWorld(force);
     }
-    if (f.gone) return;
-    const light = (Se.k === 'summer' || !!f.stand?.y) && !f.o.own, key = light ? 'light' : 'warm';
-    let q = f.suits[key];
-    if (!q) {
-      q = f.suits[key] = f.o.look ? dressed(f.o.look) : makePerson(f.o, { light, sit: f.sit, lite });
-      f.g.add(q.g);
-      if (f.o.pack) q.body?.add(satchel(f.o));
-      if (things[f.job]) {
-        const m = new THREE.Mesh(things[f.job](), thingM);
-        m.position.set(0, -0.345, 0.04);
-        q.el[0].add(m);
-      }
-    }
-    for (const k in f.suits) f.suits[k].g.visible = f.suits[k] === q;
-    f.l = q.l;
-    f.arms = q.arms;
-    f.kn = q.kn;
-    f.el = q.el;
-    f.head = q.head;
-    f.body = q.body;
-    f.grip = q.grip;
-    f.hold3 = q.hold3;
-  };
+  }
   const born = (o, extra) => {
     const f = {
       o,
-      g: new THREE.Group(),
+      g: new Resident(),
       suits: {},
       h: o.h,
       a: 0,
@@ -32062,19 +32511,7 @@ function makeLife(
     sitters.push(f);
   }
   const all = [...folk, ...sitters];
-  Se.on(() => {
-    for (const f of all) suit(f);
-  });
-  const late = folk.filter((f) => f.o.look);
-  const dress = setInterval(() => {
-    const f = late.shift();
-    if (!f) return clearInterval(dress);
-    later(warmHero(f.o.look), () => {
-      f.ready = true;
-      f.gone = false;
-      suit(f);
-    });
-  }, 1700);
+  const suit = await prepareWardrobe(all, lite, progress, api.cam);
   const FAR = lite ? 60 : 95;
   for (const f of all) {
     spots.push({
@@ -32144,6 +32581,7 @@ function makeLife(
   }
   function folkUpdate(dt, t) {
     trim();
+    const bike = veh.includes(life.ride) ? life.ride.g.position : null;
     for (const f of sitters) {
       const p = f.g.position, dx = api.p.x - p.x, dz = api.p.z - p.z;
       f.g.visible = Math.hypot(api.cam.x - p.x, api.cam.z - p.z) < FAR;
@@ -32163,6 +32601,7 @@ function makeLife(
         f.g.visible = false;
         continue;
       }
+      if (f.pendingSuit && !f.down) suit(f);
       if (f.o.kid || f.o.kind === 'mama') {
         if (api.dark() && !f.down) {
           if (!f.home) {
@@ -32238,12 +32677,8 @@ function makeLife(
       if (f.stand) f.m = was > 0 ? 1 : f.m * Math.exp(-dt * 6);
       else {
         const L = f.path.L;
-        let hit = block || f.talking;
-        for (const o of veh) {
-          if (!hit && dist([o.g.position.x, o.g.position.z], [x + ux * f.d * 0.5, z + uz * f.d * 0.5]) < 0.6) {
-            hit = life.ride === o;
-          }
-        }
+        const hit = block || f.talking ||
+          (bike && Math.hypot(bike.x - x - ux * f.d * 0.5, bike.z - z - uz * f.d * 0.5) < 0.6);
         f.hit = hit;
         f.m += ((hit ? 0 : 1) - f.m) * Math.min(1, dt * 6);
         f.s += f.d * f.v * f.m * dt;
@@ -33378,7 +33813,8 @@ function porchGeo(mainOpen, col) {
 }
 
 return { makeKit: makeKit, wall: wall, orient: orient, simplify: simplify, roof: roof, porchGeo: porchGeo };})();
-$m["src/world/landmarks.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+$m["src/world/landmarks.js"] = (() => {const { indexed: indexed } = $m["src/render/geometry.js"];
+const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { box: box, canvas: canvas, merge: merge, paint: paint, rng: rng, rod: rod, tex: tex } = $m["src/core/utils.js"];
 const { inside: inside } = $m["src/world/collision.js"];
 const { roof: roof } = $m["src/world/building.js"];
@@ -33886,9 +34322,10 @@ const showT = {},
     q.addColorStop(0.62, 'rgba(220,235,245,0)');
     g.fillStyle = q;
     g.fillRect(0, 0, w, h);
+    const map = tex(c, { repeat: false });
     return new THREE.MeshStandardMaterial({
-      map: tex(c, { repeat: false }),
-      emissiveMap: tex(c, { repeat: false }),
+      map,
+      emissiveMap: map,
       emissive: '#8f8878',
       emissiveIntensity: 0.55,
       roughness: 0.1,
@@ -33960,7 +34397,7 @@ function buildCustom(scene, b, M, world, G) {
   const flush = () => {
     for (const [L, m] of [[walls, M.concrete], [solid, M.prop]]) {
       if (L.length) {
-        const q = new THREE.Mesh(merge(L), m);
+        const q = new THREE.Mesh(indexed(merge(L)), m);
         q.castShadow = q.receiveShadow = true;
         scene.add(q);
       }
@@ -34258,16 +34695,16 @@ const { relief: relief } = $m["src/world/terrain.js"];
 
 const DAY = 144 * 60;
 const NH = matchMedia('(pointer: coarse)').matches ? 4 : 7;
-const V4 = () => Array.from({ length: NH }, () => new THREE.Vector4());
 const N = {
   n: { value: 0 },
   dusk: { value: 0 },
   win: { value: 0 },
   t: { value: 0 },
   map: { value: null },
-  P: { value: V4() },
-  D: { value: V4() },
-  C: { value: Array.from({ length: NH }, () => new THREE.Vector3()) },
+
+  P: { value: new Float32Array(NH * 4) },
+  D: { value: new Float32Array(NH * 4) },
+  C: { value: new Float32Array(NH * 3) },
   sky: { value: new THREE.Color(MOOD.fogColor) },
   west: { value: new THREE.Vector3(-1, 0.05, 0.25).normalize() },
 };
@@ -34516,7 +34953,7 @@ function buildNight({ scene, world, city, D, road, lite }) {
     },
     begin() {
       cnt = 0;
-      fires = [];
+      fires.length = 0;
     },
     end(cam, px, fog) {
       near(cam.x, cam.z);
@@ -34529,20 +34966,26 @@ function buildNight({ scene, world, city, D, road, lite }) {
       }
       move.geometry.setDrawRange(0, cnt);
       if (cnt) { for (const k in Q) Q[k].needsUpdate = true; }
+      N.P.needsUpdate = N.C.needsUpdate = N.D.needsUpdate = on;
       if (!on) return;
       for (const f of fires) f[8] = f[7] ? -1 : Math.hypot(f[0] - cam.x, f[2] - cam.z) - f[4] * 3;
       fires.sort((a, b) => a[8] - b[8]);
       for (let i = 0; i < NH; i++) {
-        const f = fires[i], p = N.P.value[i];
+        const f = fires[i], j = 4 * i, p = N.P.value;
         if (!f || f[8] > 70) {
-          p.w = 0;
+          p[j + 3] = 0;
           continue;
         }
-        p.set(f[0], f[1] + relief.at(f[0], f[2]) - relief.e0, f[2], f[4]);
-        N.C.value[i].set(...f[3]);
-        const d = f[5];
-        if (d) N.D.value[i].set(d[0], d[1], d[2], f[6]);
-        else N.D.value[i].set(0, -1, 0, -2);
+        p[j] = f[0];
+        p[j + 1] = f[1] + relief.at(f[0], f[2]) - relief.e0;
+        p[j + 2] = f[2];
+        p[j + 3] = f[4];
+        N.C.value.set(f[3], 3 * i);
+        const d = f[5], dir = N.D.value;
+        dir[j] = d ? d[0] : 0;
+        dir[j + 1] = d ? d[1] : -1;
+        dir[j + 2] = d ? d[2] : 0;
+        dir[j + 3] = d ? f[6] : -2;
       }
     },
   };
@@ -34550,7 +34993,8 @@ function buildNight({ scene, world, city, D, road, lite }) {
 }
 
 return { DAY: DAY, NH: NH, N: N, LAMPS: LAMPS, NIGHT: NIGHT, PARTS: PARTS, clockNow: clockNow, dayPart: dayPart, air: air, tellTime: tellTime, buildNight: buildNight };})();
-$m["src/world/street.js"] = (() => {const { LAMPS: LAMPS } = $m["src/world/daytime.js"];
+$m["src/world/street.js"] = (() => {const { indexed: indexed } = $m["src/render/geometry.js"];
+const { LAMPS: LAMPS } = $m["src/world/daytime.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { box: box, canvas: canvas, merge: merge, paint: paint, rng: rng, rod: rod, tex: tex } = $m["src/core/utils.js"];
 const { EXTRA: EXTRA } = $m["src/core/config.js"];
@@ -35296,7 +35740,7 @@ function buildStreet(scene, D, M, world, G, near) {
       }
     }
   }
-  const m = new THREE.Mesh(merge(L), M.prop);
+  const m = new THREE.Mesh(indexed(merge(L)), M.prop);
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
   return out;
@@ -35835,7 +36279,7 @@ function buildSky(scene, T) {
   });
   const s = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), m);
   s.frustumCulled = false;
-  s.renderOrder = -1;
+  s.renderOrder = 10;
   scene.add(s);
   S.on((q) => {
     m.uniforms.uF.value.set(q.fog);
@@ -40719,10 +41163,7 @@ function makeBreakable({ scene, world, forest, trees, fx, api }) {
     t.broken = 1;
     t.m0 = t.e.m.clone();
     forest.hide(t);
-    if (t.c) {
-      const i = world.circles.indexOf(t.c);
-      if (i >= 0) world.circles.splice(i, 1);
-    }
+    if (t.c) world.removeCircle(t.c);
     const L = forest.parts(t), l = Math.hypot(dx, dz) || 1, r = Math.max(0.05, t.r * (t.k === 'thuja' ? 0.4 : 1));
     for (const im of L) scene.add(im);
     const st = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.95, r * 1.15, 0.36, 9, 1, true), barkM),
@@ -40946,13 +41387,9 @@ function makeSmash({ scene, world, list, loose, fx, api }) {
     touch(e, from, to);
     for (const s of e.segs) {
       s.gone = true;
-      const i = world.segs.indexOf(s);
-      if (i >= 0) world.segs.splice(i, 1);
+      world.removeSeg(s);
     }
-    if (e.c) {
-      const i = world.circles.indexOf(e.c);
-      if (i >= 0) world.circles.splice(i, 1);
-    }
+    if (e.c) world.removeCircle(e.c);
     if (e.bench) e.bench.gone = true;
     lost.push(e);
     const at = { x: e.x, y: world.height(e.x, e.z, 1), z: e.z };
@@ -41172,6 +41609,134 @@ function makeOrchard({ scene, world, garden, life, loose, give, sound, model }) 
 }
 
 return { makeOrchard: makeOrchard };})();
+$m["src/render/instances.js"] = (() => {
+
+const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { indexed: indexed } = $m["src/render/geometry.js"];
+const { relief: relief } = $m["src/world/terrain.js"];
+
+const ball = new THREE.Sphere();
+
+class StaticInstances {
+  constructor() {
+    this.kinds = new Map();
+    this.section = 0;
+  }
+  next() {
+    this.section++;
+  }
+  add(key, make, matrix, color = null, tile = null) {
+    let k = this.kinds.get(key);
+    if (!k) {
+      k = { ...make(), blocks: [], matrices: [], colors: [], tiles: [] };
+      this.kinds.set(key, k);
+      if (!k.geo.boundingSphere) k.geo.computeBoundingSphere();
+    }
+    const n = k.matrices.length / 16;
+    matrix.toArray(k.matrices, n * 16);
+    if (color) {
+      while (k.colors.length < 3 * n) k.colors.push(1, 1, 1);
+      color.toArray(k.colors, n * 3);
+    } else if (k.colors.length) k.colors.push(1, 1, 1);
+    if (tile !== null || k.tiles.length) {
+      while (k.tiles.length < n) k.tiles.push(0);
+      k.tiles.push(tile ?? 0);
+    }
+
+    let block = k.blocks.at(-1);
+    if (block?.section !== this.section) {
+      block = { section: this.section, bounds: new THREE.Sphere(), lifted: new THREE.Sphere(), parts: [] };
+      k.blocks.push(block);
+    }
+    ball.copy(k.geo.boundingSphere).applyMatrix4(matrix);
+    block.bounds.union(ball);
+
+    ball.center.y += relief.at(matrix.elements[12], matrix.elements[14]);
+    block.lifted.union(ball);
+    let part = block.parts.at(-1);
+    if (!part || part.bounds.center.distanceToSquared(ball.center) > 64) {
+      part = { bounds: new THREE.Sphere(), from: n, count: 0, offset: n };
+      block.parts.push(part);
+    }
+    part.bounds.union(ball);
+    part.count++;
+  }
+  build(scene) {
+    const batches = [];
+    for (const k of this.kinds.values()) {
+      const n = k.matrices.length / 16, g = new THREE.BufferGeometry();
+      indexed(k.geo);
+      for (const a in k.geo.attributes) g.setAttribute(a, k.geo.attributes[a]);
+      g.setIndex(k.geo.index);
+      const mesh = new THREE.InstancedMesh(g, k.mat, n), buffers = [];
+      const channel = (src, size, attr = new THREE.InstancedBufferAttribute(new Float32Array(src.length), size)) => {
+        attr.setUsage(THREE.DynamicDrawUsage);
+        attr.array.set(src);
+        buffers.push({ attr, data: new Float32Array(src), size });
+        return attr;
+      };
+      channel(k.matrices, 16, mesh.instanceMatrix);
+      if (k.colors.length) mesh.instanceColor = channel(k.colors, 3);
+      if (k.tiles.length) g.setAttribute('aTile', channel(k.tiles, 1));
+      mesh.castShadow = !!k.cast;
+      mesh.receiveShadow = !!k.receive;
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      scene.add(mesh);
+      k.created?.(mesh);
+      batches.push({ mesh, buffers, blocks: k.blocks, lod: k.lod });
+    }
+    this.kinds.clear();
+    return (view) => select(batches, view);
+  }
+}
+
+function select(batches, { eye, frustum, range, shadow }) {
+  for (const b of batches) {
+    let count = 0, first = Infinity;
+    const far = b.lod > 100 ? b.lod * range : b.lod;
+    const light = (b.mesh.castShadow || b.mesh.receiveShadow) && shadow;
+    for (const block of b.blocks) {
+      const { center, radius } = block.bounds;
+      const distant = eye && far && (center.x - eye.x) ** 2 + (center.z - eye.z) ** 2 >= (radius + far) ** 2;
+      const outside = eye && (distant || !frustum.intersectsSphere(block.lifted));
+      if (outside && !(light && light.intersectsSphere(block.lifted))) {
+        block.hidden = true;
+        continue;
+      }
+      for (const part of block.parts) {
+        if (
+          eye && block.parts.length > 1 && (outside || !frustum.intersectsSphere(part.bounds)) &&
+          !(light && light.intersectsSphere(part.bounds))
+        ) {
+          part.offset = -1;
+          continue;
+        }
+        if (block.hidden || part.offset !== count) {
+          first = Math.min(first, count);
+          part.offset = count;
+          for (const { attr, data, size } of b.buffers) {
+            attr.array.set(data.subarray(part.from * size, (part.from + part.count) * size), count * size);
+          }
+        }
+        count += part.count;
+      }
+      block.hidden = false;
+    }
+    b.mesh.count = count;
+    b.mesh.visible = count > 0;
+    if (first === Infinity) continue;
+    for (const { attr, size } of b.buffers) {
+
+      const start = Math.min(first * size, attr.updateRanges[0]?.start ?? Infinity);
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(start, count * size - start);
+      attr.needsUpdate = true;
+    }
+  }
+}
+
+return { StaticInstances: StaticInstances };})();
 $m["src/world/flat.js"] = (() => {const { N: N } = $m["src/world/daytime.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { HOME: HOME, LOOK: LOOK, MOOD: MOOD } = $m["src/core/config.js"];
@@ -42305,7 +42870,8 @@ function buildShed(scene, b, ring, M, world, style) {
 }
 
 return { buildProps: buildProps, buildShed: buildShed };})();
-$m["src/world/stairwell.js"] = (() => {const { N: N } = $m["src/world/daytime.js"];
+$m["src/world/stairwell.js"] = (() => {const { indexed: indexed } = $m["src/render/geometry.js"];
+const { N: N } = $m["src/world/daytime.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { HOME: HOME, LOOK: LOOK, MOOD: MOOD } = $m["src/core/config.js"];
 const { box: box, canvas: canvas, merge: merge, rng: rng, rod: rod, tex: tex } = $m["src/core/utils.js"];
@@ -42594,7 +43160,7 @@ function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
       }`,
   });
   const g = new THREE.Group();
-  const mesh = new THREE.Mesh(merge(L), mat);
+  const mesh = new THREE.Mesh(indexed(merge(L)), mat);
   g.add(mesh);
 
   const leaf = new THREE.InstancedMesh(box(0.53, 2.08, 0.035, 0, 1.04, 0, '#8b8d90'), mat, floors * 2),
@@ -42678,16 +43244,14 @@ function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     fog: false,
     color: '#8f7d68',
   });
+  const displays = [], numbers = [];
   for (let i = 0; i < floors; i++) {
-    const q = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.13), sm);
-    q.position.set(0, F(i) + 2.18, ZL + 0.108);
-    g.add(q);
+    displays.push(new THREE.PlaneGeometry(0.28, 0.13).translate(0, F(i) + 2.18, ZL + 0.108));
     const e = new THREE.PlaneGeometry(0.44, 0.44), u = e.attributes.uv;
     for (let k = 0; k < 4; k++) u.setX(k, (i + u.getX(k)) / 8);
-    const w = new THREE.Mesh(e, nm);
-    w.position.set(1.17, F(i) + 1.78, ZL + 0.012);
-    g.add(w);
+    numbers.push(e.translate(1.17, F(i) + 1.78, ZL + 0.012));
   }
+  g.add(new THREE.Mesh(merge(displays), sm), new THREE.Mesh(merge(numbers), nm));
 
   {
     const [c, q] = canvas(1024, 1024), k = rng(314);
@@ -42740,7 +43304,8 @@ function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
       '4 неделя  Толик',
     ]);
     paper(3, '#e4e0d2', 'ПРОПАЛ КОТ', ['рыжий, наглый', 'зовут Борис', 'не кормить', '', 'сам придёт']);
-    const m = new THREE.MeshBasicMaterial({
+    const notes = [],
+      m = new THREE.MeshBasicMaterial({
         map: tex(c, { repeat: false }),
         transparent: true,
         depthWrite: false,
@@ -42756,10 +43321,7 @@ function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
           y0 = note ? 512 : (n >> 1) * 128,
           u = geo.attributes.uv;
         for (let j = 0; j < 4; j++) u.setXY(j, (x0 + u.getX(j) * w) / 1024, 1 - (y0 + (1 - u.getY(j)) * h) / 1024);
-        const o = new THREE.Mesh(geo, m);
-        o.position.set(x, y, z);
-        o.rotation.y = ry;
-        g.add(o);
+        notes.push(geo.rotateY(ry).translate(x, y, z));
       };
     for (let i = 0; i < floors - 1; i++) {
       stick((i * 3) % 8, -X + 0.012, H(i) + k.range(1.3, 1.6), -0.95, Math.PI / 2, k.range(0.7, 1));
@@ -42770,6 +43332,7 @@ function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     stick(11, -0.72, 1.6 + 0.55, ZA + 0.052, 0, 0.24);
     stick(9, -X + 0.012, 1.6, -0.62, Math.PI / 2, 0.24);
     stick(10, -X + 0.012, 1.58, -0.95, Math.PI / 2, 0.24);
+    g.add(new THREE.Mesh(merge(notes), m));
   }
 
   const pane = new THREE.MeshBasicMaterial({
@@ -42780,13 +43343,14 @@ function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     depthWrite: false,
     fog: false,
   });
+  pane.forceSinglePass = true;
+  const windows = [];
   for (let i = 0; i < floors; i++) {
     for (const y of i ? [0.8, 2.05] : [2.05]) {
-      const q = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.56), pane);
-      q.position.set(0, F(i) + y, -0.14);
-      g.add(q);
+      windows.push(new THREE.PlaneGeometry(1.56, 0.56).translate(0, F(i) + y, -0.14));
     }
   }
+  g.add(new THREE.Mesh(merge(windows), pane));
   g.applyMatrix4(basis);
   scene.add(g);
 
@@ -43023,7 +43587,8 @@ function facadeDetails(B, w, M, r, { floors, back = false, shared = false }) {
 
 return { facadeDetails: facadeDetails };})();
 $m["src/world/build-houses.js"] = (() => {
-const { Batch: Batch, box: box, clamp: clamp, lerp: lerp, merge: merge, paint: paint, rng: rng } = $m["src/core/utils.js"];
+const { box: box, clamp: clamp, lerp: lerp, merge: merge, paint: paint, rng: rng } = $m["src/core/utils.js"];
+const { StaticInstances: StaticInstances } = $m["src/render/instances.js"];
 const { CUSTOM: CUSTOM } = $m["src/world/landmarks.js"];
 const { EXTRA: EXTRA, HOME: HOME, LOOK: LOOK, STYLE: STYLE } = $m["src/core/config.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
@@ -43039,7 +43604,7 @@ const { padRing: padRing } = $m["src/vehicles/skateboard.js"];
 async function buildHouses({ D, M, T, breath, scene, world }) {
   M.cloth ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   await breath(14);
-  const kit = makeKit(M), norm = (r) => simplify(orient(r));
+  const kit = makeKit(M), norm = (r) => simplify(orient(r)), B = new StaticInstances();
   const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const along = (a, b, p) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / len(a, b);
   const roofY = (fl) => LOOK.plinthH + fl * LOOK.floorH + 0.88;
@@ -43125,7 +43690,6 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
       const e = n - j,
         fl = HOME.floors[e - 1],
         main = e === HOME.mainEntrance,
-        B = new Batch(),
         base = { floors: fl, tint, r };
       const a = F[j + 1], b = F[j], ent = HOME.entrances[e - 1];
       const fw = facadeEdge(B, a, b, {
@@ -43157,7 +43721,7 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
       facadeEdge(B, K[j], K[j + 1], { ...base, back: true });
       facadeEdge(B, F[j], K[j], { ...base, shared: j > 0 }, j === 0);
       facadeEdge(B, K[j + 1], F[j + 1], { ...base, shared: j < n - 1 }, j === n - 1);
-      B.build(g);
+      B.next();
       const ring = [a, b, K[j], K[j + 1]];
       homeRings.push(ring);
       world.surf(ring, roofY(fl));
@@ -43193,7 +43757,6 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
     world.surf(ring, roofY(Math.max(1, b.levels)));
     const flat = b.kind === 'apartments' || b.kind === 'dormitory',
       kg = b.kind === 'kindergarten',
-      B = new Batch(),
       floors = Math.max(1, b.levels),
       far = dist > 165,
       style = STYLE[b.id];
@@ -43268,17 +43831,19 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
       });
       arches.push([P(s0), P(s1), tn, style?.arch]);
     });
-    B.build(g);
+    B.next();
     roof(ring, LOOK.plinthH + floors * LOOK.floorH + 1.0, M, g, { vents: flat ? Math.round(ring.length / 2) : 1, r });
   }
-  for (const key of new Set(porches.map((p) => (p.main ? 'main' : p.col || '')))) {
-    const l = porches.filter((p) => (p.main ? 'main' : p.col || '') === key),
-      im = new THREE.InstancedMesh(key === 'main' ? porch[1] : key ? porchGeo(false, key) : porch[0], M.prop, l.length);
-    l.forEach((p, k) => im.setMatrixAt(k, p.m));
-    im.castShadow = im.receiveShadow = true;
-    im.computeBoundingSphere();
-    scene.add(im);
+  for (const p of porches) {
+    const key = p.main ? 'main' : p.col || '';
+    B.add('porch:' + key, () => ({
+      geo: key === 'main' ? porch[1] : key ? porchGeo(false, key) : porch[0],
+      mat: M.prop,
+      cast: true,
+      receive: true,
+    }), p.m);
   }
+  const facades = B.build(scene);
   await breath(18);
   const stair = buildStairwell(scene, world, T, mainAt.m, HOME.floors[HOME.mainEntrance - 1], flatBays[0].e - 1.15),
     flat = buildFlat(stair, world, T, mainAt.m, flatBays);
@@ -43368,6 +43933,7 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
     backs,
     benches,
     drive,
+    facades,
     flat,
     hedges,
     homeRings,
@@ -43581,19 +44147,23 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   }
 
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere();
-  function cull(cam, all = false) {
+  function cull(cam, shadow = null) {
     if (cam) fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     for (const b of Object.values(batch)) {
       let same = !b.dirty;
       b.mine.forEach((o, i) => {
         let k = -1;
         if (!b.off[i]) {
-          if (all) k = 0;
+          if (!cam) k = 0;
           else {
-            const p = o.pos, d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
-            ball.center.set(p.x, p.y + relief.at(p.x, p.z) - relief.e0, p.z);
+            const p = o.pos, d2 = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2;
+            ball.center.set(p.x, p.y + relief.at(p.x, p.z), p.z);
             ball.radius = b.r;
-            if (d < 700 && fr.intersectsSphere(ball)) k = d < 30 ? 0 : d < 85 ? 1 : 2;
+            if (shadow && shadow.intersectsSphere(ball)) k = 0;
+            else {
+              ball.center.y -= relief.e0;
+              if (d2 < 700 ** 2 && fr.intersectsSphere(ball)) k = d2 < 30 ** 2 ? 0 : d2 < 85 ** 2 ? 1 : 2;
+            }
           }
         }
         if (b.was[i] !== k) {
@@ -43623,7 +44193,7 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       }
     }
   }
-  cull(null, true);
+  cull(null);
   function place(o, hide) {
     {
       const [gx, gz] = world.grad(o.pos.x, o.pos.z, 1.2);
@@ -43782,9 +44352,11 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     for (const q of [o.dent.paint, o.dent.detail]) {
       const P = q.attributes.position, N = q.attributes.normal, A = P.array;
       for (let i = 0; i < A.length; i += 3) {
-        const d = Math.hypot(A[i] - u, (A[i + 1] - y) * 0.8, A[i + 2] - z);
-        if (d > rad) continue;
-        const e = 1 - d / rad,
+        const dx = A[i] - u;
+        if (Math.abs(dx) > rad) continue;
+        const d2 = dx * dx + ((A[i + 1] - y) * 0.8) ** 2 + (A[i + 2] - z) ** 2;
+        if (d2 > rad * rad) continue;
+        const e = 1 - Math.sqrt(d2) / rad,
           j = Math.sin(A[i] * 31 + A[i + 1] * 47) * Math.cos(A[i + 2] * 39 + A[i + 1] * 23),
           f = e * e * (3 - 2 * e) * deep * (0.85 + j * 0.45);
         A[i] += nx * f;
@@ -44209,6 +44781,7 @@ function makeFx(scene, world) {
     N,
   );
   im.frustumCulled = false;
+  im.visible = false;
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   im.userData.live = true;
   scene.add(im);
@@ -44237,6 +44810,7 @@ function makeFx(scene, world) {
     burst(at, n, { color = '#c4d2d2', spread = [0.2, 0.2, 0.2], vel = [0, 0, 0], kick = 1.4, size = 0.035 } = {}) {
       c.set(color);
       live = 8;
+      im.visible = true;
       for (let i = 0; i < n; i++) {
         const o = P[k];
         im.setColorAt(k, c);
@@ -44254,8 +44828,11 @@ function makeFx(scene, world) {
     update(dt) {
       if (live <= 0) return;
       live -= dt;
-      P.forEach((o, i) => {
-        if (o.t > 9) return;
+      let dirty = false;
+      for (let i = 0; i < N; i++) {
+        const o = P[i];
+        if (o.t >= 8) continue;
+        const fresh = o.t === 0;
         o.t += dt;
         if (o.p.y > o.y || o.v.y > 0) {
           o.v.y -= 9.8 * dt;
@@ -44269,11 +44846,13 @@ function makeFx(scene, world) {
             o.w.multiplyScalar(0.3);
             if (!o.v.y) o.r.set(-Math.PI / 2, 0, o.r.z);
           }
-        }
+        } else if (!fresh && o.t < 7.5) continue;
         const s = o.s * Math.min(1, Math.max(0, (8 - o.t) * 2));
         im.setMatrixAt(i, m.compose(o.p, q.setFromEuler(o.r), S.set(s, s, s)));
-      });
-      im.instanceMatrix.needsUpdate = true;
+        dirty = true;
+      }
+      if (dirty) im.instanceMatrix.needsUpdate = true;
+      if (live <= 0) im.visible = false;
     },
   };
 }
@@ -44493,7 +45072,8 @@ async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, touch, 
 }
 
 return { placeCars: placeCars };})();
-$m["src/world/city.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+$m["src/world/city.js"] = (() => {const { indexed: indexed } = $m["src/render/geometry.js"];
+const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { canvas: canvas, clamp: clamp, rng: rng, thin: thin } = $m["src/core/utils.js"];
 const { relief: relief } = $m["src/world/terrain.js"];
 const { AREA: AREA } = $m["src/world/area.js"];
@@ -44689,17 +45269,12 @@ function facades(size) {
         }
       }
     }
-    out.set(g.getImageData(0, 0, size, size).data, L * size * size * 4);
+
+    const data = g.getImageData(0, 0, size, size).data, w = size * 4;
+    for (let y = 0; y < size; y++) out.set(data.subarray(y * w, (y + 1) * w), ((L + 1) * size - 1 - y) * w);
     c.width = c.height = 0;
   }
-
-  const flip = new Uint8Array(out.length), w = size * 4;
-  for (let L = 0; L < 6; L++) {
-    for (let y = 0; y < size; y++) {
-      flip.set(out.subarray((L * size + y) * w, (L * size + y + 1) * w), (L * size + size - 1 - y) * w);
-    }
-  }
-  const t = new THREE.DataArrayTexture(flip, size, size, 6);
+  const t = new THREE.DataArrayTexture(out, size, size, 6);
   t.format = THREE.RGBAFormat;
   t.type = THREE.UnsignedByteType;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -44748,7 +45323,9 @@ function buildCity({ scene, D, T, world, trees, lite }) {
           g.stroke();
         },
       });
-      return g.getImageData(0, 0, gw, gh).data;
+      const data = g.getImageData(0, 0, gw, gh).data;
+      c.width = c.height = 0;
+      return data;
     };
   const m1 = layer((d) => {
     for (const b of B) {
@@ -44758,16 +45335,6 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     for (const q of roads) if (q.c < 3) d.line(q.p, q.w, '#0f0');
     for (const p of A.lot) d.fill(p, '#0f0');
     for (const q of roads) if (q.c > 2) d.line(q.p, q.w + 1, '#00f');
-  });
-  const m2 = layer((d) => {
-    for (const p of A.wood) d.fill(p, '#f00');
-    for (const p of A.park) d.fill(p, '#0f0');
-    for (const p of [...A.water, ...A.pitch, ...A.yard, ...A.track]) d.fill(p, '#00f');
-    for (const p of canal) d.line(p, 9, '#00f');
-  });
-  const m3 = layer((d) => {
-    for (const b of B) d.line([...b.p, b.p[0]], 64, '#f00');
-    for (const q of roads) if (q.c < 3) d.line(q.p, 44, '#0f0');
   });
   const at = (m, x, z, ch) => {
     const i = Math.floor((x - AREA.x0) / 2), j = Math.floor((z - AREA.z0) / 2);
@@ -45137,9 +45704,10 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     h.surf = { ring: P, y: top, x0, x1, z0, z1 };
   }
   const bm = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
+  let facadeMap;
   bm.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
-      tF: { value: facades(lite ? 512 : 1024) },
+      tF: { value: facadeMap ??= facades(lite ? 512 : 1024) },
       tN: { value: T.noise },
       uWin: S.win,
       uWk: N.win,
@@ -45203,7 +45771,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
       g.setAttribute('position', new THREE.BufferAttribute(P, 3));
       g.setAttribute('aK', new THREE.BufferAttribute(K, 1));
       g.setAttribute('aQ', new THREE.BufferAttribute(Q, 4));
-      one(g, gm);
+      one(indexed(g), gm);
       c.g = null;
     }
     if (c.b.I.length) {
@@ -45219,58 +45787,73 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     }
   }
 
-  const TL = [],
-    put = (x, z, k, s = 1) => TL.push({ x, z, k, s, n: Math.floor(r() * 3), a: r() * 6.28 }),
-    free = (x, z) => at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 && at(m2, x, z, 2) < 60;
-  const st = lite ? 13 : 9.5;
-  for (let z = AREA.z0 + 5; z < AREA.z1; z += st) {
-    for (let x = AREA.x0 + 5; x < AREA.x1; x += st) {
-      const X = x + r.range(-4, 4), Z = z + r.range(-4, 4), a = r(), b = r();
-      if (Math.max(Math.abs(X), Math.abs(Z)) < 303 || !free(X, Z)) continue;
-      const wood = at(m2, X, Z, 0) > 128,
-        park = at(m2, X, Z, 1) > 128,
-        yard = at(m3, X, Z, 0) > 128,
-        road = at(m3, X, Z, 1) > 128,
-        wild = !yard && !road;
-      if (wood ? a < 0.92 : park ? a < 0.5 : wild ? a < 0.46 : yard ? a < 0.52 : a < 0.16) {
-        put(
-          X,
-          Z,
-          wood
-            ? (X > -350 && Z < 500
-              ? (b < 0.55 ? 'pine' : b < 0.8 ? 'spruce' : 'birch')
-              : b < 0.4
-              ? 'birch'
-              : b < 0.7
+  const trunks = new Map();
+  let treeCount = 0;
+
+
+  {
+    const m2 = layer((d) => {
+      for (const p of A.wood) d.fill(p, '#f00');
+      for (const p of A.park) d.fill(p, '#0f0');
+      for (const p of [...A.water, ...A.pitch, ...A.yard, ...A.track]) d.fill(p, '#00f');
+      for (const p of canal) d.line(p, 9, '#00f');
+    });
+    const m3 = layer((d) => {
+      for (const b of B) d.line([...b.p, b.p[0]], 64, '#f00');
+      for (const q of roads) if (q.c < 3) d.line(q.p, 44, '#0f0');
+    });
+    const put = (x, z, k, s = 1) => {
+      const key = Math.floor(x / 60) + ',' + Math.floor(z / 60);
+      if (!trunks.has(key)) trunks.set(key, []);
+      trunks.get(key).push([x, z, 0.2]);
+      trees.addCity(+x.toFixed(2), +z.toFixed(2), k, s, Math.floor(r() * 3), r() * 6.28);
+      treeCount++;
+    };
+    const free = (x, z) => at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 && at(m2, x, z, 2) < 60;
+    const st = lite ? 13 : 9.5;
+    for (let z = AREA.z0 + 5; z < AREA.z1; z += st) {
+      for (let x = AREA.x0 + 5; x < AREA.x1; x += st) {
+        const X = x + r.range(-4, 4), Z = z + r.range(-4, 4), a = r(), b = r();
+        if (Math.max(Math.abs(X), Math.abs(Z)) < 303 || !free(X, Z)) continue;
+        const wood = at(m2, X, Z, 0) > 128,
+          park = at(m2, X, Z, 1) > 128,
+          yard = at(m3, X, Z, 0) > 128,
+          road = at(m3, X, Z, 1) > 128,
+          wild = !yard && !road;
+        if (wood ? a < 0.92 : park ? a < 0.5 : wild ? a < 0.46 : yard ? a < 0.52 : a < 0.16) {
+          put(
+            X,
+            Z,
+            wood
+              ? (X > -350 && Z < 500
+                ? (b < 0.55 ? 'pine' : b < 0.8 ? 'spruce' : 'birch')
+                : b < 0.4
+                ? 'birch'
+                : b < 0.7
+                ? 'linden'
+                : 'pine')
+              : b < 0.38
               ? 'linden'
-              : 'pine')
-            : b < 0.38
-            ? 'linden'
-            : b < 0.66
-            ? 'maple'
-            : b < 0.92
-            ? 'birch'
-            : 'spruce',
-          r.range(0.8, 1.1),
-        );
+              : b < 0.66
+              ? 'maple'
+              : b < 0.92
+              ? 'birch'
+              : 'spruce',
+            r.range(0.8, 1.1),
+          );
+        }
       }
     }
-  }
-  for (const q of C.rows) {
-    const p = dec(q);
-    for (let i = 1; i < p.length; i++) {
-      const a = p[i - 1], b = p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let s = 0; s < l; s += 6) {
-        const x = a[0] + ((b[0] - a[0]) * s) / l, z = a[1] + ((b[1] - a[1]) * s) / l;
-        if (Math.max(Math.abs(x), Math.abs(z)) > 303 && at(m1, x, z, 0) < 60) put(x, z, 'linden', 0.9);
+    for (const q of C.rows) {
+      const p = dec(q);
+      for (let i = 1; i < p.length; i++) {
+        const a = p[i - 1], b = p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (let s = 0; s < l; s += 6) {
+          const x = a[0] + ((b[0] - a[0]) * s) / l, z = a[1] + ((b[1] - a[1]) * s) / l;
+          if (Math.max(Math.abs(x), Math.abs(z)) > 303 && at(m1, x, z, 0) < 60) put(x, z, 'linden', 0.9);
+        }
       }
     }
-  }
-  const forest = trees.stream(TL.map((t) => ({ ...t, x: +t.x.toFixed(2), z: +t.z.toFixed(2) })), lite),
-    trunks = new Map();
-  for (const t of TL) {
-    const k = Math.floor(t.x / 60) + ',' + Math.floor(t.z / 60);
-    (trunks.get(k) || trunks.set(k, []).get(k)).push([t.x, t.z, 0.2]);
   }
 
   const near = { segs: [], circles: [], surfs: [] },
@@ -45303,6 +45886,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     if (near.surfs.length) world.surfs = world.surfs.filter((s) => !mine.has(s));
     if (near.circles.length) {
       const keep = world.circles.filter((s) => !mine.has(s));
+      world.circleGrid.reset();
       world.circles.length = 0;
       world.circles.push(...keep);
     }
@@ -45349,7 +45933,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     A,
     canal,
     made,
-    trees: TL.length,
+    trees: treeCount,
     parts,
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
     roadAt: (x, z) => at(m1, x, z, 1) / 255,
@@ -45361,10 +45945,9 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     },
     update(p, cam, fog) {
       solid(p.x, p.z);
-      forest.update(cam.x, cam.z);
       if (n++ % 6) return;
       const see = Math.min(SEE, 2.1 / Math.max(fog, 0.0034));
-      for (const q of parts) q.o.visible = Math.hypot(q.x - cam.x, q.z - cam.z) - q.r < see;
+      for (const q of parts) q.o.visible = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < (see + q.r) ** 2;
     },
   };
 }
@@ -46393,7 +46976,7 @@ const leaves = () => {
 
 const NEARCUT =
   'if (length(vViewPosition) < 1.15 + .9 * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453)) discard;\n';
-function buildTrees(scene, T, list, small = false) {
+function buildTrees(scene, T, list, small = false, shadeArea = null) {
   const bark = new THREE.MeshStandardMaterial({ map: T.bark, roughness: 1 });
   const dark = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: '#5a5049', roughness: 1 });
 
@@ -46589,15 +47172,30 @@ function buildTrees(scene, T, list, small = false) {
     qt = new THREE.Quaternion(),
     H = new Map(),
     C = 40,
-    put = (t, v, a, s, sy) => {
-      const m = new THREE.Matrix4().compose(V(t.x, t.y || 0, t.z), qt.setFromAxisAngle(up, a), V(s, sy, s)),
-        k = Math.floor(t.x / C) + ',' + Math.floor(t.z / C);
-      let L = H.get(k);
-      if (!L) H.set(k, L = []);
-      const e = { x: t.x, z: t.z, m, b: bags[t.k + v], v };
+    cityMatrix = new THREE.Matrix4(),
+    pos = V(),
+    scale = V(),
+    cellKey = (x, z) => Math.floor(x / C) * 4096 + Math.floor(z / C),
+    put = (x, y, z, kind, v, a, s, sy, local) => {
+      const m = (local ? new THREE.Matrix4() : cityMatrix).compose(
+        pos.set(x, y, z),
+        qt.setFromAxisAngle(up, a),
+        scale.set(s, sy, s),
+      );
+      const key = cellKey(x, z);
+      let L = H.get(key);
+      if (!L) H.set(key, L = []);
+
+      const e = {
+        x,
+        z,
+        m: local ? m : null,
+        matrix: local ? m.elements : new Float32Array(m.elements),
+        b: bags[kind + v],
+        v,
+      };
       L.push(e);
-      t.e = e;
-      return m;
+      return e;
     };
   const N0 = small ? 17 : 26,
     N1 = small ? 55 : 85,
@@ -46608,6 +47206,15 @@ function buildTrees(scene, T, list, small = false) {
     cap1 = small ? 110 : 420;
   for (const k of Object.keys(kinds)) {
     kinds[k].forEach((K, v) => {
+
+
+      K.shadowRadius = 0;
+      for (const geo of [K.trunk, K.lush, K.low]) {
+        if (!geo) continue;
+        if (!geo.boundingSphere) geo.computeBoundingSphere();
+        const b = geo.boundingSphere;
+        K.shadowRadius = Math.max(K.shadowRadius, b.center.length() + b.radius);
+      }
       const L = (bags[k + v] = []),
         bush = k === 'bush',
         th = k === 'thuja',
@@ -46674,14 +47281,18 @@ function buildTrees(scene, T, list, small = false) {
       add(K.lush2, 3, N1, SEE, 1);
     });
   }
-  const cast = new Map();
+  const cast = new Map(), crown = new THREE.Sphere();
   for (const t of list) {
     const v = t.hedge ? 2 : Math.floor(r() * (t.k === 'bush' ? 2 : kinds[t.k].length)),
       s = r.range(0.82, 1.16) * (t.s || 1),
-      a = r() * 6.28,
-      m = put(t, v, a, s, s * r.range(0.93, 1.08));
+      a = r() * 6.28;
+    t.e = put(t.x, t.y || 0, t.z, t.k, v, a, s, s * r.range(0.93, 1.08), true);
     t.r = kinds[t.k][v].r * s;
     t.h = kinds[t.k][v].h * s;
+
+    crown.center.set(t.x, (t.y || 0) + relief.at(t.x, t.z), t.z);
+    crown.radius = kinds[t.k][v].shadowRadius * t.e.m.getMaxScaleOnAxis() * 1.18 + 0.1;
+    if (shadeArea && !shadeArea.intersectsSphere(crown)) continue;
     const k = t.k + v;
     (cast.get(k) || cast.set(k, []).get(k)).push(t);
     t.sh = [];
@@ -46698,6 +47309,11 @@ function buildTrees(scene, T, list, small = false) {
       });
       im.computeBoundingSphere();
       im.castShadow = true;
+
+      im.count = 0;
+      const count = L.length;
+      im.onBeforeShadow = () => im.count = count;
+      im.onAfterShadow = () => im.count = 0;
       im.userData.lod = [0, -1e9];
       im.userData.leaf = !!leaf;
       im.visible = false;
@@ -46729,17 +47345,17 @@ function buildTrees(scene, T, list, small = false) {
     let n = 0;
     for (let i = Math.floor((x - R) / C); i <= Math.floor((x + R) / C); i++) {
       for (let j = Math.floor((z - R) / C); j <= Math.floor((z + R) / C); j++) {
-        const cx = (i + 0.5) * C - x, cz = (j + 0.5) * C - z, cd = Math.hypot(cx, cz);
+        const cx = (i + 0.5) * C - x, cz = (j + 0.5) * C - z, cd = Math.sqrt(cx * cx + cz * cz);
         if (cd > R + C || (cull && !cl && cd > 70 && (cx * vx + cz * vz) / cd < lim - 0.5)) {
           continue;
         }
-        const L = H.get(i + ',' + j);
+        const L = H.get(i * 4096 + j);
         if (!L) continue;
         for (const t of L) {
-          const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz);
-          if (d > R || (cull && d > 16 && dx * vx + dz * vz < lim * d)) continue;
+          const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
+          if (d2 > R * R || (cull && d2 > 256 && dx * vx + dz * vz < lim * Math.sqrt(d2))) continue;
           const q = (it[n++] ||= {});
-          q.d = d;
+          q.d = d2;
           q.t = t;
         }
       }
@@ -46747,7 +47363,9 @@ function buildTrees(scene, T, list, small = false) {
     const V2 = it.slice(0, n).sort((a, b) => a.d - b.d);
     for (const { d, t } of V2) {
       for (const o of t.b) {
-        if (d >= o.lo && d < o.hi && o.n < o.cap && (!o.on || (o.on > 0) === !!lf)) o.im.setMatrixAt(o.n++, t.m);
+        if (d >= o.lo * o.lo && d < o.hi * o.hi && o.n < o.cap && (!o.on || (o.on > 0) === !!lf)) {
+          o.im.instanceMatrix.array.set(t.matrix, o.n++ * 16);
+        }
       }
     }
     for (const o of P) {
@@ -46761,7 +47379,7 @@ function buildTrees(scene, T, list, small = false) {
     }
   };
 
-  const cell = (t) => H.get(Math.floor(t.x / C) + ',' + Math.floor(t.z / C)),
+  const cell = (t) => H.get(cellKey(t.x, t.z)),
     zero = new THREE.Matrix4().makeScale(0, 0, 0),
     shade = (t, m) => {
       for (const [im, i] of t.sh || []) {
@@ -46801,15 +47419,13 @@ function buildTrees(scene, T, list, small = false) {
         return im;
       });
     },
-    stream(all) {
-      for (const t of all) put({ ...t, y: 0 }, t.n, t.a, t.s, t.s);
-      lx = 1e9;
-      return { update() {} };
+    addCity(x, z, kind, scale, variant, angle) {
+      put(x, 0, z, kind, variant, angle, scale, scale, false);
     },
   };
 }
 
-function buildGrass(scene, G, blocked) {
+function buildGrass(detail, G, blocked) {
   const [c, g] = canvas(128, 128), r = rng(61);
   for (let i = 0; i < 46; i++) {
     const x = r.range(8, 120), h = r.range(30, 118), l = r.range(-18, 18);
@@ -46886,11 +47502,8 @@ function buildGrass(scene, G, blocked) {
     }
   }
   for (const L of cells.values()) {
-    const im = new THREE.InstancedMesh(geo, mat, L.length);
-    L.forEach((a, i) => im.setMatrixAt(i, a));
-    im.computeBoundingSphere();
-    im.userData.lod = [0, 42];
-    scene.add(im);
+    detail.next();
+    for (const a of L) detail.add('grass', () => ({ geo, mat, lod: 42 }), a);
   }
 }
 
@@ -46958,13 +47571,35 @@ function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     im.visible = on;
     ax = 1e9;
   });
-  const m = new THREE.Matrix4(),
-    q = new THREE.Quaternion(),
-    col = new THREE.Color(),
-    h2 = (a, b) => {
-      const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
-      return s - Math.floor(s);
-    };
+  const h2 = (a, b) => {
+    const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+
+
+  const K = Math.ceil(R / step), side = 2 * K + 1, cells = new Array(side * side);
+  const sample = (c, i, j) => {
+    c.i = i;
+    c.j = j;
+    const a = h2(i, j), b = h2(j + 7.3, i - 3.1), x = (i + a - 0.5) * step, z = (j + b - 0.5) * step;
+    c.grass = a * b <= 0.72 && G.roadAt(x, z) <= 0.04 && G.walkAt(x, z) <= 0.1 && !blocked(x, z) &&
+      (a <= 0.24 || !wood(x, z));
+    if (!c.grass) return;
+    const pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
+      dry = Math.max(0, h2(i * 0.23 | 0, j * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),
+      k = 0.62 + pt * 0.34 + a * 0.2;
+    c.x = x;
+    c.y = G.height(x, z) - 0.02;
+    c.z = z;
+    c.w = (0.3 + b * 0.26) * 1.5;
+    c.h = (0.17 + a * 0.17) * (0.6 + pt * 0.75);
+    c.cos = Math.cos(a * 6.28);
+    c.sin = Math.sin(a * 6.28);
+    c.r = k * (1 + dry * 0.45);
+    c.g = k * (1 + dry * 0.06);
+    c.b = k * (0.86 - dry * 0.1);
+  };
+  const m = new THREE.Matrix4(), col = new THREE.Color();
   let want = true;
   const tick = (p, t) => {
     time.value = t;
@@ -46973,39 +47608,33 @@ function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     ax = p.x;
     az = p.z;
     let n = 0;
-    const i0 = Math.round(p.x / step), j0 = Math.round(p.z / step), K = Math.ceil(R / step);
-    for (let i = -K; i <= K; i++) {
-      for (let j = -K; j <= K && n < N; j++) {
-        const I = i0 + i,
-          J = j0 + j,
-          a = h2(I, J),
-          b = h2(J + 7.3, I - 3.1),
-          x = (I + a - 0.5) * step,
-          z = (J + b - 0.5) * step,
-          d = Math.hypot(x - p.x, z - p.z);
-        if (d > R || a * b > 0.72 || G.roadAt(x, z) > 0.04 || G.walkAt(x, z) > 0.1 || blocked(x, z)) continue;
-        if (a > 0.24 && wood(x, z)) continue;
-        const f = Math.min(1, (R - d) / 5),
-          s = (0.3 + b * 0.26) * (0.5 + 0.5 * f),
-          pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
-          dry = Math.max(0, h2(I * 0.23 | 0, J * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),
-          k = 0.62 + pt * 0.34 + a * 0.2,
-          tall = 0.6 + pt * 0.75;
-        im.setMatrixAt(
-          n,
-          m.compose(
-            V(x, G.height(x, z) - 0.02, z),
-            q.setFromAxisAngle(up, a * 6.28),
-            V(s * 1.5, (0.17 + a * 0.17) * tall * (0.35 + 0.65 * f), s * 1.5),
-          ),
-        );
-        im.setColorAt(n, col.setRGB(k * (1 + dry * 0.45), k * (1 + dry * 0.06), k * (0.86 - dry * 0.1)));
+    const i0 = Math.round(p.x / step), j0 = Math.round(p.z / step);
+    for (let i = i0 - K; i <= i0 + K; i++) {
+      const row = ((i % side + side) % side) * side;
+      for (let j = j0 - K; j <= j0 + K && n < N; j++) {
+        const c = cells[row + (j % side + side) % side] ||= {};
+        if (c.i !== i || c.j !== j) sample(c, i, j);
+        if (!c.grass) continue;
+        const d2 = (c.x - p.x) ** 2 + (c.z - p.z) ** 2;
+        if (d2 > R * R) continue;
+        const f = Math.min(1, (R - Math.sqrt(d2)) / 5),
+          w = c.w * (0.5 + 0.5 * f),
+          h = c.h * (0.35 + 0.65 * f),
+          u = c.cos * w,
+          v = c.sin * w;
+        im.setMatrixAt(n, m.set(u, 0, v, c.x, 0, h, 0, c.y, -v, 0, u, c.z, 0, 0, 0, 1));
+        im.setColorAt(n, col.setRGB(c.r, c.g, c.b));
         n++;
       }
     }
     im.count = n;
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    if (n) {
+      for (const attr of [im.instanceMatrix, im.instanceColor]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, n * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+    }
   };
   tick.show = (v) => {
     want = v;
@@ -47142,7 +47771,7 @@ const paint = (g, hex) => {
   return g;
 };
 
-function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }) {
+function buildForestFloor({ detail, T, G, D, world, trees, blocked, lite }) {
   const r = rng(733), M = {};
   const leafy = (map) => {
     const m = new THREE.MeshStandardMaterial({
@@ -47206,6 +47835,22 @@ function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }) {
       put(k, x, y, z, L, d, d, a, t);
       if (k === 'log') put('ends', x, y, z, L, d, d, a, t);
     };
+
+  const trunks = new Map(), cell = (x, z) => Math.floor(x / 8) * 1024 + Math.floor(z / 8);
+  for (const t of trees) {
+    const k = cell(t.x, t.z);
+    if (!trunks.has(k)) trunks.set(k, []);
+    trunks.get(k).push(t);
+  }
+  const nearTree = (x, z) => {
+    for (let i = Math.floor((x - 0.9) / 8); i <= Math.floor((x + 0.9) / 8); i++) {
+      for (let j = Math.floor((z - 0.9) / 8); j <= Math.floor((z + 0.9) / 8); j++) {
+        const row = trunks.get(i * 1024 + j);
+        if (row && row.some((v) => (v.x - x) ** 2 + (v.z - z) ** 2 < 0.81)) return true;
+      }
+    }
+    return false;
+  };
   for (const w of D.woods) {
     const X = w.map((p) => p[0]),
       Z = w.map((p) => p[1]),
@@ -47249,8 +47894,12 @@ function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }) {
           }
         } else if (t > 0.888) {
           const L = r.range(3.2, 7), d = r.range(0.22, 0.38), a = r() * 6.28, dx = Math.cos(a), dz = -Math.sin(a);
-          const near = (k) => trees.some((v) => Math.hypot(v.x - px - dx * k, v.z - pz - dz * k) < 0.9);
-          if ([-0.5, -0.25, 0, 0.25, 0.5].some((k) => near(k * L) || !free(px + dx * k * L, pz + dz * k * L))) continue;
+          if (
+            [-0.5, -0.25, 0, 0.25, 0.5].some((k) => {
+              const x = px + dx * k * L, z = pz + dz * k * L;
+              return nearTree(x, z) || !free(x, z);
+            })
+          ) continue;
           lay('log', px, pz, L, d, a);
 
           const h = Math.max(...[-0.5, 0, 0.5].map((k) => G.height(px + dx * k * L, pz + dz * k * L))) + d * 0.5;
@@ -47274,17 +47923,24 @@ function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }) {
   }
   const green = [], col = new THREE.Color();
   for (const [id, L] of cells) {
-    const k = id.split(',')[0], [geo, mat, far] = KIND[k], im = new THREE.InstancedMesh(geo, mat, L.length);
-    L.forEach(([a, c], i) => {
-      im.setMatrixAt(i, a);
-      if (c) im.setColorAt(i, typeof c === 'string' ? col.set(c) : col.setScalar(c));
+    const k = id.split(',')[0], [geo, mat, far] = KIND[k];
+    const make = () => ({
+      geo,
+      mat,
+      lod: lite ? far * 0.6 : far,
+      receive: true,
+      cast: k === 'log' || k === 'stump',
+      created: k === 'fern' || k === 'mush'
+        ? (im) => {
+          green.push(im);
+          im.layers.mask = S.q.win ? 0 : 1;
+        }
+        : null,
     });
-    im.computeBoundingSphere();
-    im.receiveShadow = true;
-    im.castShadow = k === 'log' || k === 'stump';
-    im.userData.lod = [0, lite ? far * 0.6 : far];
-    if (k === 'fern' || k === 'mush') green.push(im);
-    scene.add(im);
+    detail.next();
+    for (const [a, c] of L) {
+      detail.add(k, make, a, c ? typeof c === 'string' ? col.set(c) : col.setScalar(c) : null);
+    }
   }
 
   S.on((v) => {
@@ -47299,7 +47955,7 @@ $m["src/world/trail-details.js"] = (() => {const THREE = $m["node_modules/three/
 const { merge: merge, rng: rng, rod: rod } = $m["src/core/utils.js"];
 const { relief: relief } = $m["src/world/terrain.js"];
 
-function buildTrails(scene, G, D, mats, trees, blocked, small = false) {
+function buildTrails(scene, detail, G, D, mats, trees, blocked, small = false) {
   const r = rng(909), stones = [], roots = [];
   const free = (x, z) => G.roadAt(x, z) < 0.05 && !blocked(x, z);
   const steep = (x, z) => Math.hypot(...relief.grad(x, z, 1.2));
@@ -47340,21 +47996,15 @@ function buildTrails(scene, G, D, mats, trees, blocked, small = false) {
   }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
   const at = (x, y, z) => new THREE.Vector3(x, y, z);
-  const im = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(1, 0),
-    new THREE.MeshStandardMaterial({ roughness: 0.95 }),
-    stones.length,
-  );
-  im.receiveShadow = true;
-  im.frustumCulled = false;
-  scene.add(im);
-  stones.forEach(([x, z, s, a, k], i) => {
-    im.setMatrixAt(
-      i,
-      m.compose(at(x, G.height(x, z) - s * 0.05, z), q.setFromEuler(e.set(a, a * 1.7, 0)), at(s, s * 0.62, s * k)),
-    );
-    im.setColorAt(i, c.setRGB(0.15 * k, 0.138 * k, 0.118 * k));
+  const make = () => ({
+    geo: new THREE.DodecahedronGeometry(1, 0),
+    mat: new THREE.MeshStandardMaterial({ roughness: 0.95 }),
+    receive: true,
   });
+  for (const [x, z, s, a, k] of stones) {
+    m.compose(at(x, G.height(x, z) - s * 0.05, z), q.setFromEuler(e.set(a, a * 1.7, 0)), at(s, s * 0.62, s * k));
+    detail.add('stone', make, m, c.setRGB(0.15 * k, 0.138 * k, 0.118 * k));
+  }
   if (roots.length) {
     const g = new THREE.Mesh(merge(roots), mats.bare);
     g.receiveShadow = true;
@@ -47365,6 +48015,7 @@ function buildTrails(scene, G, D, mats, trees, blocked, small = false) {
 
 return { buildTrails: buildTrails };})();
 $m["src/world/plant-trees.js"] = (() => {
+const { StaticInstances: StaticInstances } = $m["src/render/instances.js"];
 const { EXTRA: EXTRA, HOME: HOME } = $m["src/core/config.js"];
 const { SPOT: SPOT } = $m["src/vehicles/skateboard.js"];
 const { buildCity: buildCity } = $m["src/world/city.js"];
@@ -47379,12 +48030,45 @@ const { rng: rng } = $m["src/core/utils.js"];
 const { distSeg: distSeg, inside: inside } = $m["src/world/collision.js"];
 
 async function plantTrees(
-  { D, G, M, T, autos, breath, hedges, homeRings, later, len, lotG, mainAt, porches, r, roadDist, scene, touch, world },
+  {
+    D,
+    G,
+    M,
+    T,
+    autos,
+    breath,
+    hedges,
+    homeRings,
+    later,
+    len,
+    lotG,
+    mainAt,
+    porches,
+    r,
+    roadDist,
+    scene,
+    shade,
+    touch,
+    world,
+  },
 ) {
-  const rings = [...homeRings, ...D.buildings.filter((b) => b.id !== HOME.id).map((b) => b.p)],
-    near = (x, z) => {
-      let d = 1e9;
-      for (const g of rings) {
+  const bounds = (g) => {
+    const X = g.map((p) => p[0]), Z = g.map((p) => p[1]);
+    return { g, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) };
+  };
+  const rings = [...homeRings, ...D.buildings.filter((b) => b.id !== HOME.id).map((b) => b.p)].map(bounds),
+    woods = D.woods.map(bounds),
+    inWood = (x, z) => {
+      for (const w of woods) {
+        if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1 && inside(x, z, w.g)) return true;
+      }
+      return false;
+    },
+    near = (x, z, limit = 1e9) => {
+      let d = limit;
+      for (const b of rings) {
+        if (x < b.x0 - d || x > b.x1 + d || z < b.z0 - d || z > b.z1 + d) continue;
+        const g = b.g;
         if (Math.abs(g[0][0] - x) > 90 || Math.abs(g[0][1] - z) > 90) continue;
         if (inside(x, z, g)) return 0;
         for (let i = 0; i < g.length; i++) d = Math.min(d, distSeg(x, z, g[i], g[(i + 1) % g.length]));
@@ -47402,7 +48086,7 @@ async function plantTrees(
     for (let z = -288; z < 288; z += 4.9) {
       const X = x + r.range(-2.2, 2.2),
         Z = z + r.range(-2.2, 2.2),
-        wood = D.woods.some((w) => inside(X, Z, w)),
+        wood = inWood(X, Z),
         q = r();
       if (
         G.roadAt(X, Z) > 0.03 || G.walkAt(X, Z) > 0.12 || roadDist(X, Z) < 0.9 ||
@@ -47534,20 +48218,21 @@ async function plantTrees(
   const walk0 = G.walkAt;
   G.walkAt = (x, z) => Math.max(walk0(x, z), G.trodAt(x, z));
   await breath(38);
-  const forest = buildTrees(scene, T, trees, touch);
+  const forest = buildTrees(scene, T, trees, touch, shade);
 
   const slab = (x, z) =>
     (Math.abs(x - SPOT.x) < SPOT.hu + 0.1 && Math.abs(z - SPOT.z) < SPOT.hv + 0.1) ||
-    world.plats.some((p) => {
+    world.platformsAt(x, z).some((p) => {
       const dx = x - p.x, dz = z - p.z;
       return Math.abs(dx) + Math.abs(dz) < (p.hx + p.hz) * 1.5 + 1 && Math.abs(dx * p.c - dz * p.s) < p.hx + 0.35 &&
         Math.abs(dx * p.s + dz * p.c) < p.hz + 0.5;
     });
-  const inWood = (x, z) => D.woods.some((w) => inside(x, z, w));
-  buildGrass(scene, G, (x, z) => near(x, z) < 0.6 || slab(x, z) || inWood(x, z));
-  buildForestFloor({ scene, T, G, D, world, trees, blocked: (x, z) => near(x, z) < 1 || slab(x, z), lite: touch });
-  const lawn = makeLawn(scene, G, (x, z) => near(x, z) < 1.05 || slab(x, z), touch, inWood);
-  buildTrails(scene, G, D, M, trees, (x, z) => near(x, z) < 0.8, touch);
+  const detail = new StaticInstances();
+  buildGrass(detail, G, (x, z) => near(x, z, 0.6) < 0.6 || slab(x, z) || inWood(x, z));
+  buildForestFloor({ detail, T, G, D, world, trees, blocked: (x, z) => near(x, z, 1) < 1 || slab(x, z), lite: touch });
+  const lawn = makeLawn(scene, G, (x, z) => near(x, z, 1.05) < 1.05 || slab(x, z), touch, inWood);
+  buildTrails(scene, detail, G, D, M, trees, (x, z) => near(x, z, 0.8) < 0.8, touch);
+  const plants = detail.build(scene);
   G.walkAt = walk0;
   for (const b of later) buildCustom(scene, b, M, world, G);
 
@@ -47575,7 +48260,7 @@ async function plantTrees(
     );
   }
   G.finish();
-  return { city, flat2, forest, garden, lawn, near, shops, trees };
+  return { city, flat2, forest, garden, lawn, near, plants, shops, trees };
 }
 
 return { plantTrees: plantTrees };})();
@@ -48722,8 +49407,10 @@ function makeMaterials(T) {
         }
         ${
           snow
-            ? `sn = smoothstep(.55, .8, vWN.y + (n3 - .5) * .5 + (n1 - .5) * .5) * ${snow.toFixed(2)} * uWin;
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(texture2D(tS, vW.xz * .27).rgb, texture2D(tS, vW.zx * .11).rgb, .5) * .95, sn);`
+            ? `if (uWin > 0.) { sn = smoothstep(.55, .8, vWN.y + (n3 - .5) * .5 + (n1 - .5) * .5) * ${
+              snow.toFixed(2)
+            } * uWin;
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(texture2D(tS, vW.xz * .27).rgb, texture2D(tS, vW.zx * .11).rgb, .5) * .95, sn); }`
             : ''
         }`,
         rough: `roughnessFactor = mix(roughnessFactor, .95, sn); ${
@@ -49620,18 +50307,20 @@ const { makeMaterials: makeMaterials } = $m["src/render/materials.js"];
 const { makeTextures: makeTextures } = $m["src/render/textures.js"];
 const { relief: relief } = $m["src/world/terrain.js"];
 
-async function makeScene({ breath, touch, weak }) {
+async function makeScene({ breath, touch, weak, shadows = 2 }) {
   const R = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   R.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname) && !location.pathname.startsWith('/share');
   R.shadowMap.enabled = true;
   R.shadowMap.type = THREE.VSMShadowMap;
+
+  R.shadowMap.autoUpdate = false;
   R.outputColorSpace = THREE.LinearSRGBColorSpace;
   R.toneMapping = THREE.NoToneMapping;
   document.body.prepend(R.domElement);
   const scene = new THREE.Scene(), fogC = new THREE.Color(MOOD.fogColor);
   scene.fog = new THREE.FogExp2(MOOD.fogColor, MOOD.fogDensity);
   const cam = new THREE.PerspectiveCamera(PLAYER.fov, 1, 0.06, 900);
-  const T = makeTextures(weak), M = makeMaterials(T), world = new World();
+  const T = makeTextures(weak), M = makeMaterials(T), world = new World(), pmrem = new THREE.PMREMGenerator(R);
 
   {
     const s = new THREE.Scene();
@@ -49649,14 +50338,14 @@ async function makeScene({ breath, touch, weak }) {
         }),
       ),
     );
-    const p = new THREE.PMREMGenerator(R), cache = {};
+    const cache = {};
     S.on((q, k) => {
       fogC.set(q.fog);
       topC.set(q.top).lerp(fogC, 0.42);
       {
         const e = relief.e0;
         relief.e0 = relief.at(0, 0);
-        scene.environment = cache[k] ||= p.fromScene(s, 0.02).texture;
+        scene.environment = cache[k] ||= pmrem.fromScene(s, 0.02).texture;
         relief.e0 = e;
       }
       scene.environmentIntensity = q.env;
@@ -49665,13 +50354,24 @@ async function makeScene({ breath, touch, weak }) {
   const sun = new THREE.DirectionalLight('#dfe5ea', 1.25);
   sun.position.set(28, 90, -32);
   sun.target.position.set(8, 0, -14);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(weak ? 1536 : touch ? 2048 : 4096);
+  const shadowSizes = [
+    0,
+    1024,
+    weak ? 1536 : touch ? 2048 : 4096,
+    touch ? 4096 : Math.min(8192, R.capabilities.maxTextureSize),
+  ];
+  sun.castShadow = !!shadowSizes[shadows];
+  if (sun.castShadow) sun.shadow.mapSize.setScalar(shadowSizes[shadows]);
   sun.shadow.radius = 9;
   sun.shadow.blurSamples = 18;
   sun.shadow.bias = -0.0004;
   Object.assign(sun.shadow.camera, { left: -78, right: 78, top: 78, bottom: -78, near: 10, far: 170 });
   scene.add(sun, sun.target);
+
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.updateMatrices(sun);
   S.on((q) => {
     scene.fog.color.set(q.fog);
     scene.fog.density = q.dens * (touch ? 0.9 : 0.74);
@@ -49681,10 +50381,35 @@ async function makeScene({ breath, touch, weak }) {
   });
   await breath(12);
   const sky = buildSky(scene, T);
-  return { M, R, T, cam, scene, sky, sun, world };
+  return { M, R, T, cam, pmrem, scene, shadowSizes, sky, sun, world };
 }
 
 return { makeScene: makeScene };})();
+$m["src/render/visibility.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { relief: relief } = $m["src/world/terrain.js"];
+
+
+function makeVisibility(...layers) {
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), last = new THREE.Matrix4();
+  const view = { frustum, eye: null, range: 1, shadow: null };
+  let height;
+  return (cam, range = 1, shadow = null) => {
+    if (cam) {
+      vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      if (view.eye && shadow === view.shadow && view.range === range && height === relief.e0 && vp.equals(last)) return;
+      last.copy(vp);
+      height = relief.e0;
+      frustum.setFromProjectionMatrix(vp);
+      for (const p of frustum.planes) p.constant += 0.1 - p.normal.y * height;
+    }
+    view.eye = cam?.position;
+    view.range = range;
+    view.shadow = shadow;
+    for (const select of layers) select(view);
+  };
+}
+
+return { makeVisibility: makeVisibility };})();
 $m["src/ui/touch-controls.js"] = (() => {
 
 const { cfg: cfg } = $m["src/ui/settings.js"];
@@ -49824,7 +50549,6 @@ return { touchControls: touchControls };})();
 const { $: $, boot: boot, breath: breath, touch: touch, weak: weak } = $m["src/core/boot.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { PEOPLE: PEOPLE } = $m["src/characters/residents.js"];
-const { makePerson: makePerson } = $m["src/characters/figure.js"];
 const { makeOccupants: makeOccupants } = $m["src/vehicles/occupants.js"];
 const { S: S, SEASONS: SEASONS } = $m["src/core/seasons.js"];
 const { EXTRA: EXTRA, NET: NET, PLAYER: PLAYER } = $m["src/core/config.js"];
@@ -49885,6 +50609,7 @@ const { besideStreet: besideStreet, findShortcuts: findShortcuts } = $m["src/wor
 const { buildStreetSigns: buildStreetSigns, nameStreets: nameStreets } = $m["src/world/streets.js"];
 const { makeFilm: makeFilm } = $m["src/render/film.js"];
 const { makeScene: makeScene } = $m["src/render/scene.js"];
+const { makeVisibility: makeVisibility } = $m["src/render/visibility.js"];
 const { touchControls: touchControls } = $m["src/ui/touch-controls.js"];
 
 {
@@ -49906,11 +50631,18 @@ D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17
 for (const q of D.roads) if (q.k === 'footway' && besideStreet(q.p, D)) q.bike = true;
 D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)], relief));
 
-const { M, R, T, cam, scene, sky, sun, world } = await makeScene({ breath, touch, weak });
+loadCfg(touch);
+const { M, R, T, cam, pmrem, scene, shadowSizes, sky, sun, world } = await makeScene({
+  breath,
+  touch,
+  weak,
+  shadows: cfg.shadow,
+});
 const {
   backs,
   benches,
   drive,
+  facades,
   flat,
   hedges,
   homeRings,
@@ -49941,7 +50673,7 @@ const { autos, beacons, blackCar, carP, fx, lotG, r } = await placeCars({
   touch,
   world,
 });
-const { city, flat2, forest, garden, lawn, near, shops, trees } = await plantTrees({
+const { city, flat2, forest, garden, lawn, near, plants, shops, trees } = await plantTrees({
   D,
   G,
   M,
@@ -49958,6 +50690,7 @@ const { city, flat2, forest, garden, lawn, near, shops, trees } = await plantTre
   r,
   roadDist,
   scene,
+  shade: sun.shadow.getFrustum(),
   touch,
   world,
 });
@@ -50028,24 +50761,38 @@ try {
 } catch {  }
 let life = null;
 
+const visibility = makeVisibility(facades, plants, G.cull);
+let reflections;
 const mirror = () => {
   if (weak) return;
   const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true }),
     cc = new THREE.CubeCamera(0.3, 260, rt);
   cc.position.set(carP.x, carP.y + 1.0, carP.z);
+
+
+  const people = [hero.obj];
+  if (life) {
+    for (const f of life.folk) people.push(f.g);
+    for (const f of life.sitters) people.push(f.g);
+    for (const o of scene.children) if (o.userData.bubble) people.push(o);
+  }
+  const shown = people.filter((o) => o.visible), e1 = relief.e0;
   autos.show(false);
-  hero.obj.visible = false;
+  for (const o of shown) o.visible = false;
   scene.add(cc);
-  const e1 = relief.e0;
-  relief.e0 = relief.at(carP.x, carP.z);
-  cc.update(R, scene);
-  relief.e0 = e1;
-  const e = new THREE.PMREMGenerator(R).fromCubemap(rt.texture).texture;
-  scene.remove(cc);
-  rt.dispose();
-  autos.env = e;
-  autos.show(true);
-  hero.obj.visible = true;
+  try {
+    relief.e0 = relief.at(carP.x, carP.z);
+    visibility();
+    cc.update(R, scene);
+    reflections = pmrem.fromCubemap(rt.texture, reflections);
+    autos.env = reflections.texture;
+  } finally {
+    relief.e0 = e1;
+    scene.remove(cc);
+    rt.dispose();
+    autos.show(true);
+    for (const o of shown) o.visible = true;
+  }
 };
 
 const tryReady = (q) => {
@@ -50071,6 +50818,7 @@ const warm = async (a, b) => {
   }
   q0.dispose();
 };
+R.shadowMap.needsUpdate = sun.castShadow;
 await warm(60, 69);
 mirror();
 await breath(70);
@@ -50084,19 +50832,14 @@ Object.assign(autos.api, {
     shake = Math.max(shake, k);
   },
   shadows: () => {
-    for (const o of lods) {
-      o.visible = o.userData.lod[0] === 0 && (S.leaf.value > 0 ? !o.userData.bare : !o.userData.leaf);
-    }
-    lodN = 1;
-    R.shadowMap.needsUpdate = true;
+    lodN = 0;
+    R.shadowMap.needsUpdate = sun.castShadow;
   },
 });
-R.shadowMap.autoUpdate = false;
-R.shadowMap.needsUpdate = true;
+R.shadowMap.needsUpdate = sun.castShadow;
 
 const { pCam, pScene, post, rt } = makeFilm({ cam, touch });
 
-loadCfg(touch);
 const TK = touch ? 'rayon.tier' : 'rayon.tier2',
   PR = touch ? [1, 0.85, 0.7, 0.5] : [1.5, 1.2, 1, 0.85],
   LK = [1, 0.8, 0.55, 0.35],
@@ -50160,11 +50903,13 @@ const turn = (on) => {
   H.classList.toggle('tall', TW() <= 760 && TH() > 520);
 };
 turn(false);
+const canvasSize = new THREE.Vector2();
 function size() {
   const w = TW(), h = TH();
   if (!w || !h) return;
-  R.setPixelRatio(touch || (cfg.auto && tier > 1) ? pr : Math.max(pr, Math.min(devicePixelRatio, cfg.auto ? 1.5 : 2)));
-  R.setSize(w, h, false);
+  const ratio = touch || (cfg.auto && tier > 1) ? pr : Math.max(pr, Math.min(devicePixelRatio, cfg.auto ? 1.5 : 2));
+  R.getSize(canvasSize);
+  if (R.getPixelRatio() !== ratio || canvasSize.x !== w || canvasSize.y !== h) R.setDrawingBufferSize(w, h, ratio);
   rt.setSize(Math.round(w * pr), Math.round(h * pr));
   post.uniforms.uP.value.set(1 / rt.width, 1 / rt.height);
   post.uniforms.uR.value.set(w * Math.min(devicePixelRatio, 1.5), h * Math.min(devicePixelRatio, 1.5));
@@ -51133,19 +51878,8 @@ Object.assign(skate.api, {
     shake = Math.max(shake, k);
   },
 });
-{
-  const who = [
-    ...new Set([...WALK, ...KIDS.map((q) => q.k), 1, 5, ...standAt().filter((q) => q.y || q.k > 4).map((q) => q.k)]),
-  ];
-  let i = 0;
-  for (const k of who) {
-    if (!PEOPLE[k].look) {
-      makePerson(PEOPLE[k], { light: S.k === 'summer' && !PEOPLE[k].own, sit: k === 1 || k === 5, lite: touch });
-    }
-    await breath(80 + Math.round(((touch ? 18 : 9) * ++i) / who.length), 50);
-  }
-}
-life = makeLife({
+life = await makeLife({
+  progress: (fraction) => breath(80 + Math.round((touch ? 18 : 9) * fraction), 50),
   boards: skate.boards,
   autos,
   shops,
@@ -52308,21 +53042,14 @@ const lookCfg = (k) => {
   lawn.show(grassOn());
   net.setVox(cfg.vox / 100);
   if (all || k === 'shadow' || k === 'auto') {
-    const n = [
-      0,
-      1024,
-      weak ? 1536 : touch ? 2048 : 4096,
-      touch ? 4096 : Math.min(8192, R.capabilities.maxTextureSize),
-    ][cfg.shadow];
+    const n = shadowSizes[cfg.shadow];
     if (sun.castShadow !== !!n || (n && sun.shadow.mapSize.x !== n)) {
       sun.castShadow = !!n;
-      if (n) {
-        sun.shadow.mapSize.setScalar(n);
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-        sun.shadow.mapPass?.dispose();
-        sun.shadow.mapPass = null;
-      }
+      if (n) sun.shadow.mapSize.setScalar(n);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapPass?.dispose();
+      sun.shadow.mapPass = null;
       autos.api.shadows();
     }
   }
@@ -52835,6 +53562,8 @@ const toEdit = (back) => {
 $('toEdit').onclick = () => toEdit(false);
 
 scene.updateMatrixWorld(true);
+
+scene.matrixAutoUpdate = false;
 scene.traverse((o) => {
   if (o.userData.lod) lods.push(o);
   if (o.isInstancedMesh && !o.userData.live && o.instanceMatrix.usage === THREE.StaticDrawUsage) {
@@ -52911,13 +53640,14 @@ if (touch) {
   });
 }
 
-const lodUpdate = () => {
+const lodUpdate = (shadows) => {
+  const range = cfg.auto ? LK[tier] : cfg.draw / 100, leafy = S.leaf.value > 0;
   for (const o of lods) {
-    const b = o.boundingSphere, d = Math.hypot(b.center.x - cam.position.x, b.center.z - cam.position.z) - b.radius;
-    const far = o.userData.lod[0];
-    o.visible = (S.leaf.value > 0 ? !o.userData.bare : !o.userData.leaf) &&
-      d < o.userData.lod[1] * (o.userData.lod[1] > 100 ? (cfg.auto ? LK[tier] : cfg.draw / 100) : 1) &&
-      (far === 0 || d >= far);
+    const b = o.boundingSphere, [near, far] = o.userData.lod;
+    const dx = b.center.x - cam.position.x, dz = b.center.z - cam.position.z;
+    const d2 = dx * dx + dz * dz, end = b.radius + far * (far > 100 ? range : 1);
+    o.visible = (leafy ? !o.userData.bare : !o.userData.leaf) &&
+      (shadows ? near === 0 : end > 0 && d2 < end * end && (!near || d2 >= (near + b.radius) ** 2));
   }
 };
 
@@ -52950,6 +53680,7 @@ function frame(dt) {
     ride = inBus ? null : life.ride;
   flat2.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   shops.update(fly ? { x: p.x, y: -99, z: p.z } : p);
+  work(touch ? 3 : 4);
   life.update(dt, t, playing, fly);
   law.update(dt, t);
   medics?.update(dt);
@@ -52983,7 +53714,6 @@ function frame(dt) {
       audio.step(speed > 3.6, ins || G.roadAt(p.x, p.z) > 0.6);
     }
   }
-  work(touch ? 3 : 4);
   net.update(dt, t, cam.position, dir);
   if (life.seat && life.ride) {
     life.follow();
@@ -53010,7 +53740,7 @@ function frame(dt) {
   warHud();
   if (gunBar) gunBar();
   nav.guide(t, p, !!life.ride?.car);
-  nav.radar(t, p, yaw, speed, { n: law.stars });
+  if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density);
   signs.update(cam.position);
   players.update(t);
@@ -53238,7 +53968,6 @@ function frame(dt) {
     document.documentElement.classList.toggle('aimed', sc > 0.5);
   }
   pack.update(dt, S.q.win > 0);
-  if (lodN++ % 8 === 0) lodUpdate();
   {
     cam.getWorldDirection(treeV);
     forest.see.k = Math.min(1, cfg.auto ? LK[tier] : cfg.draw / 100);
@@ -53286,10 +54015,14 @@ function frame(dt) {
   }
   relief.e0 = relief.at(p.x, p.z);
   cam.updateMatrixWorld();
-  autos.cull(cam, R.shadowMap.needsUpdate);
   paint();
 }
 function paint() {
+  const shadows = sun.castShadow && R.shadowMap.needsUpdate ? sun.shadow.getFrustum() : null;
+  if (shadows || lodN++ % 8 === 0) lodUpdate(shadows);
+  if (shadows) lodN = 0;
+  autos.cull(cam, shadows);
+  visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
   R.setRenderTarget(rt);
   R.render(scene, cam);
   R.setRenderTarget(null);
@@ -53409,11 +54142,11 @@ if (touch) {
 
   const C = scene.children.filter((o) => o.visible && !o.isLight), N = Math.ceil(C.length / (weak ? 14 : 7));
   relief.e0 = relief.at(p.x, p.z);
+  R.shadowMap.needsUpdate = false;
   for (const o of C) o.visible = false;
   for (let i = 0; i < C.length; i += N) {
     const B = C.slice(i, i + N);
     for (const o of B) o.visible = true;
-    R.shadowMap.needsUpdate = true;
     R.setRenderTarget(rt);
     R.render(scene, cam);
     R.setRenderTarget(null);
@@ -53421,7 +54154,7 @@ if (touch) {
     await breath(99, 80);
   }
   for (const o of C) o.visible = true;
-  R.shadowMap.needsUpdate = true;
+  R.shadowMap.needsUpdate = sun.castShadow;
 }
 await warm(90, 98);
 frame(0.016);

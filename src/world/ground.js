@@ -1,8 +1,10 @@
+import { indexed } from '../render/geometry.js';
 import { TOON } from '../render/comic-style.js';
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { EXTRA } from '../core/config.js';
 import { relief } from './terrain.js';
+import { groundStrips } from './ground-strips.js';
 import { GOALS, PITCH } from '../gameplay/sport.js';
 import { box, canvas, merge, rng, smooth, tex } from '../core/utils.js';
 
@@ -85,6 +87,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   const Q = 1024, [c2, g2] = canvas(Q);
   g2.drawImage(c, 0, 0, Q, Q);
   const d = g2.getImageData(0, 0, Q, Q).data, road = new Float32Array(Q * Q), walk = new Float32Array(Q * Q);
+  c2.width = c2.height = 0;
   for (let i = 0; i < Q * Q; i++) {
     road[i] = Math.min(1, d[i * 4] / 255);
     walk[i] = Math.min(1, (d[i * 4 + 1] / 255) * 1.6);
@@ -126,8 +129,10 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   trodden(gT, uT, kT);
   g.globalCompositeOperation = 'source-over';
   const dT = gT.getImageData(0, 0, Q, Q).data, trod = new Float32Array(Q * Q);
+  cT[0].width = cT[0].height = 0;
   for (let i = 0; i < Q * Q; i++) trod[i] = (dT[i * 4 + 1] / 255) * 1.3;
   const mask = tex(c, { srgb: false, repeat: false });
+  mask.once = true;
   mask.flipY = false;
   const blur = (a, R) => {
     let s = a;
@@ -313,13 +318,22 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
-  {
-    const st = new Float32Array(vn);
-    for (let i = 0; i < vn; i++) st[i] = samp(flatM, P[i * 3], P[i * 3 + 2]);
-    geo.setAttribute('aSt', new THREE.BufferAttribute(st, 1));
-  }
   geo.setIndex(new THREE.BufferAttribute(new Uint32Array(I), 1));
   geo.computeVertexNormals();
+  // Высоты не меняются. Нормаль и уклон считаем при сборке, экономим
+  // восемь чтений карты высот на каждую вершину в каждом кадре.
+  {
+    const st = new Float32Array(vn * 2), normal = geo.attributes.normal, v = new THREE.Vector3();
+    for (let i = 0; i < vn; i++) {
+      const x = P[i * 3], z = P[i * 3 + 2];
+      const [dx, dz] = relief.grad(x, z, 0.7), [sx, sz] = relief.grad(x, z, 1.2);
+      st[i * 2] = samp(flatM, x, z);
+      st[i * 2 + 1] = Math.sqrt(sx * sx + sz * sz);
+      v.set(normal.getX(i) - dx, normal.getY(i), normal.getZ(i) - dz).normalize();
+      normal.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.setAttribute('aSt', new THREE.BufferAttribute(st, 2));
+  }
 
   // вторая карта: затемнение у стен, проталины у стволов, лес
   const Z = 2048, KZ = Z / (HALF * 2), [c3, g3] = canvas(Z), qx = (v) => (v + HALF) * KZ;
@@ -377,13 +391,10 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
       uFall: S.fall,
       uBloom: S.bloom,
     });
-    s.vertexShader = 'attribute float aSt; varying float vSt, vSl; varying vec3 vW;\n' +
+    s.vertexShader = 'attribute vec2 aSt; varying float vSt, vSl; varying vec3 vW;\n' +
       s.vertexShader.replace(
         '#include <fog_vertex>',
-        '#include <fog_vertex>\nvW = position; vSt = aSt; vSl = length(vec2(eAt(position.xz - vec2(1.2, 0.)) - eAt(position.xz + vec2(1.2, 0.)), eAt(position.xz - vec2(0., 1.2)) - eAt(position.xz + vec2(0., 1.2)))) / 2.4;',
-      ).replace(
-        '#include <beginnormal_vertex>',
-        '#include <beginnormal_vertex>\nobjectNormal = normalize(objectNormal + vec3(eAt(position.xz - vec2(.7, 0.)) - eAt(position.xz + vec2(.7, 0.)), 0., eAt(position.xz - vec2(0., .7)) - eAt(position.xz + vec2(0., .7))) / 1.4);',
+        '#include <fog_vertex>\nvW = position; vSt = aSt.x; vSl = aSt.y;',
       );
     s.fragmentShader =
       `varying vec3 vW; varying float vSt, vSl; uniform highp sampler2D tE; uniform sampler2D tM, tX, tN, tS, tSn, tG, tGn, tAs, tAn, tD, tP, tL; uniform float uWin, uGreen, uFall, uBloom; uniform vec3 uTint; vec3 gN; float gR;\n#define TG(t, k) textureGrad(t, w * (k), dwx * (k), dwy * (k))\n#define TR(t, r, k) textureGrad(t, r * w * (k), r * dwx * (k), r * dwy * (k))\n` +
@@ -460,27 +471,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
           'normal = normalize(normal + (viewMatrix * vec4(gN.x, 0., gN.y, 0.)).xyz * .85);',
         );
   };
-  // земля кусками, чтобы не рисовать то, что за спиной
-  const cells = new Map(), idx = geo.index.array;
-  for (let i = 0; i < idx.length; i += 3) {
-    const a = idx[i] * 3, k = Math.floor((P[a] + 400) / 70) * 100 + Math.floor((P[a + 2] + 400) / 70);
-    let c = cells.get(k);
-    if (!c) cells.set(k, c = []);
-    c.push(idx[i], idx[i + 1], idx[i + 2]);
-  }
-  for (const c of cells.values()) {
-    const g = new THREE.BufferGeometry();
-    for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(c), 1));
-    const box = new THREE.Box3(), v = new THREE.Vector3();
-    for (const i of c) box.expandByPoint(v.fromBufferAttribute(geo.attributes.position, i));
-    g.boundingBox = box;
-    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.receiveShadow = true;
-    mesh.renderOrder = 1;
-    scene.add(mesh);
-  }
+  const cull = groundStrips(scene, geo, mat);
 
   // бордюры
   const L = [];
@@ -515,9 +506,17 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
     }
   }
   if (L.length) {
-    const k = new THREE.Mesh(merge(L), M.concrete);
+    const k = new THREE.Mesh(indexed(merge(L)), M.concrete);
     k.receiveShadow = true;
     scene.add(k);
   }
-  return { height, roadAt, walkAt, trodAt: (x, z) => samp(trod, x, z), thaw, finish: () => (aux.needsUpdate = true) };
+  return {
+    cull,
+    height,
+    roadAt,
+    walkAt,
+    trodAt: (x, z) => samp(trod, x, z),
+    thaw,
+    finish: () => (aux.needsUpdate = true),
+  };
 }

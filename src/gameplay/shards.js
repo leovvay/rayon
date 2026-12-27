@@ -39,6 +39,7 @@ export function makeFx(scene, world) {
     N,
   );
   im.frustumCulled = false;
+  im.visible = false;
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   im.userData.live = true;
   scene.add(im);
@@ -67,6 +68,7 @@ export function makeFx(scene, world) {
     burst(at, n, { color = '#c4d2d2', spread = [0.2, 0.2, 0.2], vel = [0, 0, 0], kick = 1.4, size = 0.035 } = {}) {
       c.set(color);
       live = 8;
+      im.visible = true;
       for (let i = 0; i < n; i++) {
         const o = P[k];
         im.setColorAt(k, c);
@@ -84,8 +86,11 @@ export function makeFx(scene, world) {
     update(dt) {
       if (live <= 0) return;
       live -= dt;
-      P.forEach((o, i) => {
-        if (o.t > 9) return;
+      let dirty = false;
+      for (let i = 0; i < N; i++) {
+        const o = P[i];
+        if (o.t >= 8) continue;
+        const fresh = o.t === 0;
         o.t += dt;
         if (o.p.y > o.y || o.v.y > 0) {
           o.v.y -= 9.8 * dt;
@@ -99,11 +104,13 @@ export function makeFx(scene, world) {
             o.w.multiplyScalar(0.3);
             if (!o.v.y) o.r.set(-Math.PI / 2, 0, o.r.z);
           }
-        }
+        } else if (!fresh && o.t < 7.5) continue; // лежит без движения до затухания
         const s = o.s * Math.min(1, Math.max(0, (8 - o.t) * 2));
         im.setMatrixAt(i, m.compose(o.p, q.setFromEuler(o.r), S.set(s, s, s)));
-      });
-      im.instanceMatrix.needsUpdate = true;
+        dirty = true;
+      }
+      if (dirty) im.instanceMatrix.needsUpdate = true;
+      if (live <= 0) im.visible = false;
     },
   };
 }

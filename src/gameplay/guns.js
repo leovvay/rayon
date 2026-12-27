@@ -161,7 +161,8 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       }
     }
     const X1 = from.x + dir.x * range, Z1 = from.z + dir.z * range, rx = X1 - from.x, rz = Z1 - from.z;
-    for (const s of world.segs) {
+    for (const i of world.wallsAlong(from.x, from.z, X1, Z1)) {
+      const s = world.segs[i];
       if (!s.cam) continue;
       const sx = s.bx - s.ax, sz = s.bz - s.az, den = rx * sz - rz * sx;
       if (Math.abs(den) < 1e-9) continue;
@@ -180,7 +181,8 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       const t = (b - Math.sqrt(R * R - c)) / h;
       return t > 0 ? t : -1;
     };
-    for (const c of world.circles) {
+    for (const i of world.trunksAlong(from.x, from.z, from.x + dir.x * best.t, from.z + dir.z * best.t)) {
+      const c = world.circles[i];
       if (c.man || c.loose) continue;
       const t = disc(c[0], c[1], c[2]);
       if (t < 0 || t >= best.t) continue;

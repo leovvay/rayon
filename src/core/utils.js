@@ -24,18 +24,27 @@ export const smooth = (a, b, x) => {
 
 // бесшовный fbm-шум, значения около 0..1
 export function tileNoise(size, cells, octaves, seed, gain = 0.5) {
-  const out = new Float32Array(size * size);
+  const out = new Float32Array(size * size),
+    cell = new Int32Array(size),
+    next = new Int32Array(size),
+    weight = new Float64Array(size);
   let amp = 1, sum = 0;
   for (let o = 0; o < octaves; o++) {
     const n = cells << o;
     const r = rng(seed + o * 101);
-    const grid = new Float32Array(n * n).map(() => r());
+    const grid = new Float32Array(n * n);
+    for (let i = 0; i < grid.length; i++) grid[i] = r();
+    // У всех строк одна сетка. Тот же набор весов подходит и по вертикали.
+    for (let i = 0; i < size; i++) {
+      const f = (i / size) * n, c = Math.floor(f), t = f - c;
+      cell[i] = c;
+      next[i] = (c + 1) % n;
+      weight[i] = t * t * (3 - 2 * t);
+    }
     for (let y = 0; y < size; y++) {
-      const fy = (y / size) * n, y0 = Math.floor(fy), ty = fy - y0;
-      const sy = ty * ty * (3 - 2 * ty), a = (y0 % n) * n, b = ((y0 + 1) % n) * n;
+      const sy = weight[y], a = cell[y] * n, b = next[y] * n;
       for (let x = 0; x < size; x++) {
-        const fx = (x / size) * n, x0 = Math.floor(fx), tx = fx - x0;
-        const sx = tx * tx * (3 - 2 * tx), c = x0 % n, d = (x0 + 1) % n;
+        const sx = weight[x], c = cell[x], d = next[x];
         const top = grid[a + c] + (grid[a + d] - grid[a + c]) * sx;
         const bot = grid[b + c] + (grid[b + d] - grid[b + c]) * sx;
         out[y * size + x] += (top + (bot - top) * sy) * amp;
@@ -127,7 +136,10 @@ export function normalTex(height, size, strength) {
     for (let x = 0; x < size; x++) {
       const l = height[y * size + ((x + size - 1) % size)], r = height[y * size + ((x + 1) % size)];
       const u = height[((y + size - 1) % size) * size + x], d = height[((y + 1) % size) * size + x];
-      const nx = (l - r) * strength, ny = (u - d) * strength, k = 1 / Math.hypot(nx, ny, 1), i = (y * size + x) * 4;
+      const nx = (l - r) * strength,
+        ny = (u - d) * strength,
+        k = 1 / Math.sqrt(nx * nx + ny * ny + 1),
+        i = (y * size + x) * 4;
       data[i] = (nx * k * 0.5 + 0.5) * 255;
       data[i + 1] = (ny * k * 0.5 + 0.5) * 255;
       data[i + 2] = (k * 0.5 + 0.5) * 255;
@@ -178,39 +190,6 @@ export function rod(a, b, r0, color, r1 = r0, seg = 7) {
   return paint(g.translate(A.x, A.y, A.z), color);
 }
 export const merge = (list) => mergeGeometries(list, false);
-
-// ── накопитель экземпляров: один тип детали = один вызов отрисовки ──
-export class Batch {
-  constructor() {
-    this.kinds = new Map();
-  }
-  add(key, make, matrix, color = null, tile = 0) {
-    let k = this.kinds.get(key);
-    if (!k) this.kinds.set(key, k = { ...make(), m: [], c: [], t: [] });
-    k.m.push(matrix.clone());
-    k.c.push(color ? color.clone() : null);
-    k.t.push(tile);
-  }
-  build(parent) {
-    for (const k of this.kinds.values()) {
-      const g = new THREE.BufferGeometry();
-      for (const n in k.geo.attributes) g.setAttribute(n, k.geo.attributes[n]);
-      g.setIndex(k.geo.index);
-      g.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(k.t), 1));
-      const mesh = new THREE.InstancedMesh(g, k.mat, k.m.length);
-      const white = new THREE.Color(1, 1, 1);
-      k.m.forEach((m, i) => {
-        mesh.setMatrixAt(i, m);
-        if (k.c.some(Boolean)) mesh.setColorAt(i, k.c[i] || white);
-      });
-      mesh.castShadow = !!k.cast;
-      mesh.receiveShadow = !!k.receive;
-      mesh.computeBoundingSphere();
-      if (k.lod) mesh.userData.lod = [0, k.lod];
-      parent.add(mesh);
-    }
-  }
-}
 
 // тело вращения с мятым сечением: [y, полуширина x, полуширина z, сдвиг x, сдвиг z]
 export function loft(S, seg = 24, wr = 0, seed = 1, open = false) {

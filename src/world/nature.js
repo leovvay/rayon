@@ -321,7 +321,7 @@ const leaves = () => {
 // ветки у самой камеры прячем, чтобы не закрывали обзор
 const NEARCUT =
   'if (length(vViewPosition) < 1.15 + .9 * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453)) discard;\n';
-export function buildTrees(scene, T, list, small = false) {
+export function buildTrees(scene, T, list, small = false, shadeArea = null) {
   const bark = new THREE.MeshStandardMaterial({ map: T.bark, roughness: 1 });
   const dark = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: '#5a5049', roughness: 1 });
   // внизу сосна серо-бурая и в трещинах, выше кора тонкая и рыжая
@@ -517,15 +517,30 @@ export function buildTrees(scene, T, list, small = false) {
     qt = new THREE.Quaternion(),
     H = new Map(),
     C = 40,
-    put = (t, v, a, s, sy) => {
-      const m = new THREE.Matrix4().compose(V(t.x, t.y || 0, t.z), qt.setFromAxisAngle(up, a), V(s, sy, s)),
-        k = Math.floor(t.x / C) + ',' + Math.floor(t.z / C);
-      let L = H.get(k);
-      if (!L) H.set(k, L = []);
-      const e = { x: t.x, z: t.z, m, b: bags[t.k + v], v };
+    cityMatrix = new THREE.Matrix4(),
+    pos = V(),
+    scale = V(),
+    cellKey = (x, z) => Math.floor(x / C) * 4096 + Math.floor(z / C),
+    put = (x, y, z, kind, v, a, s, sy, local) => {
+      const m = (local ? new THREE.Matrix4() : cityMatrix).compose(
+        pos.set(x, y, z),
+        qt.setFromAxisAngle(up, a),
+        scale.set(s, sy, s),
+      );
+      const key = cellKey(x, z);
+      let L = H.get(key);
+      if (!L) H.set(key, L = []);
+      // Дальние деревья не гнутся от ударов, им хватит готовых данных для GPU.
+      const e = {
+        x,
+        z,
+        m: local ? m : null,
+        matrix: local ? m.elements : new Float32Array(m.elements),
+        b: bags[kind + v],
+        v,
+      };
       L.push(e);
-      t.e = e;
-      return m;
+      return e;
     };
   const N0 = small ? 17 : 26,
     N1 = small ? 55 : 85,
@@ -536,6 +551,15 @@ export function buildTrees(scene, T, list, small = false) {
     cap1 = small ? 110 : 420;
   for (const k of Object.keys(kinds)) {
     kinds[k].forEach((K, v) => {
+      // Сфера с центром у корня покрывает всю геометрию, отбрасывающую тень,
+      // в том числе после поворота дерева.
+      K.shadowRadius = 0;
+      for (const geo of [K.trunk, K.lush, K.low]) {
+        if (!geo) continue;
+        if (!geo.boundingSphere) geo.computeBoundingSphere();
+        const b = geo.boundingSphere;
+        K.shadowRadius = Math.max(K.shadowRadius, b.center.length() + b.radius);
+      }
       const L = (bags[k + v] = []),
         bush = k === 'bush',
         th = k === 'thuja',
@@ -602,14 +626,18 @@ export function buildTrees(scene, T, list, small = false) {
       add(K.lush2, 3, N1, SEE, 1);
     });
   }
-  const cast = new Map();
+  const cast = new Map(), crown = new THREE.Sphere();
   for (const t of list) {
     const v = t.hedge ? 2 : Math.floor(r() * (t.k === 'bush' ? 2 : kinds[t.k].length)),
       s = r.range(0.82, 1.16) * (t.s || 1),
-      a = r() * 6.28,
-      m = put(t, v, a, s, s * r.range(0.93, 1.08));
+      a = r() * 6.28;
+    t.e = put(t.x, t.y || 0, t.z, t.k, v, a, s, s * r.range(0.93, 1.08), true);
     t.r = kinds[t.k][v].r * s;
     t.h = kinds[t.k][v].h * s;
+    // Деревья за пределами карты солнца не участвуют даже в пересчёте теней.
+    crown.center.set(t.x, (t.y || 0) + relief.at(t.x, t.z), t.z);
+    crown.radius = kinds[t.k][v].shadowRadius * t.e.m.getMaxScaleOnAxis() * 1.18 + 0.1;
+    if (shadeArea && !shadeArea.intersectsSphere(crown)) continue;
     const k = t.k + v;
     (cast.get(k) || cast.set(k, []).get(k)).push(t);
     t.sh = [];
@@ -626,6 +654,11 @@ export function buildTrees(scene, T, list, small = false) {
       });
       im.computeBoundingSphere();
       im.castShadow = true;
+      // Теневая копия не должна попадать в основной проход вместе с живыми деревьями.
+      im.count = 0;
+      const count = L.length;
+      im.onBeforeShadow = () => im.count = count;
+      im.onAfterShadow = () => im.count = 0;
       im.userData.lod = [0, -1e9];
       im.userData.leaf = !!leaf;
       im.visible = false;
@@ -657,17 +690,17 @@ export function buildTrees(scene, T, list, small = false) {
     let n = 0;
     for (let i = Math.floor((x - R) / C); i <= Math.floor((x + R) / C); i++) {
       for (let j = Math.floor((z - R) / C); j <= Math.floor((z + R) / C); j++) {
-        const cx = (i + 0.5) * C - x, cz = (j + 0.5) * C - z, cd = Math.hypot(cx, cz);
+        const cx = (i + 0.5) * C - x, cz = (j + 0.5) * C - z, cd = Math.sqrt(cx * cx + cz * cz);
         if (cd > R + C || (cull && !cl && cd > 70 && (cx * vx + cz * vz) / cd < lim - 0.5)) {
           continue;
         }
-        const L = H.get(i + ',' + j);
+        const L = H.get(i * 4096 + j);
         if (!L) continue;
         for (const t of L) {
-          const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz);
-          if (d > R || (cull && d > 16 && dx * vx + dz * vz < lim * d)) continue;
+          const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
+          if (d2 > R * R || (cull && d2 > 256 && dx * vx + dz * vz < lim * Math.sqrt(d2))) continue;
           const q = (it[n++] ||= {});
-          q.d = d;
+          q.d = d2;
           q.t = t;
         }
       }
@@ -675,7 +708,9 @@ export function buildTrees(scene, T, list, small = false) {
     const V2 = it.slice(0, n).sort((a, b) => a.d - b.d);
     for (const { d, t } of V2) {
       for (const o of t.b) {
-        if (d >= o.lo && d < o.hi && o.n < o.cap && (!o.on || (o.on > 0) === !!lf)) o.im.setMatrixAt(o.n++, t.m);
+        if (d >= o.lo * o.lo && d < o.hi * o.hi && o.n < o.cap && (!o.on || (o.on > 0) === !!lf)) {
+          o.im.instanceMatrix.array.set(t.matrix, o.n++ * 16);
+        }
       }
     }
     for (const o of P) {
@@ -689,7 +724,7 @@ export function buildTrees(scene, T, list, small = false) {
     }
   };
   // дерево сломали: убрать из общей пачки, дать отдельные куски, вернуть назад
-  const cell = (t) => H.get(Math.floor(t.x / C) + ',' + Math.floor(t.z / C)),
+  const cell = (t) => H.get(cellKey(t.x, t.z)),
     zero = new THREE.Matrix4().makeScale(0, 0, 0),
     shade = (t, m) => {
       for (const [im, i] of t.sh || []) {
@@ -729,16 +764,14 @@ export function buildTrees(scene, T, list, small = false) {
         return im;
       });
     },
-    stream(all) {
-      for (const t of all) put({ ...t, y: 0 }, t.n, t.a, t.s, t.s);
-      lx = 1e9;
-      return { update() {} };
+    addCity(x, z, kind, scale, variant, angle) {
+      put(x, 0, z, kind, variant, angle, scale, scale, false);
     },
   };
 }
 
 // сухая трава и бурьян, что торчат из снега
-export function buildGrass(scene, G, blocked) {
+export function buildGrass(detail, G, blocked) {
   const [c, g] = canvas(128, 128), r = rng(61);
   for (let i = 0; i < 46; i++) {
     const x = r.range(8, 120), h = r.range(30, 118), l = r.range(-18, 18);
@@ -815,11 +848,8 @@ export function buildGrass(scene, G, blocked) {
     }
   }
   for (const L of cells.values()) {
-    const im = new THREE.InstancedMesh(geo, mat, L.length);
-    L.forEach((a, i) => im.setMatrixAt(i, a));
-    im.computeBoundingSphere();
-    im.userData.lod = [0, 42];
-    scene.add(im);
+    detail.next();
+    for (const a of L) detail.add('grass', () => ({ geo, mat, lod: 42 }), a);
   }
 }
 
@@ -888,13 +918,35 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     im.visible = on;
     ax = 1e9;
   });
-  const m = new THREE.Matrix4(),
-    q = new THREE.Quaternion(),
-    col = new THREE.Color(),
-    h2 = (a, b) => {
-      const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
-      return s - Math.floor(s);
-    };
+  const h2 = (a, b) => {
+    const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  // Кольцевая сетка размером с видимую поляну. Земля, цвет и наклон отдельной
+  // травинки постоянны, при движении меняются только её размер и место в пачке.
+  const K = Math.ceil(R / step), side = 2 * K + 1, cells = new Array(side * side);
+  const sample = (c, i, j) => {
+    c.i = i;
+    c.j = j;
+    const a = h2(i, j), b = h2(j + 7.3, i - 3.1), x = (i + a - 0.5) * step, z = (j + b - 0.5) * step;
+    c.grass = a * b <= 0.72 && G.roadAt(x, z) <= 0.04 && G.walkAt(x, z) <= 0.1 && !blocked(x, z) &&
+      (a <= 0.24 || !wood(x, z));
+    if (!c.grass) return;
+    const pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
+      dry = Math.max(0, h2(i * 0.23 | 0, j * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),
+      k = 0.62 + pt * 0.34 + a * 0.2;
+    c.x = x;
+    c.y = G.height(x, z) - 0.02;
+    c.z = z;
+    c.w = (0.3 + b * 0.26) * 1.5;
+    c.h = (0.17 + a * 0.17) * (0.6 + pt * 0.75);
+    c.cos = Math.cos(a * 6.28);
+    c.sin = Math.sin(a * 6.28);
+    c.r = k * (1 + dry * 0.45);
+    c.g = k * (1 + dry * 0.06);
+    c.b = k * (0.86 - dry * 0.1);
+  };
+  const m = new THREE.Matrix4(), col = new THREE.Color();
   let want = true;
   const tick = (p, t) => {
     time.value = t;
@@ -903,39 +955,33 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     ax = p.x;
     az = p.z;
     let n = 0;
-    const i0 = Math.round(p.x / step), j0 = Math.round(p.z / step), K = Math.ceil(R / step);
-    for (let i = -K; i <= K; i++) {
-      for (let j = -K; j <= K && n < N; j++) {
-        const I = i0 + i,
-          J = j0 + j,
-          a = h2(I, J),
-          b = h2(J + 7.3, I - 3.1),
-          x = (I + a - 0.5) * step,
-          z = (J + b - 0.5) * step,
-          d = Math.hypot(x - p.x, z - p.z);
-        if (d > R || a * b > 0.72 || G.roadAt(x, z) > 0.04 || G.walkAt(x, z) > 0.1 || blocked(x, z)) continue;
-        if (a > 0.24 && wood(x, z)) continue; // под соснами трава редкая
-        const f = Math.min(1, (R - d) / 5),
-          s = (0.3 + b * 0.26) * (0.5 + 0.5 * f),
-          pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
-          dry = Math.max(0, h2(I * 0.23 | 0, J * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),
-          k = 0.62 + pt * 0.34 + a * 0.2,
-          tall = 0.6 + pt * 0.75;
-        im.setMatrixAt(
-          n,
-          m.compose(
-            V(x, G.height(x, z) - 0.02, z),
-            q.setFromAxisAngle(up, a * 6.28),
-            V(s * 1.5, (0.17 + a * 0.17) * tall * (0.35 + 0.65 * f), s * 1.5),
-          ),
-        );
-        im.setColorAt(n, col.setRGB(k * (1 + dry * 0.45), k * (1 + dry * 0.06), k * (0.86 - dry * 0.1)));
+    const i0 = Math.round(p.x / step), j0 = Math.round(p.z / step);
+    for (let i = i0 - K; i <= i0 + K; i++) {
+      const row = ((i % side + side) % side) * side;
+      for (let j = j0 - K; j <= j0 + K && n < N; j++) {
+        const c = cells[row + (j % side + side) % side] ||= {};
+        if (c.i !== i || c.j !== j) sample(c, i, j);
+        if (!c.grass) continue;
+        const d2 = (c.x - p.x) ** 2 + (c.z - p.z) ** 2;
+        if (d2 > R * R) continue;
+        const f = Math.min(1, (R - Math.sqrt(d2)) / 5),
+          w = c.w * (0.5 + 0.5 * f),
+          h = c.h * (0.35 + 0.65 * f),
+          u = c.cos * w,
+          v = c.sin * w;
+        im.setMatrixAt(n, m.set(u, 0, v, c.x, 0, h, 0, c.y, -v, 0, u, c.z, 0, 0, 0, 1));
+        im.setColorAt(n, col.setRGB(c.r, c.g, c.b));
         n++;
       }
     }
     im.count = n;
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    if (n) {
+      for (const attr of [im.instanceMatrix, im.instanceColor]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, n * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+    }
   };
   tick.show = (v) => {
     want = v;

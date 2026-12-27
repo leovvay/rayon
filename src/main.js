@@ -2,7 +2,6 @@
 import { $, boot, breath, touch, weak } from './core/boot.js';
 import * as THREE from 'three';
 import { PEOPLE } from './characters/residents.js';
-import { makePerson } from './characters/figure.js';
 import { makeOccupants } from './vehicles/occupants.js';
 import { S, SEASONS } from './core/seasons.js';
 import { EXTRA, NET, PLAYER } from './core/config.js';
@@ -63,6 +62,7 @@ import { besideStreet, findShortcuts } from './world/shortcuts.js';
 import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
 import { makeScene } from './render/scene.js';
+import { makeVisibility } from './render/visibility.js';
 import { touchControls } from './ui/touch-controls.js';
 
 {
@@ -84,11 +84,18 @@ D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17
 for (const q of D.roads) if (q.k === 'footway' && besideStreet(q.p, D)) q.bike = true;
 D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)], relief));
 
-const { M, R, T, cam, scene, sky, sun, world } = await makeScene({ breath, touch, weak });
+loadCfg(touch);
+const { M, R, T, cam, pmrem, scene, shadowSizes, sky, sun, world } = await makeScene({
+  breath,
+  touch,
+  weak,
+  shadows: cfg.shadow,
+});
 const {
   backs,
   benches,
   drive,
+  facades,
   flat,
   hedges,
   homeRings,
@@ -119,7 +126,7 @@ const { autos, beacons, blackCar, carP, fx, lotG, r } = await placeCars({
   touch,
   world,
 });
-const { city, flat2, forest, garden, lawn, near, shops, trees } = await plantTrees({
+const { city, flat2, forest, garden, lawn, near, plants, shops, trees } = await plantTrees({
   D,
   G,
   M,
@@ -136,6 +143,7 @@ const { city, flat2, forest, garden, lawn, near, shops, trees } = await plantTre
   r,
   roadDist,
   scene,
+  shade: sun.shadow.getFrustum(),
   touch,
   world,
 });
@@ -206,25 +214,39 @@ try {
 } catch { /* хранилища нет */ }
 let life = null;
 
-// отражения двора в чёрной машине: один раз
+// При смене сезона обновляем тот же атлас отражений.
+const visibility = makeVisibility(facades, plants, G.cull);
+let reflections;
 const mirror = () => {
   if (weak) return;
   const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true }),
     cc = new THREE.CubeCamera(0.3, 260, rt);
   cc.position.set(carP.x, carP.y + 1.0, carP.z);
+  // Отражение хранится весь сезон. Как при первом запуске, не запекаем
+  // прохожих и не загружаем ради одного снимка их невидимые костюмы.
+  const people = [hero.obj];
+  if (life) {
+    for (const f of life.folk) people.push(f.g);
+    for (const f of life.sitters) people.push(f.g);
+    for (const o of scene.children) if (o.userData.bubble) people.push(o);
+  }
+  const shown = people.filter((o) => o.visible), e1 = relief.e0;
   autos.show(false);
-  hero.obj.visible = false;
+  for (const o of shown) o.visible = false;
   scene.add(cc);
-  const e1 = relief.e0;
-  relief.e0 = relief.at(carP.x, carP.z);
-  cc.update(R, scene);
-  relief.e0 = e1;
-  const e = new THREE.PMREMGenerator(R).fromCubemap(rt.texture).texture;
-  scene.remove(cc);
-  rt.dispose();
-  autos.env = e;
-  autos.show(true);
-  hero.obj.visible = true;
+  try {
+    relief.e0 = relief.at(carP.x, carP.z);
+    visibility();
+    cc.update(R, scene);
+    reflections = pmrem.fromCubemap(rt.texture, reflections);
+    autos.env = reflections.texture;
+  } finally {
+    relief.e0 = e1;
+    scene.remove(cc);
+    rt.dispose();
+    autos.show(true);
+    for (const o of shown) o.visible = true;
+  }
 };
 // шейдеры собираем в фоне, все разом, и показываем проценты: по одному браузер собирает их вдвое дольше и кажется, что игра зависла
 const tryReady = (q) => {
@@ -250,6 +272,7 @@ const warm = async (a, b) => {
   }
   q0.dispose();
 };
+R.shadowMap.needsUpdate = sun.castShadow;
 await warm(60, 69);
 mirror();
 await breath(70);
@@ -263,19 +286,14 @@ Object.assign(autos.api, {
     shake = Math.max(shake, k);
   },
   shadows: () => {
-    for (const o of lods) {
-      o.visible = o.userData.lod[0] === 0 && (S.leaf.value > 0 ? !o.userData.bare : !o.userData.leaf);
-    }
-    lodN = 1;
-    R.shadowMap.needsUpdate = true;
+    lodN = 0;
+    R.shadowMap.needsUpdate = sun.castShadow;
   },
 });
-R.shadowMap.autoUpdate = false;
-R.shadowMap.needsUpdate = true;
+R.shadowMap.needsUpdate = sun.castShadow;
 
 const { pCam, pScene, post, rt } = makeFilm({ cam, touch });
 // «само»: слабый комп или телефон получает картинку мельче, потом даль ближе и без травы. Запоминаем до следующего раза. Своё качество никто не трогает
-loadCfg(touch);
 const TK = touch ? 'rayon.tier' : 'rayon.tier2',
   PR = touch ? [1, 0.85, 0.7, 0.5] : [1.5, 1.2, 1, 0.85],
   LK = [1, 0.8, 0.55, 0.35],
@@ -339,11 +357,13 @@ const turn = (on) => {
   H.classList.toggle('tall', TW() <= 760 && TH() > 520);
 };
 turn(false);
+const canvasSize = new THREE.Vector2();
 function size() {
   const w = TW(), h = TH();
   if (!w || !h) return;
-  R.setPixelRatio(touch || (cfg.auto && tier > 1) ? pr : Math.max(pr, Math.min(devicePixelRatio, cfg.auto ? 1.5 : 2)));
-  R.setSize(w, h, false);
+  const ratio = touch || (cfg.auto && tier > 1) ? pr : Math.max(pr, Math.min(devicePixelRatio, cfg.auto ? 1.5 : 2));
+  R.getSize(canvasSize);
+  if (R.getPixelRatio() !== ratio || canvasSize.x !== w || canvasSize.y !== h) R.setDrawingBufferSize(w, h, ratio);
   rt.setSize(Math.round(w * pr), Math.round(h * pr));
   post.uniforms.uP.value.set(1 / rt.width, 1 / rt.height);
   post.uniforms.uR.value.set(w * Math.min(devicePixelRatio, 1.5), h * Math.min(devicePixelRatio, 1.5));
@@ -1315,19 +1335,8 @@ Object.assign(skate.api, {
     shake = Math.max(shake, k);
   },
 });
-{ // людей лепим по одному, чтобы проценты шли, а не висели
-  const who = [
-    ...new Set([...WALK, ...KIDS.map((q) => q.k), 1, 5, ...standAt().filter((q) => q.y || q.k > 4).map((q) => q.k)]),
-  ];
-  let i = 0;
-  for (const k of who) {
-    if (!PEOPLE[k].look) {
-      makePerson(PEOPLE[k], { light: S.k === 'summer' && !PEOPLE[k].own, sit: k === 1 || k === 5, lite: touch });
-    }
-    await breath(80 + Math.round(((touch ? 18 : 9) * ++i) / who.length), 50);
-  }
-}
-life = makeLife({
+life = await makeLife({
+  progress: (fraction) => breath(80 + Math.round((touch ? 18 : 9) * fraction), 50),
   boards: skate.boards,
   autos,
   shops,
@@ -2491,21 +2500,14 @@ const lookCfg = (k) => { // всё, что крутят в «графике», �
   lawn.show(grassOn());
   net.setVox(cfg.vox / 100);
   if (all || k === 'shadow' || k === 'auto') {
-    const n = [
-      0,
-      1024,
-      weak ? 1536 : touch ? 2048 : 4096,
-      touch ? 4096 : Math.min(8192, R.capabilities.maxTextureSize),
-    ][cfg.shadow];
+    const n = shadowSizes[cfg.shadow];
     if (sun.castShadow !== !!n || (n && sun.shadow.mapSize.x !== n)) {
       sun.castShadow = !!n;
-      if (n) {
-        sun.shadow.mapSize.setScalar(n);
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-        sun.shadow.mapPass?.dispose();
-        sun.shadow.mapPass = null;
-      }
+      if (n) sun.shadow.mapSize.setScalar(n);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapPass?.dispose();
+      sun.shadow.mapPass = null;
       autos.api.shadows();
     }
   }
@@ -3018,6 +3020,8 @@ const toEdit = (back) => {
 $('toEdit').onclick = () => toEdit(false);
 
 scene.updateMatrixWorld(true);
+// Корень мира неподвижен. Иначе он заставляет пересчитывать даже статичные дочерние матрицы.
+scene.matrixAutoUpdate = false;
 scene.traverse((o) => {
   if (o.userData.lod) lods.push(o);
   if (o.isInstancedMesh && !o.userData.live && o.instanceMatrix.usage === THREE.StaticDrawUsage) {
@@ -3094,13 +3098,14 @@ if (touch) {
   });
 }
 
-const lodUpdate = () => {
+const lodUpdate = (shadows) => {
+  const range = cfg.auto ? LK[tier] : cfg.draw / 100, leafy = S.leaf.value > 0;
   for (const o of lods) {
-    const b = o.boundingSphere, d = Math.hypot(b.center.x - cam.position.x, b.center.z - cam.position.z) - b.radius;
-    const far = o.userData.lod[0];
-    o.visible = (S.leaf.value > 0 ? !o.userData.bare : !o.userData.leaf) &&
-      d < o.userData.lod[1] * (o.userData.lod[1] > 100 ? (cfg.auto ? LK[tier] : cfg.draw / 100) : 1) &&
-      (far === 0 || d >= far);
+    const b = o.boundingSphere, [near, far] = o.userData.lod;
+    const dx = b.center.x - cam.position.x, dz = b.center.z - cam.position.z;
+    const d2 = dx * dx + dz * dz, end = b.radius + far * (far > 100 ? range : 1);
+    o.visible = (leafy ? !o.userData.bare : !o.userData.leaf) &&
+      (shadows ? near === 0 : end > 0 && d2 < end * end && (!near || d2 >= (near + b.radius) ** 2));
   }
 };
 
@@ -3133,6 +3138,7 @@ function frame(dt) {
     ride = inBus ? null : life.ride;
   flat2.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   shops.update(fly ? { x: p.x, y: -99, z: p.z } : p);
+  work(touch ? 3 : 4); // сначала меняем готовые модели, затем задаём им позу
   life.update(dt, t, playing, fly);
   law.update(dt, t);
   medics?.update(dt);
@@ -3166,7 +3172,6 @@ function frame(dt) {
       audio.step(speed > 3.6, ins || G.roadAt(p.x, p.z) > 0.6);
     }
   }
-  work(touch ? 3 : 4);
   net.update(dt, t, cam.position, dir);
   if (life.seat && life.ride) {
     life.follow();
@@ -3193,7 +3198,7 @@ function frame(dt) {
   warHud();
   if (gunBar) gunBar();
   nav.guide(t, p, !!life.ride?.car);
-  nav.radar(t, p, yaw, speed, { n: law.stars });
+  if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density);
   signs.update(cam.position);
   players.update(t);
@@ -3421,7 +3426,6 @@ function frame(dt) {
     document.documentElement.classList.toggle('aimed', sc > 0.5);
   }
   pack.update(dt, S.q.win > 0);
-  if (lodN++ % 8 === 0) lodUpdate();
   {
     cam.getWorldDirection(treeV);
     forest.see.k = Math.min(1, cfg.auto ? LK[tier] : cfg.draw / 100);
@@ -3469,10 +3473,14 @@ function frame(dt) {
   }
   relief.e0 = relief.at(p.x, p.z);
   cam.updateMatrixWorld(); // иначе при резком повороте машины отстают на кадр
-  autos.cull(cam, R.shadowMap.needsUpdate);
   paint();
 }
 function paint() {
+  const shadows = sun.castShadow && R.shadowMap.needsUpdate ? sun.shadow.getFrustum() : null;
+  if (shadows || lodN++ % 8 === 0) lodUpdate(shadows);
+  if (shadows) lodN = 0; // на следующем кадре сразу вернём видимость для камеры
+  autos.cull(cam, shadows);
+  visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
   R.setRenderTarget(rt);
   R.render(scene, cam);
   R.setRenderTarget(null);
@@ -3592,11 +3600,11 @@ if (touch) { // картинки на видеокарту по одной, ин
   // и двор показываем видеокарте кусками
   const C = scene.children.filter((o) => o.visible && !o.isLight), N = Math.ceil(C.length / (weak ? 14 : 7));
   relief.e0 = relief.at(p.x, p.z);
+  R.shadowMap.needsUpdate = false;
   for (const o of C) o.visible = false;
   for (let i = 0; i < C.length; i += N) {
     const B = C.slice(i, i + N);
     for (const o of B) o.visible = true;
-    R.shadowMap.needsUpdate = true;
     R.setRenderTarget(rt);
     R.render(scene, cam);
     R.setRenderTarget(null);
@@ -3604,7 +3612,7 @@ if (touch) { // картинки на видеокарту по одной, ин
     await breath(99, 80);
   }
   for (const o of C) o.visible = true;
-  R.shadowMap.needsUpdate = true;
+  R.shadowMap.needsUpdate = sun.castShadow;
 }
 await warm(90, 98);
 frame(0.016);

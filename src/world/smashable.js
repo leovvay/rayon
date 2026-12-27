@@ -94,13 +94,9 @@ export function makeSmash({ scene, world, list, loose, fx, api }) {
     touch(e, from, to);
     for (const s of e.segs) {
       s.gone = true;
-      const i = world.segs.indexOf(s);
-      if (i >= 0) world.segs.splice(i, 1);
+      world.removeSeg(s);
     }
-    if (e.c) {
-      const i = world.circles.indexOf(e.c);
-      if (i >= 0) world.circles.splice(i, 1);
-    }
+    if (e.c) world.removeCircle(e.c);
     if (e.bench) e.bench.gone = true;
     lost.push(e);
     const at = { x: e.x, y: world.height(e.x, e.z, 1), z: e.z };

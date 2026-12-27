@@ -17,15 +17,20 @@ export function coarse(geo, size = CELL[2]) {
     if (first === undefined) cell.set(k, i);
     to[i] = first ?? i;
   }
-  const total = src ? src.length : n, out = [];
+  const total = src ? src.length : n, limit = Math.floor(total * 0.7);
+  const out = n > 65535 ? new Uint32Array(limit) : new Uint16Array(limit);
+  let count = 0;
   for (let i = 0; i < total; i += 3) {
     const a = to[src ? src[i] : i], b = to[src ? src[i + 1] : i + 1], c = to[src ? src[i + 2] : i + 2];
-    if (a !== b && b !== c && a !== c) out.push(a, b, c);
+    if (a === b || b === c || a === c) continue;
+    if (count + 3 > limit) return geo;
+    out[count++] = a;
+    out[count++] = b;
+    out[count++] = c;
   }
-  if (out.length > total * 0.7) return geo;
   const g = new THREE.BufferGeometry();
   for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
-  g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(out, 1) : new THREE.Uint16BufferAttribute(out, 1));
+  g.setIndex(new THREE.BufferAttribute(out.slice(0, count), 1));
   g.boundingSphere = geo.boundingSphere;
   g.boundingBox = geo.boundingBox;
   return g;

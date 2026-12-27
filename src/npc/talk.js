@@ -971,6 +971,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
         new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, fog: false }),
       );
     s.visible = false;
+    s.userData.bubble = true;
     s.renderOrder = 20;
     s.center.set(0.5, 0);
     scene.add(s);

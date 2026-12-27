@@ -3,7 +3,7 @@ import { merge, rng, rod } from '../core/utils.js';
 import { relief } from './terrain.js';
 
 // Мелочь на горках: камни по краям троп и на склонах, вылезшие корни. Два вызова отрисовки на весь район.
-export function buildTrails(scene, G, D, mats, trees, blocked, small = false) {
+export function buildTrails(scene, detail, G, D, mats, trees, blocked, small = false) {
   const r = rng(909), stones = [], roots = [];
   const free = (x, z) => G.roadAt(x, z) < 0.05 && !blocked(x, z);
   const steep = (x, z) => Math.hypot(...relief.grad(x, z, 1.2));
@@ -44,21 +44,15 @@ export function buildTrails(scene, G, D, mats, trees, blocked, small = false) {
   }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
   const at = (x, y, z) => new THREE.Vector3(x, y, z);
-  const im = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(1, 0),
-    new THREE.MeshStandardMaterial({ roughness: 0.95 }),
-    stones.length,
-  );
-  im.receiveShadow = true;
-  im.frustumCulled = false;
-  scene.add(im);
-  stones.forEach(([x, z, s, a, k], i) => {
-    im.setMatrixAt(
-      i,
-      m.compose(at(x, G.height(x, z) - s * 0.05, z), q.setFromEuler(e.set(a, a * 1.7, 0)), at(s, s * 0.62, s * k)),
-    );
-    im.setColorAt(i, c.setRGB(0.15 * k, 0.138 * k, 0.118 * k));
+  const make = () => ({
+    geo: new THREE.DodecahedronGeometry(1, 0),
+    mat: new THREE.MeshStandardMaterial({ roughness: 0.95 }),
+    receive: true,
   });
+  for (const [x, z, s, a, k] of stones) {
+    m.compose(at(x, G.height(x, z) - s * 0.05, z), q.setFromEuler(e.set(a, a * 1.7, 0)), at(s, s * 0.62, s * k));
+    detail.add('stone', make, m, c.setRGB(0.15 * k, 0.138 * k, 0.118 * k));
+  }
   if (roots.length) {
     const g = new THREE.Mesh(merge(roots), mats.bare);
     g.receiveShadow = true;

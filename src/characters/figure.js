@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drain, slow } from '../core/bits.js';
 import { clamp, loft, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
 import { FACES, gearOf, headGeometry, personMaterial, REG, UV } from './residents.js';
 import {
@@ -21,6 +22,7 @@ import {
   SH,
   sheet,
   skinOf,
+  skinSteps,
   smin,
   sneaker,
   sneakerPart,
@@ -141,7 +143,7 @@ function garment(kind, sleeve, neck, fem, belly, puff) {
     return d;
   };
 }
-const topGeo = memo((kind, sleeve, neck, fem, belly, puff, sit) => {
+const topGeo = slow(function* (kind, sleeve, neck, fem, belly, puff, sit) {
   const f = garment(kind, sleeve, neck, fem, belly, puff),
     long = kind === 'dress' || kind === 'half',
     w0 = jacketW(false, true);
@@ -154,7 +156,7 @@ const topGeo = memo((kind, sleeve, neck, fem, belly, puff, sit) => {
     return [L[0], L[1], [0, r], [6, l * (1 - k)], [7, l * k], [1, b - l - r]];
   };
   return weigh(
-    skinOf(f, [-0.66, HEMS[kind] - 0.045, -0.25], [0.66, 1.56, 0.25], Hq, {
+    yield* skinSteps(f, [-0.66, HEMS[kind] - 0.045, -0.25], [0.66, 1.56, 0.25], Hq, {
       ao: {
         r: [[0.02, 0.28], [0.05, 0.3]],
         f: (x, y, z) => Math.min(f(x, y, z), y < 0.95 && !long ? pants(x, y, z, false) : 1),
@@ -176,20 +178,23 @@ const bareLeg = (X, y, z) => {
     0.05 - t,
   );
 };
-const legGeo = memo((bare) => {
+const legGeo = slow(function* (bare) {
   const f = bare ? bareLeg : (x, y, z) => pants(x, y, z, false) + 0.028 * smooth(0.79, 0.88, y);
   return weigh(
-    skinOf(f, [-0.31, 0.0, -0.18], [0.31, 1.06, 0.18], bare ? Hq * 0.8 : Hq, {
+    yield* skinSteps(f, [-0.31, 0.0, -0.18], [0.31, 1.06, 0.18], bare ? Hq * 0.8 : Hq, {
       ao: { r: [[0.02, 0.28], [0.05, 0.3]], f },
       col: bare ? flesh : null,
     }),
     pantsW,
   );
 });
-const armG = memo(() =>
-    weigh(skinOf(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.015 : 0.0115, { col: flesh }), bareW)
-  ),
-  flesh = () => [0.62, 0.36, 0.28];
+const flesh = () => [0.62, 0.36, 0.28];
+const armG = slow(function* () {
+  return weigh(
+    yield* skinSteps(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.015 : 0.0115, { col: flesh }),
+    bareW,
+  );
+});
 const handG = memo((s, shut) =>
   skinOf(
     shut ? fist(s) : hand(s),
@@ -199,11 +204,11 @@ const handG = memo((s, shut) =>
     { ao: { r: [[0.006, 0.35], [0.018, 0.3]], f: shut ? fist(s) : hand(s) }, col: flesh },
   )
 );
-const shoeG = memo((low, hex, mono) => {
+const shoeG = slow(function* (low, hex, mono) {
   const f = low ? sneaker : boot,
     c = new THREE.Color(hex),
     w = mono ? new THREE.Color('#15110e') : new THREE.Color(c.r + c.g + c.b > 1.2 ? '#efede6' : '#d2cfc6');
-  return skinOf(f, [-0.075, -0.52, -0.11], [0.075, -0.25, 0.225], LITE ? 0.011 : 0.0075, {
+  return yield* skinSteps(f, [-0.075, -0.52, -0.11], [0.075, -0.25, 0.225], LITE ? 0.011 : 0.0075, {
     ao: { r: [[0.012, 0.3], [0.03, 0.2]], f },
     col: low
       ? (...q) => {
@@ -521,6 +526,8 @@ const topMat = memo((k, col, extra, det, seed) => {
     { leather: 0.42, nylon: 0.58, puffer: 0.56, uni: 0.8 }[k] || 0.93,
   );
 });
+const headG = memo((face, hat, locks, lite) => headGeometry(face, 0, { hat, locks, lite, neck: false }));
+const gearG = memo((gear) => merge(gearOf({ gear, w: 1 })));
 const neckG = memo((fem) =>
   UV(
     loft([
@@ -548,7 +555,12 @@ const bagG = memo(() =>
 );
 const SPH = () => new THREE.Sphere(V3(0, 0.9, 0), 1.3);
 
-export function makePerson(o, { light = false, sit = false, lite = false } = {}) {
+export function makePerson(o, options) {
+  return drain(personSteps(o, options));
+}
+
+// При смене сезона та же сборка идёт порциями в общей очереди лепки.
+export function* personSteps(o, { light = false, sit = false, lite = false } = {}) {
   const f = FACES[o.face],
     fem = !f.m && !o.kid,
     gran = light && f.old > 0.6 && fem,
@@ -600,7 +612,7 @@ export function makePerson(o, { light = false, sit = false, lite = false } = {})
       if (fs) fs.visible = on;
       palm.visible = !on;
     };
-    mesh(shoeG(low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : 0), shoeM(), kn);
+    mesh(yield* shoeG.steps(low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : 0), shoeM(), kn);
     L[s] = { sh, el, hip, kn, grip };
   }
   IN.updateMatrixWorld(true);
@@ -625,8 +637,18 @@ export function makePerson(o, { light = false, sit = false, lite = false } = {})
     TK = light ? o.sk : o.k,
     sleeve = light ? (gran ? 'l' : 's') : 'c',
     neck = light ? 'crew' : TK === 'wool' ? 'lapel' : 'stand';
+  const top = yield* topGeo.steps(
+    kind,
+    sleeve,
+    neck,
+    F,
+    o.belly ? 1 : 0,
+    TK === 'puffer' && !light ? 1 : 0,
+    sit ? 1 : 0,
+  );
+  yield;
   wear(
-    topGeo(kind, sleeve, neck, F, o.belly ? 1 : 0, TK === 'puffer' && !light ? 1 : 0, sit ? 1 : 0),
+    top,
     topMat(
       TK,
       light ? o.top : o.coat,
@@ -638,33 +660,30 @@ export function makePerson(o, { light = false, sit = false, lite = false } = {})
         o.gear || (o.med ? 'med' : ''),
         o.riot ? 1 : '',
       ].join('|'),
-      f.seed,
+      // У формы и нейлона рисунок не зависит от лица.
+      TK === 'uni' || TK === 'nylon' ? 0 : f.seed,
     ),
   );
-  wear(legGeo(bareL ? 1 : 0), bareL ? tone(gran ? '#a9806a' : f.skin) : legMat(o.leg, o.lk === 'denim'));
-  if (sleeve === 's') wear(armG(), skin);
+  yield;
+  wear(yield* legGeo.steps(bareL ? 1 : 0), bareL ? tone(gran ? '#a9806a' : f.skin) : legMat(o.leg, o.lk === 'denim'));
+  if (sleeve === 's') wear(yield* armG.steps(), skin);
   for (const s of [-1, 1]) {
     L[s].sh.rotation.z = 0;
     L[s].hip.rotation.z = 0;
     L[s].sh.scale.set(slimA, 1, slimA);
     L[s].hip.scale.set(slimL, 1, slimL);
   }
+  yield;
   const M = personMaterial(o, light, lite);
+  yield;
   mesh(neckG(F), M, body);
-  const G = [
-      headGeometry(o.face, 0, {
-        hat: light ? (f.old > 0.95 && fem ? 'scarf' : 'none') : o.hat,
-        locks: o.locks || 0,
-        lite,
-        neck: false,
-      }),
-    ],
-    hd = mesh(merge(G), M, head);
+  const hat = light ? (f.old > 0.95 && fem ? 'scarf' : 'none') : o.hat;
+  const hd = mesh(headG(o.face, hat, o.locks || 0, lite), M, head);
   hd.position.y = 0.032;
   if (o.kid) head.scale.setScalar(1.17);
   if (!light && !o.gear && TK === 'wool' && !(o.hat === 'scarf')) mesh(scarfG(), M, body);
   if (o.gear) {
-    const q = mesh(merge(gearOf({ ...o, w: 1 })), M, body);
+    const q = mesh(gearG(o.gear), M, body);
     q.position.y = -0.98;
     q.scale.set(1.13, 1, 1.17);
     if (o.gear === 'cop') q.position.z = 0.002;

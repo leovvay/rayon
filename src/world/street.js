@@ -1,3 +1,4 @@
+import { indexed } from '../render/geometry.js';
 import { LAMPS } from './daytime.js';
 import * as THREE from 'three';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
@@ -752,7 +753,7 @@ export function buildStreet(scene, D, M, world, G, near) {
       }
     }
   }
-  const m = new THREE.Mesh(merge(L), M.prop);
+  const m = new THREE.Mesh(indexed(merge(L)), M.prop);
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
   return out;

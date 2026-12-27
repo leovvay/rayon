@@ -38,7 +38,7 @@ export function buildSky(scene, T) {
   });
   const s = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), m);
   s.frustumCulled = false;
-  s.renderOrder = -1;
+  s.renderOrder = 10; // глубина уже заполнена домами и землёй, за ними небо не считаем
   scene.add(s);
   S.on((q) => {
     m.uniforms.uF.value.set(q.fog);

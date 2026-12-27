@@ -8,18 +8,20 @@ import { makeMaterials } from './materials.js';
 import { makeTextures } from './textures.js';
 import { relief } from '../world/terrain.js';
 
-export async function makeScene({ breath, touch, weak }) {
+export async function makeScene({ breath, touch, weak, shadows = 2 }) {
   const R = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   R.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname) && !location.pathname.startsWith('/share');
   R.shadowMap.enabled = true;
   R.shadowMap.type = THREE.VSMShadowMap;
+  // Все шесть сторон отражения используют одну и ту же карту теней.
+  R.shadowMap.autoUpdate = false;
   R.outputColorSpace = THREE.LinearSRGBColorSpace;
   R.toneMapping = THREE.NoToneMapping;
   document.body.prepend(R.domElement);
   const scene = new THREE.Scene(), fogC = new THREE.Color(MOOD.fogColor);
   scene.fog = new THREE.FogExp2(MOOD.fogColor, MOOD.fogDensity);
   const cam = new THREE.PerspectiveCamera(PLAYER.fov, 1, 0.06, 900);
-  const T = makeTextures(weak), M = makeMaterials(T), world = new World();
+  const T = makeTextures(weak), M = makeMaterials(T), world = new World(), pmrem = new THREE.PMREMGenerator(R);
 
   // небо как источник света
   {
@@ -38,14 +40,14 @@ export async function makeScene({ breath, touch, weak }) {
         }),
       ),
     );
-    const p = new THREE.PMREMGenerator(R), cache = {};
+    const cache = {};
     S.on((q, k) => {
       fogC.set(q.fog);
       topC.set(q.top).lerp(fogC, 0.42); // свет в тени сероватый, а не голубой
       {
         const e = relief.e0;
         relief.e0 = relief.at(0, 0);
-        scene.environment = cache[k] ||= p.fromScene(s, 0.02).texture;
+        scene.environment = cache[k] ||= pmrem.fromScene(s, 0.02).texture;
         relief.e0 = e;
       }
       scene.environmentIntensity = q.env;
@@ -54,13 +56,24 @@ export async function makeScene({ breath, touch, weak }) {
   const sun = new THREE.DirectionalLight('#dfe5ea', 1.25);
   sun.position.set(28, 90, -32);
   sun.target.position.set(8, 0, -14);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(weak ? 1536 : touch ? 2048 : 4096);
+  const shadowSizes = [
+    0,
+    1024,
+    weak ? 1536 : touch ? 2048 : 4096,
+    touch ? 4096 : Math.min(8192, R.capabilities.maxTextureSize),
+  ];
+  sun.castShadow = !!shadowSizes[shadows];
+  if (sun.castShadow) sun.shadow.mapSize.setScalar(shadowSizes[shadows]);
   sun.shadow.radius = 9;
   sun.shadow.blurSamples = 18;
   sun.shadow.bias = -0.0004;
   Object.assign(sun.shadow.camera, { left: -78, right: 78, top: 78, bottom: -78, near: 10, far: 170 });
   scene.add(sun, sun.target);
+  // Солнце меняет цвет и яркость, но область статических теней у него постоянная.
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.updateMatrices(sun);
   S.on((q) => {
     scene.fog.color.set(q.fog);
     scene.fog.density = q.dens * (touch ? 0.9 : 0.74);
@@ -70,5 +83,5 @@ export async function makeScene({ breath, touch, weak }) {
   });
   await breath(12);
   const sky = buildSky(scene, T);
-  return { M, R, T, cam, scene, sky, sun, world };
+  return { M, R, T, cam, pmrem, scene, shadowSizes, sky, sun, world };
 }
