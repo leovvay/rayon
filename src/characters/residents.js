@@ -1190,16 +1190,16 @@ PEOPLE.push({
   job: '',
 });
 
-// 14, 15 милиция: тёмно-синяя форма, кепи; 16, 17 «тихари»: спортивка, кепка или шапка, лицо закрыто. own: одежда одна на все сезоны
+// 14, 15 патруль: серо-зелёная форма, кепи; 16, 17 в штатском: спортивка, кепка или шапка, лицо закрыто. own: одежда одна на все сезоны
 PEOPLE.push({
   face: 8,
   own: 1,
   gear: 'cop',
   k: 'uni',
-  coat: '#1b2336',
+  coat: '#323c37',
   hat: 'cap',
-  hc: '#182034',
-  leg: '#1a2133',
+  hc: '#29322e',
+  leg: '#2a332f',
   lk: 'wool',
   shoe: '#141312',
   w: 1.06,
@@ -1210,10 +1210,10 @@ PEOPLE.push({
   own: 1,
   gear: 'cop',
   k: 'uni',
-  coat: '#1c2438',
+  coat: '#343e39',
   hat: 'cap',
-  hc: '#182034',
-  leg: '#1a2133',
+  hc: '#29322e',
+  leg: '#2a332f',
   lk: 'wool',
   shoe: '#141312',
   w: 0.99,
@@ -1509,7 +1509,7 @@ PEOPLE.push({
     { ...PUPIL, pack: '#1d1f24', top: '#2a2c30', coat: '#23262b', hc: '#17181a', leg: '#2b3344', h: 0.88 },
     { ...PUPIL, pack: '#7a4a8a', top: '#efe9dc', coat: '#c0a8b8', hc: '#e8e2d6', leg: '#3a3040', face: n + 5, h: 0.69 },
   );
-  // 51-56: наряды, что приезжают на машинах; двое последних из ОМОНа
+  // 51-56: наряды, что приезжают на машинах; двое последних из тяжёлого патруля
   const [C1, C2, R1, R2] = [14, 15, 18, 19].map((i) => PEOPLE[i]);
   PEOPLE.push(
     { ...C1, wave: 1, face: 0, w: 1.02, h: 1.01 },
@@ -1518,6 +1518,104 @@ PEOPLE.push({
     { ...C2, wave: 1, face: 8, w: 0.97, h: 1.04, job: '' },
     { ...R1, face: 6, w: 1.08, h: 1.01 },
     { ...R2, face: 4, w: 1.15, h: 1.06 },
+    // 57-58: из чёрной «семёрки»; 59-60: Отдел тишины, длинные пальто; 61-62: военные
+    {
+      ...PEOPLE[16],
+      wave: 1,
+      unit: 'sev',
+      mask: 'bala',
+      k: 'leather',
+      coat: '#15161a',
+      hat: 'beanie',
+      hc: '#0e0f11',
+      leg: '#1b1d22',
+      shoe: '#dcdad4',
+      job: '',
+    },
+    {
+      ...PEOPLE[17],
+      wave: 1,
+      unit: 'sev',
+      face: 4,
+      k: 'leather',
+      coat: '#1d1a18',
+      hc: '#17181b',
+      leg: '#2a3346',
+      job: '',
+    },
+    {
+      face: 8,
+      own: 1,
+      gear: 'quiet',
+      wave: 1,
+      unit: 'quiet',
+      long: 1,
+      k: 'wool',
+      coat: '#15161b',
+      hat: 'fedora',
+      hc: '#131417',
+      leg: '#17181d',
+      lk: 'wool',
+      shoe: '#0b0b0c',
+      w: 1.02,
+      h: 1.05,
+      job: '',
+    },
+    {
+      face: 0,
+      own: 1,
+      gear: 'quiet',
+      wave: 1,
+      unit: 'quiet',
+      long: 1,
+      k: 'wool',
+      coat: '#23262c',
+      hat: 'fedora',
+      hc: '#1d1f24',
+      leg: '#191b20',
+      lk: 'wool',
+      shoe: '#0b0b0c',
+      w: 1.07,
+      h: 1.03,
+      job: '',
+    },
+    {
+      face: 6,
+      own: 1,
+      gear: 'mil',
+      wave: 1,
+      riot: 1,
+      unit: 'mil',
+      mask: 'bala',
+      k: 'camo',
+      coat: '#4c5439',
+      hat: 'helmet',
+      hc: '#434a31',
+      leg: '#474e36',
+      lk: 'wool',
+      shoe: '#17150f',
+      w: 1.12,
+      h: 1.04,
+      job: '',
+    },
+    {
+      face: 4,
+      own: 1,
+      gear: 'mil',
+      wave: 1,
+      riot: 1,
+      unit: 'mil',
+      k: 'camo',
+      coat: '#50573c',
+      hat: 'helmet',
+      hc: '#3f462e',
+      leg: '#4a5138',
+      lk: 'wool',
+      shoe: '#17150f',
+      w: 1.08,
+      h: 1.0,
+      job: '',
+    },
   );
 }
 // маска прямо на листе лица: ткань до переносицы или вся голова с прорезью
@@ -1587,25 +1685,25 @@ function badges(g) {
     g.fillRect(256 + s * 58 - 30, y0 + 142, 60, 14);
     g.fillStyle = '#10131c';
     g.fillRect(256 + s * 58 - 31, y0 + 122, 62, 17);
-    T(s < 0 ? 'МІЛІЦЫЯ' : 'МУС', 256 + s * 58, y0 + 131, 12, '#d8b13c');
+    T(s < 0 ? 'ПАТРУЛЬ' : 'П-7', 256 + s * 58, y0 + 131, 12, '#d8b13c');
   }
   g.fillStyle = '#c9ccd2';
   g.beginPath();
   g.ellipse(256 + 58, y0 + 172, 9, 12, 0, 0, 7);
   g.fill();
-  g.fillStyle = '#a3261f';
+  g.fillStyle = '#d0701f';
   g.beginPath();
   g.arc(256 + 58, y0 + 172, 4.5, 0, 7);
   g.fill();
   for (const x of [x0, x1]) {
-    g.fillStyle = '#0f1421';
+    g.fillStyle = '#1c2321';
     g.fillRect(x - 84, y0 + 128, 168, 40);
-    T('МІЛІЦЫЯ', x, y0 + 149, 32, '#dfe3e4');
+    T('ПАТРУЛЬ', x, y0 + 149, 32, '#dfe3e4');
   }
   g.restore();
   for (const x of [46, 139]) {
     const X = REG.up[0] + x, Y = REG.up[1] + 62;
-    g.fillStyle = '#7d1c1a';
+    g.fillStyle = '#b5561a';
     g.beginPath();
     g.moveTo(X - 17, Y - 20);
     g.lineTo(X + 17, Y - 20);
@@ -1616,7 +1714,7 @@ function badges(g) {
     g.strokeStyle = '#d8b13c';
     g.lineWidth = 2.5;
     g.stroke();
-    T('МУС', X, Y - 11, 10, '#e6c65a');
+    T('П-7', X, Y - 11, 11, '#e6c65a');
     g.fillStyle = '#d8b13c';
     g.beginPath();
     g.arc(X, Y + 5, 7, 0, 7);
@@ -1624,7 +1722,7 @@ function badges(g) {
   }
   for (const q of [REG.thigh, REG.calf]) {
     for (const x of [46, 139]) {
-      g.fillStyle = '#8e1f1c';
+      g.fillStyle = '#c9701f';
       g.fillRect(q[0] + x - 1.5, q[1], 3, q[3] - q[1]);
     }
   }
@@ -1634,7 +1732,24 @@ export const gearOf = (o) => { // ремень, погоны, рация, коб
     B = (a, b, c, x, y, z, R0, rz = 0, ry = 0) =>
       UV(new THREE.BoxGeometry(a, b, c).rotateZ(rz).rotateY(ry).translate(x, y, z), R0),
     L = [];
-  if (o.gear === 'cop') {
+  if (o.gear === 'quiet') { // значок на лацкане
+    L.push(B(0.016, 0.022, 0.006, 0.075 * w, 1.33, 0.127, REG.scarf));
+    return L;
+  }
+  if (o.gear === 'mil') { // разгрузка: жилет, подсумки под магазины, рация
+    L.push(
+      UV(
+        loft(
+          [[1.03, 0.2 * w, 0.15], [1.05, 0.214 * w, 0.162], [1.3, 0.216 * w, 0.16], [1.36, 0.2 * w, 0.145]],
+          36,
+        ),
+        REG.hat,
+      ),
+    );
+    for (const x of [-0.105, -0.035, 0.035, 0.105]) L.push(B(0.06, 0.15, 0.045, x * w, 1.1, 0.166, REG.hat));
+    L.push(B(0.11, 0.09, 0.03, 0.05 * w, 1.27, 0.165, REG.hat), B(0.05, 0.11, 0.035, -0.12 * w, 1.29, 0.155, REG.shoe));
+  }
+  if (o.gear === 'cop' || o.gear === 'mil') {
     L.push(
       UV(
         loft(
@@ -1669,6 +1784,52 @@ export const gearOf = (o) => { // ремень, погоны, рация, коб
   return L;
 };
 const hats = { // те же мерки, что у голов в выборе персонажа
+  fedora: (L, y) => {
+    L.push(
+      UV(
+        loft([
+          [y + 0.15, 0.086, 0.106, 0, -0.004],
+          [y + 0.2, 0.084, 0.104, 0, -0.004],
+          [y + 0.25, 0.072, 0.092, 0, -0.004],
+          [y + 0.262, 0.05, 0.07, 0, -0.004],
+          [y + 0.246, 0.012, 0.045, 0, -0.004],
+          [y + 0.244, 0.001, 0.001, 0, -0.004],
+        ], 40),
+        REG.hat,
+      ),
+      UV(
+        loft([
+          [y + 0.158, 0.084, 0.104, 0, -0.004],
+          [y + 0.151, 0.112, 0.134, 0, 0],
+          [y + 0.158, 0.138, 0.158, 0, 0.002],
+          [y + 0.153, 0.138, 0.158, 0, 0.002],
+          [y + 0.146, 0.112, 0.134, 0, 0],
+          [y + 0.15, 0.084, 0.104, 0, -0.004],
+        ], 44),
+        REG.hat,
+      ),
+      UV(
+        loft([[y + 0.157, 0.0875, 0.1075, 0, -0.004], [y + 0.18, 0.0868, 0.1068, 0, -0.004]], 40),
+        REG.shoe,
+      ),
+    );
+  },
+  helmet: (L, y) => {
+    L.push(
+      UV(
+        loft([
+          [y + 0.118, 0.1, 0.112, 0, -0.012],
+          [y + 0.112, 0.106, 0.122, 0, -0.01],
+          [y + 0.165, 0.1, 0.12, 0, -0.006],
+          [y + 0.215, 0.089, 0.108, 0, -0.008],
+          [y + 0.25, 0.066, 0.08, 0, -0.01],
+          [y + 0.272, 0.03, 0.038, 0, -0.012],
+          [y + 0.276, 0.001, 0.001, 0, -0.012],
+        ], 40),
+        REG.hat,
+      ),
+    );
+  },
   beanie: (L, y) => {
     L.push(
       UV(
@@ -1959,7 +2120,10 @@ export function personMaterial(o, light, lite = false, only = false) {
       }
     }
   }
-  cloth(g, REG.hat, o.hc, r, { k: o.hat === 'scarf' ? 'flower' : o.hat === 'cap' ? 'wool' : 'knit', folds: 3 });
+  cloth(g, REG.hat, o.hc, r, {
+    k: o.hat === 'scarf' ? 'flower' : o.hat === 'helmet' ? 'camo' : /cap|fedora/.test(o.hat) ? 'wool' : 'knit',
+    folds: 3,
+  });
   cloth(g, REG.hair, f.hair, r, { k: 'hair', folds: 0 });
   for (let i = 0; i < 260; i++) {
     g.strokeStyle = `rgba(${r() < 0.6 ? '0,0,0' : '255,240,220'},${r.range(0.04, 0.15)})`;
@@ -1982,7 +2146,7 @@ export function personMaterial(o, light, lite = false, only = false) {
       g.beginPath();
       g.ellipse((a + c1) / 2, y, 5, 9, 0, 0, 7);
       g.fill();
-      g.fillStyle = '#a3261f';
+      g.fillStyle = '#d0701f';
       g.beginPath();
       g.arc((a + c1) / 2, y, 2.6, 0, 7);
       g.fill();

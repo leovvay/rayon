@@ -59,7 +59,7 @@ import { gloveOf, HATBASE, putOn } from './accessories.js';
 import { asset } from '../core/assets.js';
 import { fine } from '../render/lod.js';
 import { fit, joints } from './physique.js';
-import { grab, holdGun, holdThing, restFist } from './grip.js';
+import { grab, holdGun, holdThing, restFist, swingBat } from './grip.js';
 export { loft } from '../core/utils.js';
 
 // Чувак: бритая голова, крашеное худи AJ, карго в пятнах, берцы, зелёная лаковая маска.
@@ -77,6 +77,7 @@ const AO = {
   f: (x, y, z) =>
     Math.min(y > 0.8 ? hoodie(x, y, z) : 1, y < 1.05 ? pants(x, y, z) : 1, Math.hypot(x, (y - 1.72) * 0.75, z) - 0.088),
 };
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 // форма лепится один раз и потом общая для всех персонажей
 export const parts = memo(() => {
   const h = LITE ? 0.0165 : 0.011,
@@ -865,6 +866,36 @@ export function makeHero(T, src = null) {
         this.hung = false;
         H.rotation.x = 0;
       }
+      if (this.climb) { // лезет: руки на край, потом отжался и перенёс ноги
+        const { k, low: lo } = this.climb;
+        const up = lo ? smooth(0, 0.5, k) : smooth(0.36, 0.8, k), end = smooth(lo ? 0.6 : 0.8, 1, k);
+        H.rotation.z = 0;
+        for (const s of [-1, 1]) {
+          const l = limb[s], kick = Math.max(0, Math.sin(k * (lo ? 5 : 11) + (s > 0 ? 0 : 1.6)));
+          l.sh.rotation.set(
+            lerp(lerp(lo ? -1.5 : -2.95, -0.35, up), 0, end),
+            0,
+            s * lerp(lerp(0.08, 0.28, up), 0.1, end),
+          );
+          l.el.rotation.set(lerp(-0.15 - Math.sin(up * Math.PI) * 1.7, -0.2, end), 0, 0);
+          l.hip.rotation.set(
+            lerp(-0.12 - up * (s > 0 ? 1.45 : 0.55) - kick * 0.35 * (1 - up), -0.35, end),
+            0,
+            s * 0.05,
+          );
+          l.kn.rotation.x = lerp(0.3 + up * (s > 0 ? 1.7 : 1.1) + kick * 0.6 * (1 - up), 0.5, end);
+          restFist(l.fs, s);
+          l.fs.visible = true;
+          l.palm.visible = false;
+        }
+        body.position.y = 0.98;
+        body.rotation.set(lerp(0.05 + Math.sin(up * Math.PI) * 0.5, 0.15, end), 0, 0);
+        head.rotation.set(lerp(-0.4 * (1 - up), 0.05, end), 0, 0);
+        this.aimK = 0;
+        if (this.gunO) this.gunO.visible = false;
+        this.hung = true;
+        return;
+      }
       H.rotation.z = 0;
       limb[1].hip.rotation.z = limb[-1].hip.rotation.z = 0;
       amt += ((speed > 0.2 ? 1 : 0) - amt) * Math.min(1, dt * 9);
@@ -900,9 +931,9 @@ export function makeHero(T, src = null) {
         if (s === -1) grab(l.fs, 1, wd);
         else restFist(l.fs, s);
         if (s === -1 && !g && !this.hold) restFist(l.fs, s);
-        const f = (g ? s === -1 || GUN[g]?.long || aim > 0.1 : s === -1 && this.hold)
+        const f = (g ? s === -1 || GUN[g]?.long || aim > 0.1 : (s === -1 && this.hold) || this.hold === 5)
           ? true
-          : this.arm > 0 && s === -this.side;
+          : !!this.arm && (s === -this.side || !this.hold);
         limb[s].fs.visible = f;
         limb[s].palm.visible = !f;
       }
@@ -917,7 +948,8 @@ export function makeHero(T, src = null) {
         head.rotation.z = GUN[this.gun]?.long ? e * -0.12 : 0;
         holdGun(this.hold3, this.gunO, this.gun, e, k + body.rotation.x * e, sw, this.kickK, this.loadK || 0);
       } else head.rotation.z = 0;
-      if (this.hold && !this.haul) holdThing(this.hold3, this.hold, this.arm, sw, t);
+      const hit = this.hold !== 5 ? 0 : this.auto ? (this.arm > 0 ? 1 - this.arm : 0) : this.swE || 0;
+      if (this.hold && !this.haul) holdThing(this.hold3, this.hold, this.arm, sw, t, hit);
       if (this.haul) {
         const q = this.haul === 2;
         for (const s of [-1, 1]) {
@@ -997,15 +1029,27 @@ export function makeHero(T, src = null) {
         }
         this.lob = Math.max(0, this.lob - dt * 1.9);
       }
-      if (this.arm > 0 && this.hold) {
+      if (hit > 0) { // бита: сперва корпус назад, потом он ведёт руки
+        const y = swingBat('out', hit, v1, v2);
+        body.rotation.y += y;
+        body.rotation.x += 0.12 * Math.max(0, y);
+        head.rotation.y -= y * 0.7;
+        if (this.auto) this.arm = Math.max(0, this.arm - dt * 2.3);
+      } else if (this.arm > 0 && this.hold) {
         body.rotation.y += 0.3 * this.arm;
         if (this.auto) this.arm = Math.max(0, this.arm - dt * 3);
-      } else if (this.arm > 0) {
-        const l = limb[-this.side], k = this.arm;
-        l.sh.rotation.x += (-1.6 - l.sh.rotation.x) * k;
-        l.sh.rotation.z *= 1 - k;
+      } else if (this.arm) {
+        const l = limb[-this.side], o = limb[this.side], k = this.arm, q = Math.min(1, Math.abs(k) * 2);
+        // бьёт плечом, вторая рука прикрывает лицо
+        l.sh.rotation.x += (-1.6 - l.sh.rotation.x) * Math.max(0, k) - 0.5 * Math.min(0, k);
+        l.sh.rotation.z *= 1 - Math.max(0, k);
         l.el.rotation.x = -1.5 * (1 - k) - 0.1;
-        body.rotation.y += this.side * 0.35 * k;
+        o.sh.rotation.x += (-0.85 - o.sh.rotation.x) * q;
+        o.sh.rotation.z += (this.side * -0.12 - o.sh.rotation.z) * q;
+        o.el.rotation.x += (-2.05 - o.el.rotation.x) * q;
+        body.rotation.y += this.side * 0.5 * k;
+        body.rotation.x += 0.13 * k;
+        head.rotation.y -= this.side * 0.4 * k;
         if (this.auto) this.arm = Math.max(0, k - dt * 3);
       }
     },

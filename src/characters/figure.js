@@ -482,21 +482,21 @@ const topMat = memo((k, col, extra, det, seed) => {
       if (gear === 'cop') {
         for (const s of [-1, 1]) {
           rect(a, s * 0.1, 1.312, 0.102, 0.026, '#0d111c');
-          put(a, s * 0.1, 1.312, s < 0 ? 'МІЛІЦЫЯ' : 'МУС', 19, '#d8b13c');
+          put(a, s * 0.1, 1.312, s < 0 ? 'ПАТРУЛЬ' : 'П-7', 19, '#d8b13c');
         }
         if (!riot) {
           a.fillStyle = '#c9ccd2';
           a.beginPath();
           a.ellipse(0.1, 1.215, 0.014, 0.019, 0, 0, 7);
           a.fill();
-          a.fillStyle = '#a3261f';
+          a.fillStyle = '#d0701f';
           a.beginPath();
           a.arc(0.1, 1.215, 0.007, 0, 7);
           a.fill();
         }
         for (const s of [-1, 1]) {
           const [x, y] = arm(0.13, 0.035);
-          a.fillStyle = '#7d1c1a';
+          a.fillStyle = '#b5561a';
           a.beginPath();
           a.ellipse(s * x, y, 0.022, 0.028, s * 0.5, 0, 7);
           a.fill();
@@ -681,7 +681,7 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
   const hd = mesh(headG(o.face, hat, o.locks || 0, lite), M, head);
   hd.position.y = 0.032;
   if (o.kid) head.scale.setScalar(1.17);
-  if (!light && !o.gear && TK === 'wool' && !(o.hat === 'scarf')) mesh(scarfG(), M, body);
+  if (!light && (!o.gear || o.gear === 'quiet') && TK === 'wool' && !(o.hat === 'scarf')) mesh(scarfG(), M, body);
   if (o.gear) {
     const q = mesh(gearG(o.gear), M, body);
     q.position.y = -0.98;
@@ -741,13 +741,13 @@ const backM = memo(() => {
   c.width = 512;
   c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#0d1220';
+  g.fillStyle = '#1c2321';
   g.fillRect(0, 0, 512, 128);
   g.font = '700 92px Arial, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#dfe3e4';
-  g.fillText('МІЛІЦЫЯ', 256, 69, 480);
+  g.fillText('ПАТРУЛЬ', 256, 69, 480);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
