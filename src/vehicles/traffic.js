@@ -87,7 +87,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
   const spread = (i, n, dir) => ((i + (dir > 0 ? 0.15 : 0.6)) / n) * (HI - LO) + LO;
   autos.cars.filter((o) => o.flow).forEach((o, i, L) => {
     const dir = i % 2 ? 1 : -1;
-    if (lite && i > 3) return;
+    if (lite && i > 5) return;
     all.push({
       o,
       dir,
@@ -413,6 +413,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       }
     }
   };
+  let mid = null, midT = 0; // где по улице сейчас игрок
   const drive = (c, dt) => {
     if (c.own) {
       own(c, dt);
@@ -511,6 +512,16 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       c.s = clamp(c.s, LO + 1, HI - 1);
       c.last = null;
     }
+    // проехал мимо и укатил: снова выезжает с дальнего конца, поэтому улица не пустеет
+    if (h && mid && (c.s - mid.s) * c.dir > 175 && (c.jump = (c.jump || 0) - dt) < 0) {
+      c.jump = 0.4 + Math.random() * 1.4;
+      const s = mid.s - c.dir * (165 + Math.random() * 25);
+      if (s > LO + 5 && s < HI - 5 && !all.some((e) => e !== c && e.dir === c.dir && Math.abs(e.s - s) < 19)) {
+        c.s = s;
+        c.v = c.max * 0.8;
+        c.off = c.lane;
+      }
+    }
     const q = at(c.s, c.dir, c.off);
     c.x = q.x;
     c.z = q.z;
@@ -549,6 +560,11 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       if (first && clock > 1) {
         first = false;
         crowd.filter((_, i) => i % 2 === 0).forEach(settle);
+      }
+      if ((midT -= dt) < 0) {
+        midT = 0.5;
+        const q = project(A.x, A.z);
+        mid = q.d < 170 ? q : null;
       }
       obstacles.length = 0;
       if (api.live()) obstacles.push({ x: A.x, z: A.z, r: api.mine() ? 1.4 : 0.45, me: true, o: api.mine() });

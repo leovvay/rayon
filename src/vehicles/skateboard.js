@@ -17,6 +17,16 @@ const HH = 1.45,
   F = { a: -3.6, b: -1.4, c: 1.4, d: 3.6, v0: -3.4, v1: -0.2, h: 0.62 },
   RAIL = { v: 2.4, u: 2.7, y: 0.4 },
   G0 = 10;
+export const PARK = {
+  X: SPOT.x,
+  Z: SPOT.z,
+  LIP,
+  FLAT: LIP - TT,
+  HH,
+  BASE,
+  RAIL: { u: RAIL.u, y: RAIL.y + BASE + 0.03 },
+  BOX: F,
+};
 // высота фигур над плитой, null за её краем
 export function rampAt(x, z) {
   const u = x - SPOT.x, v = z - SPOT.z, au = Math.abs(u);
