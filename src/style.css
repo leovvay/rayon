@@ -148,111 +148,16 @@ dd {
   color: #fff;
   touch-action: none;
 }
-#pad svg {
-  display: block;
-  width: 24px;
-  height: 24px;
-  margin: auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
 #pad button:active,
 #pad button[aria-pressed=true] {
   background: rgba(236,238,238,.88);
   color: #111;
-}
-#pad #tJump {
-  width: 70px;
-  height: 70px;
-  right: calc(var(--sr) + 26px);
-  bottom: calc(var(--sb) + 92px);
-}
-#pad #tJump svg {
-  width: 36px;
-  height: 36px;
-}
-#pad #tLow {
-  width: 58px;
-  height: 58px;
-  right: calc(var(--sr) + 88px);
-  bottom: calc(var(--sb) + 26px);
-}
-#pad #tLow svg {
-  width: 30px;
-  height: 30px;
-}
-#pad #tMenu {
-  left: calc(var(--sl) + 18px);
-  top: calc(var(--st) + 12px);
-}
-#pad #tHome {
-  left: calc(var(--sl) + 74px);
-  top: calc(var(--st) + 12px);
-}
-#pad #tHit {
-  width: 66px;
-  height: 66px;
-  right: calc(var(--sr) + 108px);
-  bottom: calc(var(--sb) + 98px);
-}
-#pad #tHit svg {
-  width: 36px;
-  height: 36px;
-}
-#pad #tAim {
-  display: none;
-  width: 50px;
-  height: 50px;
-  right: calc(var(--sr) + 186px);
-  bottom: calc(var(--sb) + 98px);
-}
-.gun:not(.ride) #pad #tAim {
-  display: block;
-}
-#pad #tItem {
-  width: 66px;
-  height: 34px;
-  border-radius: 17px;
-  font: 600 12px -apple-system, sans-serif;
-  right: calc(var(--sr) + 108px);
-  bottom: calc(var(--sb) + 172px);
-}
-#pad #tRot {
-  left: calc(var(--sl) + 130px);
-  top: calc(var(--st) + 12px);
-}
-#item {
-  position: fixed;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  font-size: 13px;
-  color: #dfe3e4;
-  text-shadow: 0 1px 5px #000;
-  pointer-events: none;
-  z-index: 1;
 }
 #item[data-k="0"],
 .touch #item,
 .ride #item,
 #start:not(.off) ~ #item {
   display: none;
-}
-#pad #tSpit {
-  width: 46px;
-  height: 46px;
-  right: calc(var(--sr) + 188px);
-  bottom: calc(var(--sb) + 26px);
-}
-#pad #tSwear {
-  width: 46px;
-  height: 46px;
-  right: calc(var(--sr) + 188px);
-  bottom: calc(var(--sb) + 172px);
 }
 #cash {
   position: fixed;
@@ -267,16 +172,7 @@ dd {
 #start:not(.off) ~ #cash {
   display: none;
 }
-.touch #cash {
-  left: calc(var(--sl) + 246px);
-  top: calc(var(--st) + 45px);
-}
-@media (orientation: portrait) {
-  html:not(.turn) .touch #cash {
-    left: calc(var(--sl) + 20px);
-    top: calc(var(--st) + 86px);
-  }
-}
+
 #hurt {
   position: fixed;
   inset: 0;
@@ -375,29 +271,6 @@ dd {
     bottom: calc(var(--sb) + 166px);
   }
 }
-.ride #pad #tSpit,
-.ride #pad #tSwear {
-  display: none;
-}
-#pad #tView {
-  right: calc(var(--sr) + 26px);
-  top: calc(var(--st) + 62px);
-}
-#pad #tFly {
-  right: calc(var(--sr) + 82px);
-  top: calc(var(--st) + 62px);
-}
-#pad #tBrake {
-  display: none;
-  width: 70px;
-  height: 70px;
-  right: calc(var(--sr) + 26px);
-  bottom: calc(var(--sb) + 60px);
-}
-#pad #tBrake svg {
-  width: 38px;
-  height: 38px;
-}
 .car #pad #tBrake {
   display: block;
 }
@@ -406,17 +279,6 @@ dd {
   right: 26px;
   bottom: 60px;
   transform: none;
-}
-.touch.car #start.off ~ #act {
-  bottom: calc(var(--sb) + 146px);
-  right: calc(var(--sr) + 26px);
-}
-.ride #pad #tJump,
-.ride #pad #tLow,
-.ride #pad #tFly,
-.ride #pad #tHit,
-.ride #pad #tItem {
-  display: none;
 }
 .board #pad #tJump,
 .board #pad #tLow {
@@ -450,25 +312,6 @@ dd {
   background: #ffd23c;
   transform-origin: 50% 100%;
 }
-#pad #tSkate {
-  right: calc(var(--sr) + 26px);
-  top: calc(var(--st) + 116px);
-}
-#stick {
-  position: fixed;
-  box-sizing: border-box;
-  width: 116px;
-  height: 116px;
-  margin: -58px;
-  left: calc(var(--sl) + 100px);
-  bottom: calc(var(--sb) + 96px);
-  border: 1.5px solid rgba(255,255,255,.38);
-  background: rgba(10,11,12,.22);
-  border-radius: 50%;
-  opacity: .6;
-  pointer-events: none;
-  z-index: 1;
-}
 #stick.on {
   opacity: 1;
 }
@@ -483,24 +326,6 @@ dd {
   height: 49px;
   border-radius: 50%;
   background: rgba(255,255,255,.5);
-}
-#stick b {
-  position: absolute;
-  left: 50%;
-  top: -62px;
-  width: 46px;
-  height: 46px;
-  margin-left: -23px;
-  box-sizing: border-box;
-  border: 1.5px solid rgba(255,255,255,.42);
-  border-radius: 50%;
-  background: rgba(10,11,12,.4);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 42px;
-  text-align: center;
-  opacity: 0;
 }
 #stick.on b,
 #stick.run b {
@@ -608,11 +433,6 @@ dd {
   padding: 12px;
   margin: -12px;
 }
-#pad #tBeam {
-  display: none;
-  right: calc(var(--sr) + 110px);
-  bottom: calc(var(--sb) + 72px);
-}
 .uaz #pad #tBeam {
   display: block;
 }
@@ -669,29 +489,8 @@ html:not(.gun) #cross::before {
     opacity: 0;
   }
 }
-#war {
-  position: fixed;
-  right: 18px;
-  top: 98px;
-  z-index: 1;
-  text-align: right;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity .4s;
-}
-#war.on {
-  opacity: 1;
-}
 #start:not(.off) ~ #war {
   display: none;
-}
-#war p {
-  margin: 0 0 7px;
-  font-size: 25px;
-  line-height: 1;
-  letter-spacing: 3px;
-  color: rgba(255,255,255,.28);
-  text-shadow: 0 1px 4px #000;
 }
 #war p b {
   color: #ffd23c;
@@ -704,20 +503,6 @@ html:not(.gun) #cross::before {
   to {
     color: rgba(255,210,60,.35);
   }
-}
-#war div {
-  width: 158px;
-  height: 7px;
-  margin-left: auto;
-  background: rgba(8,9,10,.62);
-}
-#war div i {
-  display: block;
-  height: 100%;
-  background: #6fbf5a;
-}
-#war div.low i {
-  background: #d6412c;
 }
 #map {
   position: fixed;
@@ -763,9 +548,6 @@ html:not(.gun) #cross::before {
   font: inherit;
   cursor: pointer;
 }
-.touch #radar {
-  pointer-events: auto;
-}
 #radar {
   position: fixed;
   left: clamp(20px, 3vw, 40px);
@@ -791,43 +573,11 @@ html:not(.gun) #cross::before {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
   pointer-events: none;
 }
-.touch #street {
-  left: 50%;
-  bottom: auto;
-  top: calc(var(--st) + 108px);
-  width: 160px;
-  margin-left: -80px;
-  text-align: center;
-  font-size: 12px;
-}
 #start:not(.off) ~ #street,
 .edit #street {
   display: none;
 }
-.touch #radar {
-  left: 50%;
-  margin-left: -48px;
-  top: calc(var(--st) + 8px);
-  bottom: auto;
-  width: 96px;
-  height: 96px;
-}
-.touch #war {
-  right: calc(var(--sr) + 150px);
-  top: calc(var(--st) + 14px);
-}
-.touch #war p {
-  font-size: 18px;
-}
-.touch #war div {
-  width: 104px;
-}
-@media (orientation: portrait) {
-  html:not(.turn) .touch #war {
-    right: calc(var(--sr) + 26px);
-    top: calc(var(--st) + 122px);
-  }
-}
+
 #fade {
   position: fixed;
   inset: 0;
@@ -967,183 +717,8 @@ html:not(.gun) #cross::before {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
-#pack {
-  position: fixed;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 4;
-  width: min(500px, 100vw);
-  box-sizing: border-box;
-  padding: calc(var(--st) + 16px) calc(var(--sr) + 20px) calc(var(--sb) + 14px) 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  background: rgba(12,13,14,.9);
-  color: #eceeee;
-  color-scheme: dark;
-}
 #pack[hidden] {
   display: none;
-}
-#pack .top,
-#pack .foot,
-#pack .act {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-#pack h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 22px;
-}
-#pack h3 {
-  margin: 18px 0 8px;
-  font-size: 14px;
-  font-weight: 500;
-  color: #b9bebf;
-}
-#pack .foot span {
-  font-size: 13px;
-  color: #b9bebf;
-}
-#pack .act {
-  min-height: 44px;
-  margin-top: 12px;
-  flex-wrap: wrap;
-}
-#pack .act strong {
-  flex: 1;
-}
-#pack button {
-  min-height: 40px;
-  border: 1px solid rgba(255,255,255,.24);
-  border-radius: 3px;
-  background: rgba(255,255,255,.05);
-  color: #eceeee;
-  font: inherit;
-  font-size: 14px;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-#pack button:disabled {
-  opacity: .4;
-  cursor: default;
-}
-#pack button.go {
-  background: #e0b45c;
-  border-color: #e0b45c;
-  color: #14110a;
-  font-weight: 600;
-}
-#pack button:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-#pack .scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  touch-action: pan-y;
-  padding: 3px;
-}
-#pack .wear {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-#pack .hand {
-  flex: none;
-  width: 126px;
-  text-align: center;
-  font-size: 13px;
-  color: #b9bebf;
-}
-#pack .hand .cell {
-  width: 126px;
-  margin-bottom: 4px;
-  border-color: #e0b45c;
-}
-#pack .belt {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
-}
-#pack .grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
-  gap: 6px;
-  border-radius: 3px;
-}
-#pack .grid p {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: #b9bebf;
-}
-#pack .cell {
-  position: relative;
-  aspect-ratio: 1;
-  min-height: 0;
-  box-sizing: border-box;
-  padding: 5px;
-  border: 1px solid rgba(255,255,255,.2);
-  border-radius: 3px;
-  background: rgba(255,255,255,.05);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: grab;
-}
-#pack .cell.none {
-  background: rgba(0,0,0,.18);
-  border-color: rgba(255,255,255,.1);
-  cursor: default;
-}
-#pack .cell.out {
-  cursor: default;
-  border-style: dashed;
-  padding: 11px;
-}
-#pack .cell[aria-pressed=true] {
-  background: rgba(255,255,255,.16);
-  border-color: #fff;
-}
-#pack .cell.off > :is(img, svg) {
-  opacity: .22;
-}
-#pack .cell.over {
-  outline: 2px solid #e0b45c;
-  outline-offset: 0;
-  background: rgba(224,180,92,.2);
-}
-#pack .grid.over {
-  outline: 1px solid rgba(224,180,92,.7);
-  outline-offset: 3px;
-}
-#pack .cell u {
-  position: absolute;
-  left: 5px;
-  top: 2px;
-  font-size: 12px;
-  text-decoration: none;
-  color: #b9bebf;
-}
-#pack :is(svg, img) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  -webkit-user-drag: none;
-}
-#pack .cell b {
-  position: absolute;
-  right: 5px;
-  bottom: 2px;
-  font-size: 13px;
-  text-shadow: 0 1px 3px #000;
 }
 #pack .ghost {
   position: absolute;
@@ -1201,23 +776,7 @@ html:not(.gun) #cross::before {
 .packed #pad {
   display: none;
 }
-#pad #tPack {
-  left: calc(var(--sl) + 18px);
-  top: calc(var(--st) + 68px);
-}
-.touch #start.off ~ #mic {
-  right: auto;
-  left: calc(var(--sl) + 74px);
-  top: calc(var(--st) + 76px);
-}
-@media (orientation: portrait) {
-  html:not(.turn) .touch #pad #tPack {
-    top: calc(var(--st) + 112px);
-  }
-  html:not(.turn) .touch #start.off ~ #mic {
-    top: calc(var(--st) + 120px);
-  }
-}
+
 #setup {
   position: fixed;
   z-index: 5;
@@ -1375,11 +934,6 @@ html:not(.gun) #cross::before {
 }
 html:not(.boss) dl .mine {
   display: none;
-}
-#pad #tGive {
-  display: none;
-  right: calc(var(--sr) + 138px);
-  top: calc(var(--st) + 62px);
 }
 .hunt #pad #tGive {
   display: block;
@@ -1554,36 +1108,39 @@ html:not(.boss) dl .mine {
   display: flex;
   gap: 6px;
 }
-@media (max-width: 760px) and (orientation: portrait) {
-  #edit .panel {
-    left: 0;
-    top: 44%;
-    width: auto;
-    padding: 12px 16px calc(var(--sb) + 10px);
-    gap: 9px;
-  }
-  #edit .chars {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-  }
-  #edit .chars button {
-    flex: none;
-  }
-  .edit #msg {
-    left: 50%;
-    width: 88vw;
-    text-align: center;
-  }
+
+.w760.up #edit .panel {
+  left: 0;
+  top: 44%;
+  width: auto;
+  padding: 12px 16px calc(var(--sb) + 10px);
+  gap: 9px;
 }
-@media (max-height: 520px) {
-  #edit .panel {
-    gap: 7px;
-    padding-top: 8px;
-  }
-  #edit button {
-    min-height: 36px;
-  }
+
+.w760.up #edit .chars {
+  flex-wrap: nowrap;
+  overflow-x: auto;
 }
+
+.w760.up #edit .chars button {
+  flex: none;
+}
+
+.w760.up.edit #msg {
+  left: 50%;
+  width: 88vw;
+  text-align: center;
+}
+
+.h520 #edit .panel {
+  gap: 7px;
+  padding-top: 8px;
+}
+
+.h520 #edit button {
+  min-height: 36px;
+}
+
 .turn body {
   position: fixed;
   left: 0;
@@ -1594,82 +1151,52 @@ html:not(.boss) dl .mine {
   transform: translateX(var(--th)) rotate(90deg);
   overflow: hidden;
 }
-.touch #start.off ~ #net {
-  left: calc(var(--sl) + 190px);
-  top: calc(var(--st) + 25px);
-}
 .touch #start.off ~ #snd {
   right: calc(var(--sr) + 26px);
   top: calc(var(--st) + 14px);
 }
-.touch #start.off ~ #osm {
-  left: 50%;
-  right: auto;
-  bottom: 5px;
-  transform: translateX(-50%);
-}
-.touch #start.off ~ #act {
-  left: auto;
-  right: calc(var(--sr) + 188px);
-  bottom: calc(var(--sb) + 106px);
-  transform: none;
-  padding: 13px 20px;
-  border-radius: 26px;
-  border-width: 1.5px;
-  font-weight: 600;
-}
 .touch #start.off ~ #lift {
   bottom: 22px;
 }
-.touch #start.off ~ #msg {
+
+.h520 #start h1 {
+  font-size: 52px;
+}
+
+.h520 .touch #start dl {
+  max-width: calc(100vw - 440px);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.h520 #go {
+  margin-bottom: 12px;
+}
+
+.h520 #who {
+  bottom: 34px;
+  gap: 8px;
+}
+
+.tall #who {
+  left: 24px;
+  right: 24px;
+  top: 104px;
   bottom: auto;
-  top: 22%;
+  width: auto;
 }
-@media (orientation: portrait) {
-  html:not(.turn) .touch #start.off ~ #act {
-    right: calc(var(--sr) + 26px);
-    bottom: calc(var(--sb) + 222px);
-  }
-  html:not(.turn) .touch #start.off ~ #net {
-    left: calc(var(--sl) + 20px);
-    top: calc(var(--st) + 66px);
-  }
+
+.tall #start h1 {
+  font-size: 40px;
 }
-@media (max-height: 520px) {
-  #start h1 {
-    font-size: 52px;
-  }
-  .touch #start dl {
-    max-width: calc(100vw - 440px);
-    font-size: 13px;
-    line-height: 1.35;
-  }
-  #go {
-    margin-bottom: 12px;
-  }
-  #who {
-    bottom: 34px;
-    gap: 8px;
-  }
+
+.tall #start dl {
+  font-size: 13px;
+  line-height: 1.4;
+  max-height: calc(100vh - 560px);
+  overflow: hidden;
 }
-@media (max-width: 760px) and (min-height: 521px) {
-  #who {
-    left: 24px;
-    right: 24px;
-    top: 104px;
-    bottom: auto;
-    width: auto;
-  }
-  #start h1 {
-    font-size: 40px;
-  }
-  #start dl {
-    font-size: 13px;
-    line-height: 1.4;
-    max-height: calc(100vh - 560px);
-    overflow: hidden;
-  }
-}
+
 :root {
   --hb: 118px;
 }
@@ -1772,7 +1299,6 @@ html:not(.boss) dl .mine {
 .hub #setup .done {
   display: none;
 }
-.hub #pack,
 .pane {
   position: fixed;
   left: 0;
@@ -1786,20 +1312,6 @@ html:not(.boss) dl .mine {
     72px));
   background: rgba(12,13,14,.84);
   color: #eceeee;
-}
-#pack .scroll {
-  max-width: 1180px;
-}
-@media (min-width: 860px) {
-  #pack .scroll {
-    display: grid;
-    grid-template-columns: 1.25fr 1fr;
-    gap: 44px;
-    align-content: start;
-  }
-  #pack .scroll h3:first-child {
-    margin-top: 0;
-  }
 }
 .pane {
   display: grid;
@@ -1927,7 +1439,7 @@ html:not(.boss) dl .mine {
   transform: translateX(-50%);
   z-index: 5;
   box-sizing: border-box;
-  width: min(480px, calc(100% - 32px));
+  width: min(600px, calc(100% - 32px));
   max-height: 70vh;
   display: flex;
   flex-direction: column;
@@ -2016,6 +1528,35 @@ html:not(.boss) dl .mine {
 .pane .rows .people button[aria-pressed=true] {
   background: #a5261f;
   color: #fff;
+}
+.rows .people .vol {
+  display: flex;
+  align-items: center;
+}
+.rows .people .vol u {
+  width: 50px;
+  text-align: center;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+#players .vol button,
+.pane .rows .people .vol button {
+  width: 38px;
+  font-size: 18px;
+  line-height: 1;
+}
+.touch #players .vol button {
+  width: 44px;
+}
+.tall #players .rows .people p,
+.tall .pane .rows .people p {
+  flex-wrap: wrap;
+}
+.tall .rows .people b {
+  flex: 1 0 45%;
+}
+.tall .rows .people .vol {
+  flex: 1;
 }
 #players .none,
 #players .foot p {
@@ -2137,11 +1678,6 @@ html:not(.boss) dl .mine {
 #start:not(.off) ~ #goal {
   display: none;
 }
-.touch #goal {
-  top: calc(var(--st) + 78px);
-  font-size: 13px;
-  max-width: 40vw;
-}
 #passed {
   position: fixed;
   left: 0;
@@ -2187,54 +1723,38 @@ html:not(.boss) dl .mine {
     opacity: 0;
   }
 }
-@media (max-width: 760px) {
-  .pane {
-    grid-template-columns: 1fr;
-    gap: 20px;
-    overflow-y: auto;
-    align-content: start;
-  }
-  .pane > div {
-    overflow: visible;
-  }
-}
-@media (max-height: 520px) {
-  :root {
-    --hb: 92px;
-  }
-  #hub {
-    padding-top: calc(var(--st) + 8px);
-  }
-  #hub h2 {
-    font-size: 20px;
-  }
-  #hub nav button {
-    height: 38px;
-    font-size: 14px;
-  }
-  .hub #pack,
-  .pane {
-    padding-top: 14px;
-  }
-  .pane h2 {
-    font-size: 21px;
-  }
+
+.tall .pane {
+  grid-template-columns: 1fr;
+  gap: 20px;
+  overflow-y: auto;
+  align-content: start;
 }
 
-/* телефон на боку: карта чуть правее счёта, задание и сообщения строго под картой */
-@media (max-height: 520px) and (orientation: landscape) {
-  .touch #start.off ~ #radar {
-    margin-left: 46px;
-  }
-  .touch #start.off ~ #street {
-    margin-left: 14px;
-  }
-  .touch #start.off ~ #goal {
-    top: 128px;
-  }
-  .touch #start.off ~ #msg {
-    top: 170px;
-  }
+.tall .pane > div {
+  overflow: visible;
+  min-height: auto;
+}
+
+.h520 #hub {
+  padding-top: calc(var(--st) + 8px);
+}
+
+.h520 #hub h2 {
+  font-size: 20px;
+}
+
+.h520 #hub nav button {
+  height: 38px;
+  font-size: 14px;
+}
+
+.h520 .pane {
+  padding-top: 14px;
+}
+
+.h520 .pane h2 {
+  font-size: 21px;
 }
 
 /* телефон */
@@ -2453,54 +1973,23 @@ html:not(.boss) dl .mine {
   font-size: 13px;
 }
 /* низкий экран: телефон шире и ниже, все значки видны без прокрутки */
-@media (max-height: 430px) {
-  .touch #phone {
-    width: 300px;
-    bottom: calc(var(--sb) + 10px);
-    max-height: calc(100% - 20px);
-  }
-  .touch #phone .body.grid {
-    grid-template-columns: repeat(4, 1fr);
-    align-content: start;
-    padding: 4px 6px;
-  }
-  .touch #phone .grid button {
-    padding: 8px 0 7px;
-  }
+
+.h430 .touch #phone {
+  width: 300px;
+  bottom: calc(var(--sb) + 10px);
+  max-height: calc(100% - 20px);
 }
-/* и карманы: ячейки меньше, вещи и сборка рядом */
-@media (max-height: 430px) and (min-width: 640px) {
-  #pack {
-    padding-top: 12px;
-    padding-bottom: calc(var(--sb) + 8px);
-  }
-  #pack .scroll {
-    display: grid;
-    grid-template-columns: 1.25fr 1fr;
-    gap: 22px;
-    align-content: start;
-  }
-  #pack .scroll h3 {
-    margin: 8px 0 6px;
-  }
-  #pack .scroll h3:first-child {
-    margin-top: 0;
-  }
-  #pack .hand,
-  #pack .hand .cell {
-    width: 84px;
-  }
-  #pack .belt,
-  #pack .grid {
-    gap: 4px;
-  }
-  #pack .grid {
-    grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
-  }
-  #pack .act {
-    margin-top: 6px;
-  }
+
+.h430 .touch #phone .body.grid {
+  grid-template-columns: repeat(4, 1fr);
+  align-content: start;
+  padding: 4px 6px;
 }
+
+.h430 .touch #phone .grid button {
+  padding: 8px 0 7px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #phone {
     transition: none;
@@ -2509,50 +1998,17 @@ html:not(.boss) dl .mine {
     animation: none;
   }
 }
-@media (orientation: landscape) {
-  .touch #start.off ~ #net {
-    left: calc(var(--sl) + 246px);
-    top: calc(var(--st) + 20px);
-  }
-}
-.turn .touch #start.off ~ #net {
-  left: calc(var(--sl) + 246px);
-  top: calc(var(--st) + 20px);
-}
+
 .touch #bal {
   top: auto;
   bottom: calc(var(--sb) + 40px);
   transform: scale(.75);
-}
-.touch #cash {
-  font-size: 12px;
-}
-/* телефон боком, а браузер съел верх: кнопки справа поднимаются, чтобы не лезть на бег */
-@media (max-height: 350px) {
-  #pad #tView,
-  #pad #tFly {
-    top: calc(var(--st) + 12px);
-  }
-  #pad #tSkate {
-    right: calc(var(--sr) + 138px);
-    top: calc(var(--st) + 12px);
-  }
-  #pad #tGive {
-    right: calc(var(--sr) + 26px);
-    top: calc(var(--st) + 66px);
-  }
 }
 
 /* ── оружейный ── */
 #armory[hidden],
 #war .vest[hidden] {
   display: none;
-}
-#war .vest {
-  margin-top: 4px;
-}
-#war .vest i {
-  background: #6f9fd0;
 }
 #armory {
   position: fixed;
@@ -2692,60 +2148,69 @@ html:not(.boss) dl .mine {
   margin: 12px 0 0;
   color: #eceeee;
 }
-@media (max-height: 480px) {
-  #armory {
-    grid-template-columns: minmax(230px, .9fr) minmax(0, 1.2fr);
-    gap: 8px 20px;
-    padding-top: calc(var(--st) + 10px);
-    padding-bottom: calc(var(--sb) + 8px);
-  }
-  #armory h2,
-  #armory h3 {
-    font-size: 21px;
-  }
-  #armory h3 {
-    margin: 2px 0 0;
-  }
-  #armory .gun {
-    grid-template-columns: 78px 1fr auto;
-    min-height: 46px;
-    gap: 8px;
-    font-size: 14px;
-  }
-  #armory .gun .pic {
-    width: 78px;
-    height: 34px;
-  }
-  #armory .info .pic {
-    max-height: 92px;
-  }
-  #armory .info p {
-    margin: 3px 0 5px;
-    font-size: 13px;
-    line-height: 1.3;
-  }
-  #armory .bar {
-    margin: 3px 0;
-    font-size: 12px;
-    grid-template-columns: 76px 1fr;
-  }
-  #armory .go {
-    margin-top: 6px;
-    min-height: 44px;
-  }
+
+.h480 #armory {
+  grid-template-columns: minmax(230px, .9fr) minmax(0, 1.2fr);
+  gap: 8px 20px;
+  padding-top: calc(var(--st) + 10px);
+  padding-bottom: calc(var(--sb) + 8px);
 }
-@media (max-width: 640px) and (orientation: portrait) {
-  #armory {
-    grid-template: auto auto minmax(0, 1fr) / 1fr;
-  }
-  #armory .info {
-    order: 1;
-    overflow: visible;
-  }
-  #armory .list {
-    order: 2;
-  }
+
+.h480 #armory h2,
+.h480 #armory h3 {
+  font-size: 21px;
 }
+
+.h480 #armory h3 {
+  margin: 2px 0 0;
+}
+
+.h480 #armory .gun {
+  grid-template-columns: 78px 1fr auto;
+  min-height: 46px;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.h480 #armory .gun .pic {
+  width: 78px;
+  height: 34px;
+}
+
+.h480 #armory .info .pic {
+  max-height: 92px;
+}
+
+.h480 #armory .info p {
+  margin: 3px 0 5px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.h480 #armory .bar {
+  margin: 3px 0;
+  font-size: 12px;
+  grid-template-columns: 76px 1fr;
+}
+
+.h480 #armory .go {
+  margin-top: 6px;
+  min-height: 44px;
+}
+
+.w640.up #armory {
+  grid-template: auto auto minmax(0, 1fr) / 1fr;
+}
+
+.w640.up #armory .info {
+  order: 1;
+  overflow: visible;
+}
+
+.w640.up #armory .list {
+  order: 2;
+}
+
 /* оптика СВД: чёрное поле, круг и сетка */
 #scope {
   position: fixed;
@@ -2766,4 +2231,1038 @@ html:not(.boss) dl .mine {
 }
 .aimed #cross {
   visibility: hidden;
+}
+
+/* ── экран как в PUBG: пальцам кнопки по дуге, посередине снизу стволы и здоровье, карта справа сверху ── */
+#item {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  z-index: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: #f1f3f3;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+}
+#item[data-k="0"],
+.touch #item,
+.ride #item,
+#start:not(.off) ~ #item {
+  display: none;
+}
+#war {
+  pointer-events: none;
+}
+#war p {
+  position: fixed;
+  z-index: 1;
+  right: 18px;
+  top: 98px;
+  margin: 0;
+  font-size: 25px;
+  line-height: 1;
+  letter-spacing: 3px;
+  color: rgba(255,255,255,.28);
+  text-shadow: 0 1px 4px #000;
+}
+#war div {
+  position: fixed;
+  z-index: 1;
+  left: 50%;
+  bottom: 16px;
+  width: 270px;
+  height: 9px;
+  margin-left: -135px;
+  background: rgba(8,9,10,.55);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.28);
+}
+#war .vest {
+  bottom: 27px;
+  height: 3px;
+  box-shadow: none;
+}
+#war div i {
+  display: block;
+  height: 100%;
+  background: #f0f2f2;
+}
+#war div.low i {
+  background: #d6412c;
+}
+#war .vest i {
+  background: #6f9fd0;
+}
+.car #war div {
+  opacity: .5;
+}
+.touch #war div {
+  width: 190px;
+  height: 6px;
+  margin-left: -95px;
+  bottom: calc(var(--sb) + 8px);
+}
+.touch #war .vest {
+  height: 3px;
+  bottom: calc(var(--sb) + 16px);
+}
+.touch #war p {
+  right: calc(var(--sr) + 122px);
+  top: calc(var(--st) + 90px);
+  font-size: 17px;
+}
+.touch {
+  --up: 0px;
+}
+@media (orientation: portrait) {
+  html:not(.turn) .touch {
+    --up: 78px;
+  }
+}
+/* место кнопки: --r --l --t --b, размер --s; сдвиг и размер из настройки: --dx --dy --k --o */
+#pad button,
+#gunbar,
+#stick:not(.on),
+.touch #radar,
+.touch #act {
+  translate: var(--dx, 0) var(--dy, 0);
+  scale: var(--k, 1);
+  opacity: var(--o, 1);
+}
+#pad button {
+  width: var(--s, 38px);
+  height: var(--s, 38px);
+  background: rgba(12,13,14,.38);
+  border-color: rgba(255,255,255,.34);
+}
+#pad svg {
+  display: block;
+  width: 56%;
+  height: 56%;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam) {
+  right: calc(var(--sr) + var(--r));
+  bottom: calc(var(--sb) + var(--b) + var(--up));
+}
+#pad :is(#tMenu, #tView, #tPhone, #tSkate, #tFly, #tGive) {
+  right: calc(var(--sr) + var(--r));
+  top: calc(var(--st) + var(--t, 12px));
+}
+#pad #tHit {
+  --s: 74px;
+  --r: 88px;
+  --b: 62px;
+  background: rgba(12,13,14,.5);
+}
+#pad #tHit2 {
+  --s: 50px;
+  --b: 176px;
+  right: auto;
+  left: calc(var(--sl) + 22px);
+}
+#pad #tJump {
+  --s: 56px;
+  --r: 18px;
+  --b: 94px;
+}
+#pad #tLow {
+  --s: 52px;
+  --r: 22px;
+  --b: 24px;
+}
+#pad #tAim {
+  --s: 52px;
+  --r: 22px;
+  --b: 162px;
+}
+#pad #tLoad {
+  --s: 44px;
+  --r: 172px;
+  --b: 20px;
+}
+#pad #tSwear {
+  --s: 42px;
+  --r: 174px;
+  --b: 76px;
+}
+#pad #tSpit {
+  --s: 42px;
+  --r: 156px;
+  --b: 130px;
+}
+#pad #tBrake {
+  --s: 76px;
+  --r: 26px;
+  --b: 40px;
+}
+#pad #tBeam {
+  --s: 50px;
+  --r: 118px;
+  --b: 52px;
+}
+#pad #tMenu {
+  --r: 122px;
+}
+#pad #tView {
+  --r: 166px;
+}
+#pad #tPhone {
+  --r: 210px;
+}
+#pad #tSkate {
+  --r: 254px;
+}
+#pad #tFly {
+  --r: 298px;
+}
+#pad #tGive {
+  --r: 342px;
+}
+#pad :is(#tHome, #tRot) {
+  left: calc(var(--sl) + var(--l));
+  top: calc(var(--st) + 50px);
+}
+#pad #tHome {
+  --l: 14px;
+}
+#pad #tRot {
+  --l: 58px;
+}
+#pad #tPack {
+  --s: 44px;
+  left: calc(50% - 150px);
+  bottom: calc(var(--sb) + 20px);
+  border-radius: 6px;
+}
+#pad :is(#tHit2, #tAim, #tLoad, #tBrake, #tBeam, #tGive),
+#pad .shot,
+.gun #pad .fist,
+.ride #pad :is(#tHit, #tJump, #tLow, #tFly, #tSpit, #tSwear) {
+  display: none;
+}
+.gun:not(.ride) #pad :is(#tHit2, #tAim, #tLoad),
+.gun #pad .shot,
+.car #pad #tBrake,
+.uaz #pad #tBeam,
+.hunt #pad #tGive,
+.board #pad :is(#tJump, #tLow) {
+  display: block;
+}
+.nofire2 #pad #tHit2 {
+  display: none;
+}
+#stick {
+  position: fixed;
+  box-sizing: border-box;
+  width: 116px;
+  height: 116px;
+  margin: -58px;
+  left: calc(var(--sl) + 100px);
+  bottom: calc(var(--sb) + 92px + var(--up, 0px));
+  border: 1.5px solid rgba(255,255,255,.34);
+  background: rgba(10,11,12,.2);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 1;
+}
+#stick b {
+  position: absolute;
+  left: 50%;
+  top: -56px;
+  width: 42px;
+  height: 42px;
+  margin-left: -21px;
+  box-sizing: border-box;
+  border: 1.5px solid rgba(255,255,255,.42);
+  border-radius: 50%;
+  background: rgba(10,11,12,.4);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 38px;
+  text-align: center;
+  opacity: 0;
+}
+/* полоса стволов */
+#gunbar {
+  display: none;
+}
+.touch #start.off ~ #gunbar {
+  position: fixed;
+  z-index: 1;
+  left: 50%;
+  bottom: calc(var(--sb) + 20px);
+  width: 196px;
+  margin-left: -98px;
+  display: flex;
+  gap: 4px;
+}
+#gunbar button {
+  position: relative;
+  flex: 1;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1.5px solid rgba(255,255,255,.3);
+  border-radius: 6px;
+  background: rgba(12,13,14,.4);
+  color: #fff;
+  font: inherit;
+  touch-action: none;
+}
+#gunbar button[aria-pressed=true] {
+  background: rgba(12,13,14,.62);
+  border-color: #fff;
+}
+#gunbar :is(img, svg) {
+  position: absolute;
+  left: 4px;
+  top: 3px;
+  width: calc(100% - 8px);
+  height: 27px;
+  object-fit: contain;
+  pointer-events: none;
+}
+#gunbar button:not([aria-pressed=true]) :is(img, svg) {
+  opacity: .72;
+}
+#gunbar img.long {
+  filter: drop-shadow(0 0 1px rgba(255,255,255,.8)) brightness(1.3);
+}
+#gunbar b {
+  position: absolute;
+  right: 6px;
+  bottom: 1px;
+  font-size: 14px;
+  line-height: 1.1;
+  text-shadow: 0 1px 3px #000;
+}
+#gunbar b small {
+  font-size: 11px;
+  font-weight: 500;
+  color: #c9cdce;
+}
+#gunbar .side {
+  position: absolute;
+  flex: none;
+  left: calc(100% + 6px);
+  bottom: 0;
+  width: 44px;
+}
+#gunbar .heal {
+  left: 0;
+  bottom: 50px;
+}
+#gunbar [hidden] {
+  display: none;
+}
+:is(.ride, .talking, .packed, .hub, .edit, .setup) #start.off ~ #gunbar {
+  display: none;
+}
+.touch #radar {
+  left: auto;
+  bottom: auto;
+  right: calc(var(--sr) + 14px);
+  top: calc(var(--st) + 8px);
+  width: 94px;
+  height: 94px;
+  pointer-events: auto;
+}
+.touch #street {
+  left: auto;
+  bottom: auto;
+  right: calc(var(--sr) + 11px);
+  top: calc(var(--st) + 104px);
+  width: 100px;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.1;
+}
+.touch #start.off ~ #mic {
+  right: calc(var(--sr) + 122px);
+  top: calc(var(--st) + 56px);
+  font-size: 12px;
+  padding: 5px 9px;
+}
+.touch #start.off ~ #net {
+  left: calc(var(--sl) + 16px);
+  top: calc(var(--st) + 10px);
+}
+.touch #start.off ~ #cash {
+  left: calc(var(--sl) + 16px);
+  top: calc(var(--st) + 28px);
+}
+.touch #start.off ~ #osm {
+  left: calc(var(--sl) + 14px);
+  right: auto;
+  bottom: 3px;
+  font-size: 9px;
+}
+.touch #start.off ~ #act {
+  left: auto;
+  right: calc(var(--sr) + 226px);
+  bottom: calc(var(--sb) + 84px + var(--up));
+  transform: none;
+  padding: 12px 18px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.touch.car #start.off ~ #act,
+.car .touch #start.off ~ #act {
+  bottom: calc(var(--sb) + 136px + var(--up));
+  right: calc(var(--sr) + 26px);
+}
+.touch #goal {
+  top: calc(var(--st) + 92px);
+  font-size: 13px;
+  max-width: 34vw;
+}
+.touch #start.off ~ #msg {
+  bottom: auto;
+  top: calc(var(--st) + 132px);
+}
+@media (orientation: portrait) {
+  html:not(.turn) .touch #start.off ~ :is(#net, #cash) {
+    margin-top: 118px;
+  }
+  html:not(.turn) .touch #pad :is(#tHome, #tRot) {
+    margin-top: 118px;
+  }
+  html:not(.turn) .touch #start.off ~ #act {
+    right: calc(var(--sr) + 26px);
+    bottom: calc(var(--sb) + 300px);
+  }
+  html:not(.turn) .touch #goal {
+    top: calc(var(--st) + 210px);
+    max-width: 80vw;
+  }
+  html:not(.turn) .touch #start.off ~ #msg {
+    top: 38%;
+  }
+}
+
+/* ── настройка кнопок ── */
+#padedit[hidden] {
+  display: none;
+}
+#padedit {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  touch-action: none;
+  background: rgba(8,9,10,.45);
+}
+#padedit .bar {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--st) + 112px);
+  transform: translateX(-50%);
+  width: min(330px, 86vw);
+  box-sizing: border-box;
+  padding: 10px 14px 12px;
+  background: rgba(14,15,16,.93);
+  color: #eceeee;
+  border-radius: 6px;
+  font-size: 14px;
+}
+#padedit .bar.low {
+  top: calc(var(--st) + 8px);
+}
+#padedit strong {
+  display: block;
+  min-height: 20px;
+  margin-bottom: 4px;
+}
+#padedit label {
+  display: grid;
+  grid-template-columns: 92px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+}
+#padedit label b {
+  text-align: right;
+  font-weight: 500;
+}
+#padedit input {
+  width: 100%;
+  margin: 0;
+  accent-color: #e0b45c;
+  touch-action: none;
+}
+#padedit .btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+#padedit .btns button {
+  min-height: 42px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(255,255,255,.1);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+#padedit .btns .go {
+  background: #e0b45c;
+  color: #14110a;
+  font-weight: 700;
+}
+#padedit .frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 2px solid #e0b45c;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.padedit #pad button,
+.padedit #start.off ~ #act {
+  display: block !important;
+  visibility: visible !important;
+}
+.padedit.padfoot #pad :is(#tBrake, #tBeam),
+.padedit.padcar #pad :is(#tHit, #tHit2, #tAim, #tLoad, #tJump, #tLow, #tSpit, #tSwear, #tFly, #tSkate),
+.padedit.padcar #start.off ~ #gunbar {
+  display: none !important;
+}
+.padedit.padfoot #start.off ~ #gunbar {
+  display: flex !important;
+}
+
+/* ── инвентарь как в PUBG: рядом, рюкзак, сам, стволы ── */
+#pack {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--hb);
+  bottom: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(180px, 230px) minmax(230px, 310px) minmax(180px, 1fr) minmax(300px, 400px);
+  gap: 3px;
+  padding: 3px calc(var(--sr) + clamp(16px, 5vw, 72px)) calc(var(--sb) + 16px) calc(var(--sl) + clamp(16px, 5vw, 72px));
+  background: linear-gradient(90deg, rgba(10,11,12,.72), rgba(10,11,12,.3) 45%, rgba(10,11,12,.3) 65%,
+    rgba(10,11,12,.72));
+  color: #eceeee;
+  color-scheme: dark;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#pack section {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+#pack :is(.near, .bag, .guns) {
+  background: rgba(12,13,14,.72);
+  padding: 12px;
+}
+#pack h3 {
+  margin: 0;
+  height: 36px;
+  line-height: 36px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#pack p {
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #b9bebf;
+}
+#pack .list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+  margin-top: 8px;
+  scrollbar-width: thin;
+}
+#pack button {
+  min-height: 38px;
+  border: 0;
+  border-radius: 0;
+  background: rgba(255,255,255,.1);
+  color: #eceeee;
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+#pack button:hover {
+  background: rgba(255,255,255,.18);
+}
+#pack button:disabled {
+  opacity: .4;
+  cursor: default;
+}
+#pack button.go {
+  background: #e0b45c;
+  color: #14110a;
+  font-weight: 600;
+}
+#pack button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+#pack .tabs {
+  display: flex;
+  gap: 3px;
+}
+#pack .tabs button {
+  flex: 1;
+  height: 36px;
+  min-height: 0;
+  font-weight: 600;
+}
+#pack .tabs button[aria-pressed=true] {
+  background: #eceeee;
+  color: #101112;
+}
+#pack button.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 48px;
+  margin-bottom: 3px;
+  padding: 0 12px 0 0;
+  background: rgba(255,255,255,.06);
+  text-align: left;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.turn #pack :is(.list, button.line) {
+  touch-action: pan-x;
+}
+#pack .line i {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  box-sizing: border-box;
+  padding: 6px;
+  background: rgba(255,255,255,.07);
+}
+#pack .line span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#pack .line b {
+  font-size: 15px;
+}
+#pack button.line:hover {
+  background: rgba(255,255,255,.13);
+}
+#pack button.line[aria-pressed=true] {
+  background: rgba(255,255,255,.24);
+}
+#pack .act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-height: 38px;
+  margin-top: 8px;
+}
+#pack .act button {
+  flex: 1 0 auto;
+}
+#pack :is(svg, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+#pack .me {
+  justify-content: flex-end;
+  gap: 5px;
+  padding: 0 14px 4px;
+  touch-action: none;
+  cursor: ew-resize;
+}
+#pack .life {
+  display: grid;
+  grid-template-columns: 70px 1fr 30px;
+  align-items: center;
+  gap: 8px;
+  max-width: 330px;
+  width: 100%;
+  margin: 0 auto;
+  font-size: 13px;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+#pack .life i {
+  height: 8px;
+  background: rgba(8,9,10,.6);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.28);
+}
+#pack .life b {
+  display: block;
+  height: 100%;
+  background: #f0f2f2;
+}
+#pack .life.low b {
+  background: #d6412c;
+}
+#pack .life.vest b {
+  background: #6f9fd0;
+}
+#pack .life em {
+  font-style: normal;
+  text-align: right;
+}
+#pack .foot {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 6px;
+}
+#pack .foot button {
+  background: rgba(12,13,14,.72);
+}
+#pack .foot button.go {
+  background: #e0b45c;
+}
+#pack .guns {
+  overflow-y: auto;
+  gap: 10px;
+}
+#pack .big {
+  flex: 1 1 0;
+  min-height: 288px;
+  display: grid;
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  max-height: 560px;
+}
+#pack .small {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+#pack :is(.gun, .cell) {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  padding: 5px;
+  background: rgba(255,255,255,.07);
+  border: 1px solid rgba(255,255,255,.12);
+  box-sizing: border-box;
+  touch-action: none;
+  cursor: grab;
+}
+#pack .cell {
+  aspect-ratio: 1.15;
+}
+#pack .gun {
+  padding: 22px 80px 8px 34px;
+}
+#pack :is(.gun, .cell).none {
+  background: rgba(0,0,0,.2);
+  cursor: default;
+}
+#pack .held {
+  border-color: #e0b45c;
+  background: rgba(224,180,92,.14);
+}
+#pack :is(.gun, .cell)[aria-pressed=true] {
+  background: rgba(255,255,255,.24);
+}
+#pack .off > :is(img, svg) {
+  opacity: .22;
+}
+#pack .long {
+  filter: drop-shadow(0 0 1px rgba(255,255,255,.75)) brightness(1.35);
+}
+#pack u {
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  color: #b9bebf;
+}
+#pack .gun span {
+  position: absolute;
+  left: 34px;
+  top: 4px;
+  font-size: 13px;
+}
+#pack .gun b {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+  font-size: 19px;
+}
+#pack .gun small {
+  font-size: 13px;
+  font-weight: 500;
+  color: #b9bebf;
+}
+#pack .cell b {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  font-size: 13px;
+  text-shadow: 0 1px 3px #000;
+}
+#pack .cell small {
+  display: none;
+}
+#pack .over {
+  outline: 2px solid #e0b45c;
+  outline-offset: -2px;
+}
+
+.h640 #pack .gun {
+  padding-top: 6px;
+}
+
+.h640 #pack .gun span {
+  top: auto;
+  bottom: 4px;
+  left: 8px;
+  font-size: 11px;
+  text-shadow: 0 1px 3px #000;
+}
+
+/* телефон боком: шапка меню в одну строку, всё влезает под пальцы */
+
+:root.h520 {
+  --hb: calc(var(--st) + 42px);
+}
+
+.h520 #hub {
+  flex-direction: row-reverse;
+  align-items: stretch;
+  gap: 8px;
+  padding: var(--st) calc(var(--sr) + 10px) 0 calc(var(--sl) + 10px);
+}
+
+.h520 #hub h2 {
+  display: none;
+}
+
+.h520 #hub .head {
+  flex: none;
+  gap: 10px;
+}
+
+.h520 #hub p {
+  font-size: 12px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h520 #hub nav {
+  flex: 1;
+  min-width: 0;
+}
+
+.h520 #hub nav button {
+  height: 42px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+.h520 #hub .x {
+  min-height: 34px;
+}
+
+.h520 #pack {
+  grid-template-columns: minmax(104px, 150px) minmax(156px, 220px) minmax(120px, 1fr) minmax(206px, 270px);
+  padding: 3px calc(var(--sr) + 10px) calc(var(--sb) + 6px) calc(var(--sl) + 10px);
+}
+
+.h520 #pack :is(.near, .bag, .guns) {
+  padding: 6px;
+}
+
+.h520 #pack h3,
+.h520 #pack .tabs button {
+  height: 32px;
+  line-height: 32px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+.h520 #pack .list {
+  margin-top: 5px;
+}
+
+.h520 #pack p {
+  font-size: 12px;
+}
+
+.h520 #pack button.line {
+  height: 40px;
+  gap: 7px;
+  padding-right: 8px;
+  font-size: 13px;
+}
+
+.h520 #pack .line i {
+  width: 40px;
+  height: 40px;
+  padding: 4px;
+}
+
+.h520 #pack .act {
+  margin-top: 5px;
+}
+
+.h520 #pack :is(.act, .foot) button {
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.h520 #pack .me {
+  padding: 0 6px 0;
+  gap: 3px;
+}
+
+.h520 #pack .life {
+  grid-template-columns: 54px 1fr;
+  font-size: 11px;
+  gap: 5px;
+}
+
+.h520 #pack .life em {
+  display: none;
+}
+
+.h520 #pack .life i {
+  height: 5px;
+}
+
+.h520 #pack .foot {
+  margin-top: 2px;
+}
+
+.h520 #pack .guns {
+  gap: 4px;
+}
+
+.h520 #pack .big {
+  grid-template: repeat(2, minmax(0, 1.15fr)) minmax(0, 1fr) / repeat(3, 1fr);
+  min-height: 168px;
+  gap: 3px;
+}
+
+.h520 #pack .gun:nth-child(-n+2) {
+  grid-column: 1 / -1;
+}
+
+.h520 #pack .gun {
+  padding: 5px 64px 5px 24px;
+}
+
+.h520 #pack .gun:nth-child(n+3) {
+  padding: 4px 6px 14px;
+}
+
+.h520 #pack .gun:nth-child(n+3) span {
+  display: none;
+}
+
+.h520 #pack .gun b {
+  right: 7px;
+  bottom: 3px;
+  font-size: 14px;
+}
+
+.h520 #pack .gun small {
+  font-size: 11px;
+}
+
+.h520 #pack u {
+  left: 5px;
+  top: 2px;
+  font-size: 11px;
+}
+
+.h520 #pack .small {
+  gap: 3px;
+}
+
+.h520 #pack .cell {
+  padding: 3px;
+  aspect-ratio: 1.4;
+}
+
+.h520 #pack .cell b {
+  font-size: 11px;
+  right: 4px;
+}
+
+.h520 #pack .row {
+  gap: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.h520 #pack .row small {
+  display: none;
+}
+
+/* телефон стоя */
+
+.tall #pack {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  padding-inline: 8px;
+}
+
+.tall #pack .me {
+  order: -2;
+}
+
+.tall #pack .guns {
+  order: -1;
+}
+
+.tall #pack .gun {
+  padding: 5px 58px 16px 22px;
+}
+
+.tall #pack .gun b {
+  font-size: 14px;
+  right: 6px;
+}
+
+/* раскладка кнопок: пустую подсказку тоже видно */
+.padedit #start.off ~ #act:not(.on) span::before {
+  content: 'действие';
+}
+
+.hub #start.off ~ #msg {
+  z-index: 9;
+  top: calc(var(--hb) + 10px);
+  bottom: auto;
+  left: 57%;
 }
