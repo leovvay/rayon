@@ -306,7 +306,7 @@ export function makeMedics({ scene, autos, life, world, nav, talk, say, api }) {
         if (dist(pos(b), T) > 1.15 && job.t < 2.5) life.march(b, T.x, T.z, 3, dt, 0.8);
         else kneel(b, T, t, false);
       }
-      if ((f.o.gear || f.rot) && job.t > 3) {
+      if ((f.o.gear || f.rot || f.cut || f.maim) && job.t > 3) {
         f.down.seen = 1;
         talk.over(
           a,

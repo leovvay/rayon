@@ -93,8 +93,11 @@ export function makeCorpses({ scene, world, life, medics, talk, audio, player, l
       head = to.get(src.head),
       drop = [];
     for (const [a, b] of to) {
-      if (!b.isMesh) continue;
-      if (!a.visible) {
+      if (!b.isMesh) {
+        if (a.isGroup && a.parent === src.g) b.visible = true; // издалека был лёгкой фигурой
+        continue;
+      }
+      if (!a.visible || a.userData.far) {
         drop.push(b);
         continue;
       }

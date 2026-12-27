@@ -1185,7 +1185,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
         if (b.t <= 0) continue;
         b.t -= dt;
         const f = b.f, D = cam.distanceTo(f.g.position);
-        b.s.visible = b.t > 0 && D < 26 && f.g.visible !== false;
+        b.s.visible = b.t > 0 && D < 26 && f.g.visible !== false && !hooks.walled?.(f.g.position);
         if (!b.s.visible) {
           if (b.t <= 0) b.f = null;
           continue;
