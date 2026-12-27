@@ -66,11 +66,45 @@ export function canvas(w, h = w) {
 
 // картинка уже на видеокарте: копию в памяти отпускаем, иначе телефону не хватает места.
 // Кто дорисовывает свой холст, держит его сам: по needsUpdate картинка возвращается на место.
+// крошечная копия для дальних фигур: цвет ткани без самой картинки. Ставит mini = 1 тот, кому она нужна
+let pen = null;
+function shrink(im) {
+  const S = 96, W = im.width, H = im.height, d = new Uint8Array(S * S * 3);
+  let q = im.data, w = W, h = H;
+  if (!q) {
+    pen ||= canvas(S)[1];
+    pen.clearRect(0, 0, S, S);
+    pen.drawImage(im, 0, 0, S, S);
+    q = pen.getImageData(0, 0, S, S).data;
+    w = h = S;
+  }
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const i = (Math.floor(((y + 0.5) * h) / S) * w + Math.floor(((x + 0.5) * w) / S)) * 4;
+      for (let k = 0; k < 3; k++) d[(y * S + x) * 3 + k] = q[i + k];
+    }
+  }
+  return { w: S, h: S, d, k: 3 };
+}
+export const mini = (t) => {
+  t.mini ||= 1;
+  return t;
+};
+// копия нужна прямо сейчас: снимаем её, не дожидаясь видеокарты
+export const small = (t) => {
+  if (!t) return null;
+  if (t.mini?.d) return t.mini;
+  const im = t.source?.data;
+  if (!im || im.gone || !im.width || (im.data && im.data.length !== im.width * im.height * 4)) return null;
+  return t.mini = shrink(im);
+};
 export function thin(t) {
   let ref = null;
   t.onUpdate = () => {
     const im = t.source.data;
-    if (!im || im.gone || !globalThis.WeakRef) return;
+    if (!im || im.gone) return;
+    if (t.mini === 1) t.mini = shrink(im);
+    if (!globalThis.WeakRef) return;
     ref = new WeakRef(im.data || im);
     if (t.once && im.getContext) {
       im.width = im.height = 0;
