@@ -603,35 +603,13 @@ dd {
 .touch #legend dl {
   display: none;
 }
-#legend > div {
-  min-width: 230px;
-}
-#legend h3 {
-  margin: 0 0 8px;
-  font-size: 15px;
-}
-#legend > div p {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  margin: 0;
-  padding: 4px 0;
-}
-#legend > div span {
-  opacity: .65;
-}
-#legend .loud b::after {
-  content: ' говорит';
-  font-weight: 400;
-  color: #7fd08a;
-}
 #legend dl {
-  margin: 12px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255,255,255,.16);
+  margin: 0;
 }
 .touch #net {
   pointer-events: auto;
+  padding: 12px;
+  margin: -12px;
 }
 #pad #tBeam {
   display: none;
@@ -1944,10 +1922,129 @@ html:not(.boss) dl .mine {
 .pane .rows h3 {
   display: none;
 }
-.pane .rows .loud b::after {
-  content: ' говорит';
-  font-weight: 400;
+#players {
+  position: fixed;
+  left: 50%;
+  top: 12vh;
+  transform: translateX(-50%);
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(480px, calc(100% - 32px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: 4px;
+  background: rgba(10,11,12,.88);
+  color: #eceeee;
+  font-size: 15px;
+}
+#players[hidden] {
+  display: none;
+}
+#players [hidden],
+.pane .rows [hidden] {
+  display: none !important;
+}
+#players h3 {
+  margin: 0 0 10px;
+  font-size: 17px;
+}
+#players .rows {
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#players .rows p {
+  margin: 0 0 3px;
+  padding: 8px 12px;
+  background: rgba(255,255,255,.07);
+}
+#players .rows p,
+.pane .rows .people p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rows .people i {
+  width: 10px;
+  font-style: normal;
+  color: #b9bebf;
+}
+.touch .rows .people i,
+.pane .rows .people i {
+  display: none;
+}
+.rows .people b,
+#players .me b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rows .people em {
+  visibility: hidden;
+  font-style: normal;
   color: #8fd18a;
+}
+.rows .people .loud em {
+  visibility: visible;
+}
+.rows .people span,
+#players .me span {
+  color: #b9bebf;
+  white-space: nowrap;
+}
+.rows .people .mute b {
+  color: #9a9fa0;
+}
+#players .rows .sel {
+  background: rgba(236,238,238,.22);
+}
+#players button,
+.pane .rows .people button {
+  width: 132px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  background: rgba(255,255,255,.12);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#players button[aria-pressed=true],
+.pane .rows .people button[aria-pressed=true] {
+  background: #a5261f;
+  color: #fff;
+}
+#players .none,
+#players .foot p {
+  margin: 0;
+  color: #b9bebf;
+}
+#players .rows .none {
+  background: none;
+}
+#players .foot {
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+}
+#players .foot p {
+  font-size: 13px;
+}
+.touch #players {
+  top: calc(var(--st) + 10px);
+  max-height: calc(100% - var(--st) - var(--sb) - 20px);
+}
+.touch #players button {
+  min-height: 42px;
+}
+#start:not(.off) ~ #players,
+.hub #players {
+  display: none;
 }
 #wheel {
   position: fixed;
@@ -2456,7 +2553,8 @@ html:not(.boss) dl .mine {
     <dt>Пробел</dt><dd>прыгать</dd>
     <dt>C</dt><dd>присесть</dd>
     <dt>ЛКМ</dt><dd>ударить, кинуть</dd>
-    <dt>Tab</dt><dd>колесо оружия (держать)</dd>
+    <dt>Tab</dt><dd>кто на сервере (держать)<span class="voice">, цифра или клик: заглушить</span></dd>
+    <dt>Q</dt><dd>следующее оружие; держать: колесо оружия</dd>
     <dt>1–9, колесо</dt><dd>быстрые ячейки, что в них класть решаешь сам</dd>
     <dt>ПКМ, R</dt><dd>целиться, перезарядить</dd>
     <dt>E</dt><dd>говорить, взять, лифт, магазин; в машине гудок или сирена</dd>
@@ -2466,7 +2564,7 @@ html:not(.boss) dl .mine {
     <dt>M, I</dt><dd>инвентарь и крафт</dd>
     <dt>J</dt><dd>журнал заданий</dd>
     <dt>L</dt><dd>фонарик; в УАЗе и скорой мигалки</dd>
-    <dt>Z</dt><dd>кто на сервере и кнопки (держать)</dd>
+    <dt>Z</dt><dd>все кнопки (держать)</dd>
     <dt>N</dt><dd>телефон: звонки, автобусы, такси, камера</dd>
     <dt class="voice">T</dt><dd class="voice">микрофон</dd>
     <dt>, .</dt><dd>музыка: выключить, следующая</dd>
@@ -2496,6 +2594,7 @@ html:not(.boss) dl .mine {
 <section id="online" class="pane" aria-label="Онлайн" hidden></section>
 <section id="game" class="pane" aria-label="Игра" hidden></section>
 <div id="wheel" aria-label="Оружие" hidden></div>
+<section id="players" aria-label="Кто на сервере" hidden></section>
 <div id="goal" role="status"></div>
 <div id="passed" role="status"><small>задание выполнено</small><b></b><span></span></div>
 <section id="setup" aria-label="Настройки" hidden></section>
@@ -14911,6 +15010,11 @@ const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v,
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
 function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss }) {
+
+  const hushed = new Set();
+  try {
+    for (const k of JSON.parse(localStorage.getItem('rayon.mute') || '[]').slice(0, 60)) hushed.add('n:' + k);
+  } catch {  }
   const others = new Map(), dressing = new Map(), born = Date.now();
   let room = null,
     relay = null,
@@ -15046,6 +15150,7 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
       }
     }
     o.j = num(P.j, 0, 1e14) ?? 0;
+    if (hushed.size && !o.mute && (hushed.has('j:' + o.j) || (o.name && hushed.has('n:' + o.name)))) o.mute = true;
     {
       const n = performance.now(), B = o.buf ||= [], l = B.at(-1);
       if (!l || l.v.some((q, i) => q !== v[i])) {
@@ -15078,6 +15183,10 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
     const F = a.slice(1, 1 + KEEP), first = last - F.length + 1;
     if (o.seq < 0 || last < o.seq - 50) o.seq = last - 2;
     if (last <= o.seq) return;
+    if (o.mute) {
+      o.seq = last;
+      return;
+    }
     if (!o.out) {
       const g = ctx.createGain(),
         c = ctx.createDynamicsCompressor(),
@@ -15297,6 +15406,23 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss
       push(false);
     },
     toggleMic,
+
+    mute(L, v) {
+      for (const o of L) {
+        o.mute = v ?? !o.mute;
+        for (const k of ['j:' + o.j, ...(o.name ? ['n:' + o.name] : [])]) hushed[o.mute ? 'add' : 'delete'](k);
+        if (o.mute) {
+          quiet(o);
+          o.loud = 0;
+        }
+      }
+      try {
+        localStorage.setItem(
+          'rayon.mute',
+          JSON.stringify([...hushed].filter((k) => k[0] === 'n').map((k) => k.slice(2)).slice(-60)),
+        );
+      } catch {  }
+    },
     get relay() {
       return relay;
     },
@@ -35619,6 +35745,146 @@ function page(box) {
 }
 
 return { makeHub: makeHub, makeWheel: makeWheel, page: page };})();
+$m["src/ui/players.js"] = (() => {
+const el = (t, c, s) => {
+  const o = document.createElement(t);
+  if (c) o.className = c;
+  if (s !== undefined) o.textContent = s;
+  return o;
+};
+const far = (d) => (d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(d) + ' м');
+
+function makeRows(box, { net, me, at, voice }) {
+  const rows = new Map(), title = el('h3'), self = el('p', 'me'), list = el('div', 'people'), none = el('p', 'none');
+  self.append(el('b'), el('span', '', 'ты'));
+  none.textContent = 'больше никого';
+  box.replaceChildren(title, self, list, none);
+  const make = (o) => {
+    const r = el('p'), k = el('i'), n = el('b'), s = el('em', '', 'говорит'), d = el('span'), b = el('button');
+    b.type = 'button';
+    b.onclick = (e) => {
+      e.stopPropagation();
+      b.blur();
+      net.mute([o]);
+      draw();
+    };
+    r.append(k, n, s, d);
+    if (voice) r.append(b);
+    return { r, k, n, s, d, b };
+  };
+  const put = (o, v) => {
+    if (o.textContent !== v) o.textContent = v;
+  };
+
+  const people = () => [...net.others.values()].sort((a, b) => a.j - b.j);
+  const draw = (sel = -1) => {
+    const L = people(), p = at();
+    put(title, 'на сервере: ' + (L.length + 1));
+    put(self.firstChild, me.name || 'без имени');
+    none.hidden = L.length > 0;
+    for (const [o, q] of rows) {
+      if (L.includes(o)) continue;
+      q.r.remove();
+      rows.delete(o);
+    }
+    L.forEach((o, i) => {
+      let q = rows.get(o);
+      if (!q) rows.set(o, q = make(o));
+      if (list.children[i] !== q.r) list.insertBefore(q.r, list.children[i] || null);
+      put(q.k, i < 9 ? String(i + 1) : '');
+      put(q.n, o.name || 'без имени');
+      put(q.d, far(Math.hypot(o.x - p.x, o.z - p.z)));
+      put(q.b, o.mute ? 'включить голос' : 'заглушить');
+      q.b.setAttribute('aria-pressed', !!o.mute);
+      q.b.setAttribute('aria-label', (o.mute ? 'включить голос: ' : 'заглушить: ') + (o.name || 'без имени'));
+      q.r.classList.toggle('loud', o.loud > 0.05);
+      q.r.classList.toggle('mute', !!o.mute);
+      q.r.classList.toggle('sel', i === sel);
+      if (i === sel) q.r.scrollIntoView({ block: 'nearest' });
+    });
+    return L;
+  };
+  return { draw, people };
+}
+
+function makePlayers({ box, touch, ...o }) {
+  const { net, voice } = o, body = el('div', 'rows'), rows = makeRows(body, o), foot = el('div', 'foot');
+  let on = false, sel = 0, last = 0;
+  const all = el('button');
+  all.type = 'button';
+  all.onclick = (e) => {
+    e.stopPropagation();
+    w.all();
+  };
+  if (touch) {
+    const x = el('button', '', 'закрыть');
+    x.type = 'button';
+    x.onclick = (e) => {
+      e.stopPropagation();
+      w.close();
+    };
+    if (voice) foot.append(all);
+    foot.append(x);
+  } else if (voice) foot.append(el('p', '', 'цифра или колесо и клик: заглушить. 0: всех сразу'));
+  box.append(body, foot);
+  const draw = () => {
+    const L = rows.draw(touch || !voice ? -1 : sel);
+    foot.hidden = !touch && !L.length;
+    all.hidden = !L.length;
+    all.textContent = L.some((q) => !q.mute) ? 'заглушить всех' : 'включить всех';
+  };
+  const w = {
+    get on() {
+      return on;
+    },
+    rows: (b) => makeRows(b, o),
+    open() {
+      on = true;
+      sel = 0;
+      box.hidden = false;
+      draw();
+    },
+    close() {
+      on = false;
+      box.hidden = true;
+    },
+    turn(d) {
+      const n = net.others.size;
+      if (n) sel = (sel + d + n) % n;
+      draw();
+    },
+    hit(i = sel) {
+      const q = rows.people()[i];
+      if (!q || !voice) return;
+      sel = i;
+      net.mute([q]);
+      draw();
+    },
+    all() {
+      if (!voice) return;
+      const L = rows.people();
+      net.mute(L, L.some((q) => !q.mute));
+      draw();
+    },
+
+    key(code) {
+      const m = /^(?:Digit|Numpad)(\d)$/.exec(code);
+      if (m) +m[1] ? w.hit(m[1] - 1) : w.all();
+      else if (code === 'ArrowDown' || code === 'ArrowUp') w.turn(code === 'ArrowDown' ? 1 : -1);
+      else if (code === 'Enter') w.hit();
+      else return false;
+      return true;
+    },
+    update(t) {
+      if (!on || (t - last < 0.25 && t >= last)) return;
+      last = t;
+      draw();
+    },
+  };
+  return w;
+}
+
+return { makePlayers: makePlayers };})();
 $m["src/ui/settings.js"] = (() => {const { clamp: clamp } = $m["src/core/utils.js"];
 
 const DEF = {
@@ -45876,6 +46142,7 @@ const { makeAudio: makeAudio } = $m["src/audio/sound.js"];
 const { makeTunes: makeTunes } = $m["src/audio/music.js"];
 const { makeJobs: makeJobs } = $m["src/gameplay/quests.js"];
 const { makeHub: makeHub, makeWheel: makeWheel, page: page } = $m["src/ui/pause-menu.js"];
+const { makePlayers: makePlayers } = $m["src/ui/players.js"];
 const { cfg: cfg, loadCfg: loadCfg, makeMenu: makeMenu } = $m["src/ui/settings.js"];
 const { makeBoss: makeBoss } = $m["src/online/admin.js"];
 const { makeSkate: makeSkate, SPOT: SPOT } = $m["src/vehicles/skateboard.js"];
@@ -46293,6 +46560,7 @@ const flyB = (on) => $('tFly').setAttribute('aria-pressed', on),
 const pause = () => {
   hub?.close(false);
   wheel?.close(false);
+  players?.close();
   pack?.hide();
   playing = false;
   $('legend').classList.remove('on');
@@ -46312,9 +46580,10 @@ if (!voice) document.querySelectorAll('.voice').forEach((o) => o.remove());
 const who = $('who'), chip = $('net'), micB = $('mic');
 chip.onclick = (e) => {
   e.stopPropagation();
-  legend();
+  if (players.on) players.close();
+  else players.open();
 };
-let locked = false, drag = false, wheelT = 0;
+let locked = false, drag = false, wheelT = 0, qT = 0;
 document.addEventListener('pointerlockchange', () => {
   const l = document.pointerLockElement === cv;
   if (locked && !l && playing && !hub.on) hub.open('карта');
@@ -46327,6 +46596,7 @@ const freeze = () => {
     hands.trig(false);
     hands.aimOn(false);
     wheel.close(false);
+    players.close();
     talk.close();
     if (document.pointerLockElement) document.exitPointerLock();
   },
@@ -46341,6 +46611,10 @@ $('radar').onclick = (e) => {
 $('map').querySelector('button').onclick = mapOff;
 cv.addEventListener('mousedown', (e) => {
   if (playing) {
+    if (players.on) {
+      if (e.button === 0) players.hit();
+      return;
+    }
     if (phone.on && locked) {
       if (e.button === 2) phone.back();
       else phone.ok();
@@ -46355,6 +46629,10 @@ cv.addEventListener('mousedown', (e) => {
 addEventListener('wheel', (e) => {
   if (!playing || fly || hub.on || Math.abs(e.deltaY) < 4 || performance.now() - wheelT < 180) return;
   wheelT = performance.now();
+  if (players.on) {
+    players.turn(e.deltaY > 0 ? 1 : -1);
+    return;
+  }
   if (wheel.on) {
     wheel.turn(e.deltaY > 0 ? 1 : -1);
     return;
@@ -46411,6 +46689,10 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey) return;
+  if (players.on && (e.repeat ? /^Digit|^Numpad|^Arrow|^Enter/.test(e.code) : players.key(e.code))) {
+    e.preventDefault();
+    return;
+  }
   if (phone.on && phone.key(e.code)) {
     e.preventDefault();
     return;
@@ -46446,7 +46728,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyH') giveUp();
     if (e.code === 'Tab') {
       e.preventDefault();
-      if (!fly && !life.locked && !life.load) wheel.open();
+      wheel.close(false);
+      players.open();
     }
     if (e.code === 'KeyZ') legend(true);
     if (e.code === 'KeyG') pack.pee();
@@ -46472,7 +46755,14 @@ addEventListener('keydown', (e) => {
     }
     if (e.code === 'Space' && !fly) wantJump = true;
     if (e.code === 'KeyY') toFly();
-    if (e.code === 'KeyQ' && !fly) hands.next();
+
+    if (e.code === 'KeyQ' && !fly) {
+      clearTimeout(qT);
+      qT = setTimeout(() => {
+        qT = 0;
+        if (keys.has('KeyQ') && !fly && !life.locked && !life.load && !hub.on) wheel.open();
+      }, 190);
+    }
     if (e.code === 'KeyR') hands.reload();
     if (e.code === 'KeyX' && !fly) hands.spit();
     if (e.code === 'KeyB' && !fly) swear();
@@ -46486,12 +46776,20 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   keys.delete(e.code);
   if (boot.on) return;
-  if (e.code === 'Tab') wheel.close();
+  if (e.code === 'Tab') players.close();
+  if (e.code === 'KeyQ') {
+    if (wheel.on) wheel.close();
+    else if (qT && playing && !hub.on && !fly) hands.next();
+    clearTimeout(qT);
+    qT = 0;
+  }
   if (e.code === 'KeyZ') legend(false);
 });
 addEventListener('blur', () => {
   keys.clear();
-  if (!boot.on) wheel.close(false);
+  if (boot.on) return;
+  wheel.close(false);
+  players.close();
 });
 
 const uazCar = autos.cars.find((q) => q.tag === 'uaz'),
@@ -46522,41 +46820,8 @@ const torch = () => {
 
 const legendEl = $('legend'), legend = (v = !legendEl.classList.contains('on')) => legendEl.classList.toggle('on', v);
 {
-  const o = document.createElement('div');
-  o.className = 'on';
-  legendEl.append(o, document.querySelector('#start dl:not(.t)').cloneNode(true));
+  legendEl.append(document.querySelector('#start dl:not(.t)').cloneNode(true));
 }
-
-let rollT = 0;
-const roll = (now, box = legendEl.firstChild, live = legendEl.classList.contains('on')) => {
-  if (!live || now - rollT < 0.4 && now >= rollT) return;
-  rollT = now;
-  const L = [...net.others.values()].sort((a, b) =>
-      Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)
-    ),
-    row = (a, b, c) => {
-      const o = document.createElement('p'), i = document.createElement('b'), j = document.createElement('span');
-      i.textContent = a;
-      j.textContent = b;
-      if (c) o.className = 'loud';
-      o.append(i, j);
-      return o;
-    },
-    h = document.createElement('h3');
-  h.textContent = 'на сервере: ' + (L.length + 1);
-  box.replaceChildren(
-    h,
-    row(me.name || 'без имени', 'ты'),
-    ...L.map((o) => {
-      const d = Math.hypot(o.x - p.x, o.z - p.z);
-      return row(
-        o.name || 'без имени',
-        d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(d) + ' м',
-        o.loud > 0.05,
-      );
-    }),
-  );
-};
 setInterval(() => {
   const H = document.documentElement.classList;
   H.toggle('uaz', !!life?.ride && (life.ride === uazCar || life.ride === medCar));
@@ -47197,7 +47462,7 @@ const net = makeNet({
     name: me.name,
   }),
   onCount: (n) => {
-    chip.textContent = n > 1 ? `онлайн: ${n}` : n ? 'онлайн, пока один' : 'играешь один';
+    chip.textContent = n > 1 ? `онлайн: ${n}${touch ? '' : ', Tab'}` : n ? 'онлайн, пока один' : 'играешь один';
     micB.hidden = !voice || !n || !navigator.mediaDevices?.getUserMedia;
   },
   onEvent: (
@@ -48349,6 +48614,7 @@ const wheel = makeWheel({
     audio.hit('tick', p);
   },
 });
+const players = makePlayers({ box: $('players'), touch, net, me, voice, at: () => p });
 const phone = makePhone({
   box: $('phone'),
   audio,
@@ -48430,11 +48696,7 @@ const hub = makeHub({
     инвентарь: { show: () => pack.show(), hide: () => pack.hide() },
     онлайн: {
       show: () => {
-        const L = crowdPage.box('кто на сервере');
-        const f = () => {
-          rollT = 0;
-          roll(performance.now() / 1000, L, true);
-        };
+        const L = players.rows(crowdPage.box('кто на сервере')), f = () => L.draw();
         f();
         rollI = setInterval(f, 700);
         if (voice) {
@@ -48726,7 +48988,7 @@ function frame(dt) {
   nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density);
   signs.update(cam.position);
-  roll(t);
+  players.update(t);
   tunes.update(
     t,
     audio.on && !!audio.tap.c && document.visibilityState === 'visible',
@@ -49125,6 +49387,7 @@ window.district = {
   corpses,
   hub,
   wheel,
+  players,
   jobs,
   crew,
   zoo,
