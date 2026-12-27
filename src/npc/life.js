@@ -903,6 +903,20 @@ export function makeLife(
         f.g.visible = false;
         continue;
       }
+      if (f.o.kid || f.o.kind === 'mama') { // ночью дети и мамы дома
+        if (api.dark() && !f.down) {
+          if (!f.home) {
+            f.home = f.c[0];
+            f.c[0] = 1e6;
+          }
+          f.g.visible = false;
+          continue;
+        }
+        if (f.home) {
+          f.c[0] = f.home;
+          f.home = 0;
+        }
+      }
       const car = life.ride?.car && !life.seat ? life.ride : null;
       if (car && !f.down && Math.abs(car.v) > 2.5) {
         const dx = f.g.position.x - car.pos.x,
