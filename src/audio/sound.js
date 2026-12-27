@@ -978,7 +978,11 @@ export function makeAudio(carPos) {
       const w = c.currentTime;
       sir.g.gain.setTargetAtTime(v ? 0.16 : 0, w, 0.15);
       if (v) {
-        sir.o.frequency.setTargetAtTime(k ? (t % 1.1 < 0.55 ? 960 : 720) : 820 + Math.sin(t * 2.4) * 330, w, 0.03);
+        sir.o.frequency.setTargetAtTime(
+          k === 1 ? (t % 1.1 < 0.55 ? 960 : 720) : 820 + Math.sin(t * 2.4) * 330,
+          w,
+          0.03,
+        );
         sir.P.positionX.value = at.x;
         sir.P.positionY.value = at.y + 1.8;
         sir.P.positionZ.value = at.z;
