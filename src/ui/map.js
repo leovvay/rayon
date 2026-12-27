@@ -273,6 +273,7 @@ export function makeNav({ D, city, homes, places, streets }) {
 
   const ICON = {
     home: ['#f4f4ef', 'дом'],
+    flat: ['#c4a6ff', 'квартира'],
     shop: ['#7fd08a', 'магазин'],
     kiosk: ['#7fd08a', 'ларёк'],
     skate: ['#e0954f', 'рампа'],
@@ -346,7 +347,7 @@ export function makeNav({ D, city, homes, places, streets }) {
         g.lineTo(0, r * 0.5);
         g.lineTo(-r, r);
         g.closePath();
-      } else if (kind === 'home') {
+      } else if (kind === 'home' || kind === 'flat') {
         g.moveTo(-r * 1.2, 0);
         g.lineTo(0, -r * 1.2);
         g.lineTo(r * 1.2, 0);

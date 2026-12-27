@@ -9,7 +9,7 @@ const STEPS = [0.1, 0.25, 0.4, 0.6, 0.8, 1, 1.5];
 const far = (d) => (d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(d) + ' м');
 
 // строки не пересоздаём, а обновляем: иначе палец нажимает на кнопку, которой уже нет
-function makeRows(box, { net, me, at, voice }) {
+function makeRows(box, { net, me, at, voice, force }) {
   const rows = new Map(), title = el('h3'), self = el('p', 'me'), list = el('div', 'people'), none = el('p', 'none');
   self.append(el('b'), el('span', '', 'ты'));
   none.textContent = 'больше никого';
@@ -45,6 +45,13 @@ function makeRows(box, { net, me, at, voice }) {
     v.append(side('−', -1, 'тише'), lv, side('+', 1, 'громче'));
     r.append(k, n, s, d);
     if (voice) r.append(v, b);
+    const g = el('button', 'grab', 'взять');
+    g.type = 'button';
+    g.onclick = (e) => {
+      e.stopPropagation();
+      force.take(o);
+    };
+    r.append(g);
     return { r, k, n, s, d, b, lv };
   };
   const put = (o, v) => {
@@ -102,6 +109,7 @@ export function makePlayers({ box, touch, ...o }) {
     e.stopPropagation();
     w.all();
   };
+  if (!touch) foot.append(el('p', 'mine', 'E: взять выбранного силой'));
   if (touch) {
     const x = el('button', '', 'закрыть');
     x.type = 'button';
@@ -122,7 +130,7 @@ export function makePlayers({ box, touch, ...o }) {
   }
   box.append(body, foot);
   const draw = () => {
-    const L = rows.draw(touch || !voice ? -1 : sel);
+    const L = rows.draw(touch || (!voice && !o.force.on) ? -1 : sel);
     foot.hidden = !touch && !L.length;
     all.hidden = !L.length;
     all.textContent = L.some((q) => !q.mute) ? 'заглушить всех' : 'включить всех';
@@ -175,7 +183,10 @@ export function makePlayers({ box, touch, ...o }) {
       else if (code === 'ArrowDown' || code === 'ArrowUp') w.turn(code === 'ArrowDown' ? 1 : -1);
       else if (code === 'ArrowLeft' || code === 'ArrowRight') w.soft(code === 'ArrowRight' ? 1 : -1);
       else if (code === 'Enter') w.hit();
-      else return false;
+      else if (code === 'KeyE' && o.force.on) {
+        const q = rows.people()[sel];
+        if (q) o.force.take(q);
+      } else return false;
       return true;
     },
     update(t) {

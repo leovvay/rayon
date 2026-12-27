@@ -21,6 +21,7 @@ const NAMES = {
   tSkate: 'скейт',
   tFly: 'полёт',
   tGive: 'сбросить звёзды',
+  tForce: 'сила',
   tHome: 'домой',
   tRot: 'поворот экрана',
   tBrake: 'тормоз',

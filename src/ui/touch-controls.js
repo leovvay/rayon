@@ -127,6 +127,7 @@ export function touchControls(
     hub.open('инвентарь');
   });
   tap('tGive', () => giveUp());
+  tap('tForce', () => g.grip());
   tap('tBeam', beam);
   tap('tBrake', () => keys.add('Space'), () => keys.delete('Space'));
 }

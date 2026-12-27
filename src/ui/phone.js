@@ -98,6 +98,7 @@ export function makePhone({ box, audio, talk, nav, bus, say, api }) {
   const close = () => phone.close();
   const kinds = {
     home: 'домой',
+    flat: 'квартира',
     shop: 'магазин',
     gun: 'оружейный',
     skate: 'рампа',
@@ -157,7 +158,7 @@ export function makePhone({ box, audio, talk, nav, bus, say, api }) {
       for (const dir of [1, -1]) {
         const h = H.find((q) => q.dir === dir);
         if (!h) continue;
-        for (const c of bus.buses) L.push([bus.eta(c, h), h, c]);
+        for (const c of bus.buses) if (!c.own) L.push([bus.eta(c, h), h, c]);
       }
       return {
         t: 'ближайшие остановки',
