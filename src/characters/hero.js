@@ -1,4 +1,4 @@
-import { GUN } from '../gameplay/arsenal.js';
+import { CHOP, GUN } from '../gameplay/arsenal.js';
 import * as THREE from 'three';
 import { box, canvas, clamp, lerp, loft, merge, normalTex, paint, rng, smooth, tex, tileNoise } from '../core/utils.js';
 import { headParts } from './heads.js';
@@ -948,7 +948,8 @@ export function makeHero(T, src = null) {
         head.rotation.z = GUN[this.gun]?.long ? e * -0.12 : 0;
         holdGun(this.hold3, this.gunO, this.gun, e, k + body.rotation.x * e, sw, this.kickK, this.loadK || 0);
       } else head.rotation.z = 0;
-      const hit = this.hold !== 5 ? 0 : this.auto ? (this.arm > 0 ? 1 - this.arm : 0) : this.swE || 0;
+      const big = this.hold === 5 || this.hold === CHOP,
+        hit = !big ? 0 : this.auto ? (this.arm > 0 ? 1 - this.arm : 0) : this.swE || 0;
       if (this.hold && !this.haul) holdThing(this.hold3, this.hold, this.arm, sw, t, hit);
       if (this.haul) {
         const q = this.haul === 2;
@@ -1030,7 +1031,7 @@ export function makeHero(T, src = null) {
         this.lob = Math.max(0, this.lob - dt * 1.9);
       }
       if (hit > 0) { // бита: сперва корпус назад, потом он ведёт руки
-        const y = swingBat('out', hit, v1, v2);
+        const y = swingBat(this.hold === 5 ? 'out' : 'outChop', hit, v1, v2);
         body.rotation.y += y;
         body.rotation.x += 0.12 * Math.max(0, y);
         head.rotation.y -= y * 0.7;

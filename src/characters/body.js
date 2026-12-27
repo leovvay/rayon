@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { drain } from '../core/bits.js';
-import { canvas, clamp, lerp, rng, smooth, thin, tileNoise } from '../core/utils.js';
+import { canvas, clamp, lerp, mini, rng, smooth, thin, tileNoise } from '../core/utils.js';
 
 // Тело чувака лепится как из глины: формула расстояния до поверхности, по ней сетка, складки и мягкие веса костей.
 // Поза лепки: руки разведены на TH, ноги на TL. Всё в метрах, пол y = 0, лицом в +Z.
@@ -945,6 +945,8 @@ const weave = memo(() => {
 // ткань: рисунок ложится с трёх сторон по форме, без растяжек
 export function cloth(map, rect, color = '#fff', off = [0, 0, 0], rough = 0.94) {
   const m = new THREE.MeshStandardMaterial({ map, color, roughness: rough, vertexColors: true, envMapIntensity: 0.9 });
+  mini(map);
+  m.userData.wrap = [rect, off];
   m.onBeforeCompile = (s) => {
     s.uniforms.uRc = { value: new THREE.Vector3(...rect) };
     s.uniforms.uOf = { value: new THREE.Vector3(...off) };

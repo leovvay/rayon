@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { canvas, clamp, lerp, loft, merge, rng, smooth, tex, tileNoise } from '../core/utils.js';
+import { canvas, clamp, lerp, loft, merge, mini, rng, smooth, tex, tileNoise } from '../core/utils.js';
 
 // Люди района. Все выдуманные: лица рисует код, ни одного настоящего фото здесь нет.
 // На человека один лист 1024×1024: сверху лицо, снизу куртка, рукав, штаны и мелочи.
@@ -2235,7 +2235,7 @@ export function personMaterial(o, light, lite = false, only = false) {
     out = c2;
     c.width = c.height = 0;
   }
-  const t = tex(out, { repeat: false }),
+  const t = mini(tex(out, { repeat: false })),
     m = new THREE.MeshStandardMaterial({
       map: t,
       bumpMap: t,
