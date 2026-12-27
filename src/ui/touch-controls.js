@@ -5,7 +5,7 @@ import { clamp } from '../core/utils.js';
 
 export function touchControls(
   g,
-  { $, TP, TW, beam, cv, giveUp, hands, home, hub, keys, say, size, stick, swear, toFly, turn, wheel, wide },
+  { $, TP, TW, beam, cv, giveUp, hands, home, hub, keys, say, size, stick, swear, toFly, turn, wide, reach },
 ) {
   const base = $('stick'), knob = base.firstElementChild, pad = $('pad'), T0 = new Map(), H = document.documentElement;
   const rest = () => {
@@ -32,13 +32,13 @@ export function touchControls(
       if (!v) continue;
       const [X, Y] = TP(q), dx = X - v.x, dy = Y - v.y;
       if (v.L) {
-        const d = Math.hypot(dx, dy), c = Math.min(1, 50 / (d || 1));
-        stick.s = (dx * c) / 50;
-        stick.f = (-dy * c) / 50;
-        stick.run = d > 62;
-        stick.lock = dy < -72 && Math.abs(dx) < 46;
+        const d = Math.hypot(dx, dy), R = 50 * reach(), c = Math.min(1, R / (d || 1));
+        stick.s = (dx * c) / R;
+        stick.f = (-dy * c) / R;
+        stick.run = d > R + 12;
+        stick.lock = dy < -R - 22 && Math.abs(dx) < 46;
         base.classList.toggle('run', stick.run);
-        knob.style.transform = `translate(${dx * c}px, ${dy * c}px)`;
+        knob.style.transform = `translate(${dx * c / reach()}px, ${dy * c / reach()}px)`;
       } else {
         const k = (0.0032 + Math.min(0.0034, Math.hypot(dx, dy) * 0.00016)) * (cfg.sens / 100) * (1 - hands.slow);
         g.yaw -= dx * k;
@@ -99,9 +99,9 @@ export function touchControls(
   tap('tView', () => {
     g.third = !g.third;
   });
-  tap('tHit', () => hands.use(), () => hands.trig(false));
-  tap('tAim', () => hands.aimOn(!hands.aiming));
-  tap('tItem', () => wheel.open());
+  for (const id of ['tHit', 'tHit2']) tap(id, () => hands.use(), () => hands.trig(false));
+  tap('tAim', () => hands.aimOn(cfg.hold ? true : !hands.aiming), () => cfg.hold && hands.aimOn(false));
+  tap('tLoad', () => hands.reload());
   tap('tSpit', () => hands.spit());
   // голос телефон пускает только с полного касания, поэтому не pointerdown, а click
   $('tSwear').addEventListener('click', () => g.playing && swear());

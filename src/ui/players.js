@@ -1,10 +1,11 @@
-// Кто на сервере: держишь Tab, на телефоне нажимаешь на «онлайн». Здесь же каждому можно выключить голос.
+// Кто на сервере: держишь Tab, на телефоне нажимаешь на «онлайн». Здесь же каждому можно убавить или выключить голос.
 const el = (t, c, s) => {
   const o = document.createElement(t);
   if (c) o.className = c;
   if (s !== undefined) o.textContent = s;
   return o;
 };
+const STEPS = [0.1, 0.25, 0.4, 0.6, 0.8, 1, 1.5];
 const far = (d) => (d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(d) + ' м');
 
 // строки не пересоздаём, а обновляем: иначе палец нажимает на кнопку, которой уже нет
@@ -14,7 +15,13 @@ function makeRows(box, { net, me, at, voice }) {
   none.textContent = 'больше никого';
   box.replaceChildren(title, self, list, none);
   const make = (o) => {
-    const r = el('p'), k = el('i'), n = el('b'), s = el('em', '', 'говорит'), d = el('span'), b = el('button');
+    const r = el('p'),
+      k = el('i'),
+      n = el('b'),
+      s = el('em', '', 'говорит'),
+      d = el('span'),
+      b = el('button'),
+      v = el('div', 'vol');
     b.type = 'button';
     b.onclick = (e) => {
       e.stopPropagation();
@@ -22,9 +29,23 @@ function makeRows(box, { net, me, at, voice }) {
       net.mute([o]);
       draw();
     };
+    const side = (t, by, name) => {
+      const x = el('button', '', t);
+      x.type = 'button';
+      x.setAttribute('aria-label', name);
+      x.onclick = (e) => {
+        e.stopPropagation();
+        x.blur();
+        shift(net, o, by);
+        draw();
+      };
+      return x;
+    };
+    const lv = el('u');
+    v.append(side('−', -1, 'тише'), lv, side('+', 1, 'громче'));
     r.append(k, n, s, d);
-    if (voice) r.append(b);
-    return { r, k, n, s, d, b };
+    if (voice) r.append(v, b);
+    return { r, k, n, s, d, b, lv };
   };
   const put = (o, v) => {
     if (o.textContent !== v) o.textContent = v;
@@ -51,6 +72,7 @@ function makeRows(box, { net, me, at, voice }) {
       put(q.b, o.mute ? 'включить голос' : 'заглушить');
       q.b.setAttribute('aria-pressed', !!o.mute);
       q.b.setAttribute('aria-label', (o.mute ? 'включить голос: ' : 'заглушить: ') + (o.name || 'без имени'));
+      put(q.lv, o.mute ? '0 %' : Math.round((o.k || 1) * 100) + ' %');
       q.r.classList.toggle('loud', o.loud > 0.05);
       q.r.classList.toggle('mute', !!o.mute);
       q.r.classList.toggle('sel', i === sel);
@@ -60,6 +82,16 @@ function makeRows(box, { net, me, at, voice }) {
   };
   return { draw, people };
 }
+
+// на ступеньку тише или громче; у заглушённого «громче» сначала возвращает голос
+const shift = (net, o, d) => {
+  if (o.mute) {
+    if (d > 0) net.mute([o], false);
+    return;
+  }
+  const k = o.k || 1, i = STEPS.reduce((a, v, j) => (Math.abs(v - k) < Math.abs(STEPS[a] - k) ? j : a), 0);
+  net.level(o, STEPS[Math.max(0, Math.min(STEPS.length - 1, i + d))]);
+};
 
 export function makePlayers({ box, touch, ...o }) {
   const { net, voice } = o, body = el('div', 'rows'), rows = makeRows(body, o), foot = el('div', 'foot');
@@ -79,7 +111,15 @@ export function makePlayers({ box, touch, ...o }) {
     };
     if (voice) foot.append(all);
     foot.append(x);
-  } else if (voice) foot.append(el('p', '', 'цифра или колесо и клик: заглушить. 0: всех сразу'));
+  } else if (voice) {
+    foot.append(
+      el(
+        'p',
+        '',
+        'колесо: выбрать. Клик или цифра: заглушить. ← → или правый клик: громкость. 0: заглушить всех',
+      ),
+    );
+  }
   box.append(body, foot);
   const draw = () => {
     const L = rows.draw(touch || !voice ? -1 : sel);
@@ -114,6 +154,14 @@ export function makePlayers({ box, touch, ...o }) {
       net.mute([q]);
       draw();
     },
+    // громкость выбранного; правый клик идёт по кругу
+    soft(d = -1, ring = false) {
+      const q = rows.people()[sel];
+      if (!q || !voice) return;
+      if (ring && (q.k || 1) <= STEPS[0]) net.level(q, 1);
+      else shift(net, q, d);
+      draw();
+    },
     all() {
       if (!voice) return;
       const L = rows.people();
@@ -125,6 +173,7 @@ export function makePlayers({ box, touch, ...o }) {
       const m = /^(?:Digit|Numpad)(\d)$/.exec(code);
       if (m) +m[1] ? w.hit(m[1] - 1) : w.all();
       else if (code === 'ArrowDown' || code === 'ArrowUp') w.turn(code === 'ArrowDown' ? 1 : -1);
+      else if (code === 'ArrowLeft' || code === 'ArrowRight') w.soft(code === 'ArrowRight' ? 1 : -1);
       else if (code === 'Enter') w.hit();
       else return false;
       return true;

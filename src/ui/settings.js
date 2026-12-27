@@ -17,6 +17,8 @@ const DEF = {
   invY: 0,
   cops: 1,
   vox: 100,
+  fire2: 1,
+  hold: 0,
 };
 const LIM = {
   auto: [0, 1],
@@ -34,6 +36,8 @@ const LIM = {
   invY: [0, 1],
   cops: [0, 2],
   vox: [0, 150],
+  fire2: [0, 1],
+  hold: [0, 1],
 };
 const SETS = {
   low: ['низкая', { res: 75, draw: 45, grass: 0, shadow: 1, sharp: 55 }],
@@ -52,7 +56,9 @@ export function loadCfg(touch) {
   return cfg;
 }
 
-export function makeMenu({ box, touch, apply, close, audio, music, sound, mic, boss, net, keysHelp, quality, style }) {
+export function makeMenu(
+  { box, touch, apply, close, audio, music, sound, mic, boss, net, keysHelp, quality, style, pad },
+) {
   const el = (t, c, s) => {
       const o = document.createElement(t);
       if (c) o.className = c;
@@ -212,6 +218,13 @@ export function makeMenu({ box, touch, apply, close, audio, music, sound, mic, b
       body.append(
         S(touch ? 'скорость камеры' : 'скорость мыши', 'sens', 5, '%'),
         yes('вверх и вниз наоборот', cfg.invY, (v) => set('invY', v)),
+        ...(touch
+          ? [
+            pick('прицел', [[0, 'нажал'], [1, 'держу']], cfg.hold, (v) => set('hold', v)),
+            yes('вторая кнопка огня слева', cfg.fire2, (v) => set('fire2', v)),
+            Object.assign(el('button', 'wide', 'двигать кнопки'), { type: 'button', onclick: pad }),
+          ]
+          : []),
         keysHelp(),
       );
     },
