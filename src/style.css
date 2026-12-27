@@ -932,7 +932,7 @@ html:not(.gun) #cross::before {
 #start.off ~ #snd {
   display: none;
 }
-html:not(.boss) dl .mine {
+html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   display: none;
 }
 .hunt #pad #tGive {
@@ -1431,6 +1431,58 @@ html:not(.boss) dl .mine {
 }
 .pane .rows h3 {
   display: none;
+}
+#power {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sb, 0px) + 96px);
+  transform: translateX(-50%);
+  z-index: 3;
+  max-width: calc(100% - 24px);
+  color: #eceeee;
+  font-size: 14px;
+  text-align: center;
+  text-shadow: 0 1px 3px #000;
+}
+#power[hidden] {
+  display: none;
+}
+#power p {
+  margin: 0 0 6px;
+}
+#power div {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+#power button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 3px;
+  background: rgba(10,11,12,.72);
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  touch-action: none;
+}
+#power kbd {
+  margin-right: 7px;
+  font: inherit;
+  font-weight: 700;
+  color: #9cc4ff;
+}
+.touch #power {
+  top: calc(var(--st, 0px) + 100px);
+  bottom: auto;
+}
+.touch #power button {
+  min-height: 44px;
+  padding: 6px 10px;
+}
+#players .grab,
+.pane .rows .people .grab {
+  width: 70px;
 }
 #players {
   position: fixed;
@@ -2348,7 +2400,7 @@ html:not(.boss) dl .mine {
   stroke-linejoin: round;
   pointer-events: none;
 }
-#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam) {
+#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam, #tForce) {
   right: calc(var(--sr) + var(--r));
   bottom: calc(var(--sb) + var(--b) + var(--up));
 }
@@ -2426,6 +2478,15 @@ html:not(.boss) dl .mine {
 #pad #tGive {
   --r: 342px;
 }
+#pad #tForce {
+  --s: 48px;
+  --r: 96px;
+  --b: 152px;
+  display: none;
+}
+.boss:not(.ride) #pad #tForce {
+  display: block;
+}
 #pad :is(#tHome, #tRot) {
   left: calc(var(--sl) + var(--l));
   top: calc(var(--st) + 50px);
@@ -2449,12 +2510,25 @@ html:not(.boss) dl .mine {
   display: none;
 }
 .gun:not(.ride) #pad :is(#tHit2, #tAim, #tLoad),
+.gun:is(.board, .car) #pad :is(#tHit, #tAim, #tLoad),
 .gun #pad .shot,
 .car #pad #tBrake,
 .uaz #pad #tBeam,
 .hunt #pad #tGive,
 .board #pad :is(#tJump, #tLow) {
   display: block;
+}
+.gun.car #pad #tHit {
+  --r: 112px;
+  --b: 118px;
+}
+.gun.car #pad #tAim {
+  --r: 184px;
+  --b: 164px;
+}
+.gun.car #pad #tLoad {
+  --r: 200px;
+  --b: 100px;
 }
 .nofire2 #pad #tHit2 {
   display: none;
@@ -2564,7 +2638,7 @@ html:not(.boss) dl .mine {
 #gunbar [hidden] {
   display: none;
 }
-:is(.ride, .talking, .packed, .hub, .edit, .setup) #start.off ~ #gunbar {
+:is(.ride:not(.board, .car), .talking, .packed, .hub, .edit, .setup) #start.off ~ #gunbar {
   display: none;
 }
 .touch #radar {

@@ -46,6 +46,7 @@ import { makeGunBar } from './ui/gun-bar.js';
 import { makePadEditor } from './ui/pad-editor.js';
 import { cfg, loadCfg, makeMenu } from './ui/settings.js';
 import { makeBoss } from './online/admin.js';
+import { makePowers } from './online/powers.js';
 import { makeSkate, SPOT } from './vehicles/skateboard.js';
 import { setStyle, TOON } from './render/comic-style.js';
 import { makeBreakable } from './world/breakable.js';
@@ -118,7 +119,7 @@ const { autos, beacons, blackCar, carP, fx, lotG, r } = await placeCars({
   touch,
   world,
 });
-const { city, forest, garden, lawn, near, shops, trees } = await plantTrees({
+const { city, flat2, forest, garden, lawn, near, shops, trees } = await plantTrees({
   D,
   G,
   M,
@@ -532,7 +533,12 @@ cv.addEventListener('mousedown', (e) => {
       return;
     }
     if (locked && !fly && e.button === 0) hands.use();
-    if (e.button === 2) hands.aimOn(true);
+    if (e.button === 1 && boss.on) {
+      e.preventDefault();
+      force.grip();
+      return;
+    }
+    if (e.button === 2) force.cur ? force.ice() : hands.aimOn(true);
     drag = true;
     if (!locked) lock();
   }
@@ -552,7 +558,8 @@ addEventListener('wheel', (e) => {
     phone.wheel(e.deltaY);
     return;
   }
-  hands.next(e.deltaY > 0 ? 1 : -1);
+  if (force.cur) force.zoom(e.deltaY);
+  else hands.next(e.deltaY > 0 ? 1 : -1);
 }, { passive: true });
 addEventListener('mouseup', (e) => {
   drag = false;
@@ -680,7 +687,11 @@ addEventListener('keydown', (e) => {
         if (keys.has('KeyQ') && !fly && !life.locked && !life.load && !hub.on) wheel.open();
       }, 190);
     }
-    if (e.code === 'KeyR') hands.reload();
+    if (e.code === 'KeyR') force.cur ? force.sky() : hands.reload();
+    if (e.code === 'Enter' && boss.on && !fly) {
+      e.preventDefault();
+      e.shiftKey ? force.wave() : force.grip();
+    }
     if (e.code === 'KeyX' && !fly) hands.spit();
     if (e.code === 'KeyB' && !fly) swear();
     if (e.code === 'Escape' && !locked) {
@@ -782,14 +793,40 @@ const swayStep = (dt) => {
   }
   sway.stun = Math.max(0, sway.stun - dt);
   sway.wall = Math.max(0, sway.wall - dt);
-  sway.roll = flop > 0 || fly || life.ride ? 0 : Math.max(0, sway.roll - dt / 0.82);
+  sway.roll = flop > 0 || fly || life.ride || grab.k ? 0 : Math.max(0, sway.roll - dt / 0.82);
   const live = Math.abs(sway.x) + Math.abs(sway.z) + (Math.abs(sway.vx) + Math.abs(sway.vz)) * 0.1 > 0.004,
     s = Math.sin(face),
     c = Math.cos(face);
   hero.jolt = live ? { f: sway.x * s + sway.z * c, s: sway.x * c - sway.z * s, vf: sway.vx * s + sway.vz * c } : null;
   hero.roll = sway.roll;
 };
+// меня взял главный: 1 несёт, 2 заморозил; flung: швырнул, лечу и качусь
+const grab = { k: 0, t: 0, x: 0, y: 0, z: 0, flung: 0 };
+const grabbed = (dt) => {
+  if ((grab.t -= dt) <= 0 || !playing) {
+    grab.k = 0;
+    air = true;
+    vy = 0;
+    return false;
+  }
+  if (grab.k === 1) {
+    const far = Math.hypot(grab.x - p.x, grab.z - p.z) > 40, k = far ? 1 : 1 - Math.exp(-dt * 8);
+    p.x += (grab.x - p.x) * k;
+    p.y += (grab.y - p.y) * k;
+    p.z += (grab.z - p.z) * k;
+    city.clamp(p);
+    p.y = Math.max(p.y, world.height(p.x, p.z, p.y + 0.4));
+  }
+  vel.set(0, 0, 0);
+  vy = 0;
+  speed = 0;
+  wantJump = false;
+  air = true;
+  return true;
+};
 function move(dt) {
+  if (grab.k && grabbed(dt)) return;
+  if (grab.flung > 0) grab.flung -= dt;
   if (flop > 0) flop = Math.max(0, flop - dt);
   const k = (a, b) => flop > 0 ? 0 : +(keys.has(a) || keys.has(b)),
     live = playing && !flop,
@@ -851,7 +888,7 @@ function move(dt) {
     const v = Math.hypot(vel.x, vel.z) || 1, d = Math.max(0, v - (0.35 + v * 0.05) * dt) / v;
     vel.x = vel.x * d + (cy * s) * 2.2 * dt;
     vel.z = vel.z * d - (sy * s) * 2.2 * dt;
-  } else vel.lerp(tmp, 1 - Math.exp(-dt * (fly ? 5 : air ? 2.2 : sway.stun > 0 ? 3.2 : 11)));
+  } else vel.lerp(tmp, 1 - Math.exp(-dt * (fly ? 5 : air ? (grab.flung > 0 ? 0.12 : 2.2) : sway.stun > 0 ? 3.2 : 11)));
   if (steep > 0.16 && out1 && S.win.value > 0.5 && !hinted) {
     hinted = true;
     say(touch ? 'горка: кнопка «присесть», и поехали' : 'горка: зажми C, и поехали');
@@ -911,6 +948,10 @@ function move(dt) {
 }
 let dip = 0;
 const land = (v) => {
+  if (grab.flung > 0) {
+    grab.flung = 0;
+    knocked(3.6, vel.x * 0.8, vel.z * 0.8);
+  }
   if (v > 3) audio.step(true, false);
   if (v > 9) {
     dip = 0.9;
@@ -1295,6 +1336,7 @@ life = makeLife({
   G,
   stair,
   flat,
+  flat2,
   hero,
   paths: routes,
   lite: touch,
@@ -1387,6 +1429,7 @@ const net = makeNet({
     air,
     fly,
     down: flop > 0,
+    held: !!grab.k,
     ride: life.rideNo(),
     st: life.ride?.st || 0, // на лавке и в автобусе ни руля, ни направления нет
     look: me.look,
@@ -1406,6 +1449,7 @@ const net = makeNet({
     : e[0] === 12
     ? skate.heard(e, o, p)
     : hands.remote(e, o)),
+  onPower: (w) => force?.read(w),
   boss: {
     read: (w) => boss.read(w),
     get order() {
@@ -1513,11 +1557,25 @@ const hands = makeHands({
       armT = 25;
     },
     aim: (v, eye) => aimDir(v, eye),
+    den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     speed: () => speed,
-    solids: [stair.g, ...(flat?.g ? [flat.g] : [])],
+    solids: [stair.g, ...(flat?.g ? [flat.g] : []), flat2.g],
     hero: () => hero,
     sleeve: () => [me.look[1], me.look[4], me.look[12], me.look[16]],
-    eye: () => tmp2.set(p.x, eyeY + PLAYER.eye - low * 0.72 - 0.06, p.z),
+    eye: () => {
+      const o = life.ride;
+      if (o?.car) return autos.W(o, ...autos.seatK(o, life.seat).eye, tmp2);
+      return tmp2.set(p.x, eyeY + PLAYER.eye - low * 0.72 - 0.06, p.z);
+    },
+    // откуда стреляем: 0 на ногах, 1 со скейта, 2 из машины
+    seat: () => (life.ride?.car ? 2 : life.ride?.pose ? 1 : 0),
+    // стекло, в которое стреляем изнутри, вылетает
+    pane: (v) => {
+      const o = life.ride, s = Math.sin(o.a), c = Math.cos(o.a), u = v.x * s + v.z * c, w = -v.x * c + v.z * s;
+      const back = life.seat > 1;
+      const id = Math.abs(w) > Math.abs(u) * 0.8 ? (back ? 'b' : 'f') + (w > 0 ? 'r' : 'l') : u > 0 ? 'ws' : 'rs';
+      autos.smash(o, id, [v.x * 3, 1, v.z * 3]);
+    },
     dir: (v) => v.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)),
     shake: (k) => {
       shake = Math.max(shake, k);
@@ -1575,7 +1633,7 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
   });
 // ── стволы, розыск, радар ──
 const TG = { x: 0, y: 0, z: 0, low: 0, speed: 0, lying: false, car: false },
-  solids = [stair.g, ...(flat?.g ? [flat.g] : [])];
+  solids = [stair.g, ...(flat?.g ? [flat.g] : []), flat2.g];
 guns = makeGuns({
   scene,
   world,
@@ -1591,6 +1649,7 @@ guns = makeGuns({
     zoo: () => zoo,
     birds: () => birds,
     solids,
+    den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     snow: () => S.win.value > 0.5,
     crime: (...a) => law.crime(...a),
     calm: () => law.stars < 2,
@@ -1653,6 +1712,7 @@ const nav = makeNav({
       ...(shops.portals[0] ? [{ x: shops.portals[0].a[0], z: shops.portals[0].a[2], kind: 'shop' }] : []),
       { x: SPOT.x, z: SPOT.z, kind: 'skate' },
       ...shops.portals.filter((q) => q.in.endsWith('оружейный')).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'gun' })),
+      ...shops.portals.filter((q) => q.flat).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'flat' })),
     ],
   }),
   fade = $('fade'),
@@ -1672,7 +1732,9 @@ law = makeLaw({
     p,
     mode: () => (boss.on ? cfg.cops : Math.max(1, cfg.cops)),
     live: () => playing && !fly,
-    hidden: () => life.locked || pack.hidden(p) || !!flat?.inside(p.x, p.z, p.y),
+    hidden: () =>
+      life.locked || pack.hidden(p) || !!flat?.inside(p.x, p.z, p.y) ||
+      flat2.inside(p.x, p.z, p.y),
     lying: () => flop > 0,
     // за спиной у камеры: можно тихо убрать
     behind: (q) => (cam.position.x - q.x) * Math.sin(yaw) + (cam.position.z - q.z) * Math.cos(yaw) < -4,
@@ -1780,6 +1842,9 @@ const traffic = makeTraffic({
     cam: cam.position,
     live: () => playing && !fly,
     mine: () => (life.ride?.car && !life.seat ? life.ride : null),
+    seat: (o, L, t) => crews.seat(o, L, t),
+    shout: (f, s) => talk.over(f, s),
+    crime: (...a) => law.crime(...a),
     struck: (vx, vz, v) => {
       if (flop > 0 || fly || life.ride || !playing) return;
       health = Math.max(0, health - v * 7);
@@ -2561,7 +2626,101 @@ const wheel = makeWheel({
     audio.hit('tick', p);
   },
 });
-const players = makePlayers({ box: $('players'), touch, net, me, voice, at: () => p });
+let force = null;
+{
+  const ready = () => {
+    if (life.locked || !playing) return false;
+    if (life.ride) life.leave();
+    if (fly) {
+      fly = false;
+      flyB(false);
+    }
+    flop = 0;
+    talk?.close();
+    return !life.ride;
+  };
+  const eye = new THREE.Vector3(), look = new THREE.Vector3();
+  const E = () => eye.set(p.x, eyeY + PLAYER.eye - low * 0.72, p.z),
+    D = () => look.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+  let told = 0;
+  force = makePowers({
+    boss,
+    net,
+    box: $('power'),
+    touch,
+    say,
+    body: { // со мной делают это
+      hold(x, y, z) {
+        if (!grab.k && !ready()) return;
+        if (t - told > 6) say('тебя держит главный');
+        told = t;
+        Object.assign(grab, { k: 1, t: 0.9, x, y, z });
+      },
+      toss(vx, vy1, vz) {
+        if (!grab.k && !ready()) return;
+        grab.k = 0;
+        grab.flung = 6;
+        vel.set(vx, 0, vz);
+        vy = vy1;
+        air = true;
+        audio.hit('swing', p);
+        say('полетел!');
+      },
+      ice(s) {
+        if (!grab.k && !ready()) return;
+        Object.assign(grab, { k: 2, t: s });
+        say('главный тебя заморозил');
+      },
+      free() {
+        if (grab.k) grab.t = 0;
+      },
+    },
+    api: {
+      p: () => p,
+      eye: E,
+      dir: D,
+      live: () => playing && !fly && !flop,
+      lift: (x, z) => relief.at(x, z) - relief.at(p.x, p.z),
+      sound: (k) => audio.hit(k, p),
+      // точка перед глазами, где висит взятый: не в стене и не под землёй
+      spot(d) {
+        const e = E(), v = D(), h = Math.hypot(v.x, v.z), x0 = e.x + v.x * d, z0 = e.z + v.z * d;
+        const k = Math.max(1.6 / Math.max(d * h, 1.6), world.ray(e.x, e.z, x0, z0, e.y) * 0.94);
+        const x = e.x + v.x * d * k, z = e.z + v.z * d * k, up = relief.at(x, z) - relief.at(p.x, p.z);
+        return { x, z, y: Math.max(world.height(x, z, p.y + 1) + 0.35, e.y + v.y * d * k - 0.45 - up) };
+      },
+      wave(q) {
+        audio.hit('bigboom', q);
+        shake = Math.max(shake, 1);
+        for (const f of life.folk) {
+          if (f.gone || f.down) continue;
+          const dx = f.g.position.x - q.x, dz = f.g.position.z - q.z, d = Math.hypot(dx, dz);
+          if (d < 16 && Math.abs(f.g.position.y - q.y) < 3) life.knock(f, (dx / (d || 1)) * 6, (dz / (d || 1)) * 6);
+        }
+      },
+    },
+  });
+  const use = hands.use; // удар и выстрел, пока кого-то держу, означают «швырнуть»
+  hands.use = () => (force.cur ? force.toss() : use());
+}
+const players = makePlayers({
+  box: $('players'),
+  touch,
+  net,
+  me,
+  voice,
+  at: () => p,
+  force: {
+    get on() {
+      return boss.on;
+    },
+    take: (o) => {
+      players.close();
+      hub.close?.();
+      force.take(o);
+    },
+  },
+});
 const phone = makePhone({
   box: $('phone'),
   audio,
@@ -2760,6 +2919,9 @@ const hub = makeHub({
               ? [['сбросить звёзды', () => {
                 hub.close();
                 giveUp();
+              }], ['уронить всех вокруг', () => {
+                hub.close();
+                force.wave();
               }]]
               : []),
             ['на главный экран', () => pause()],
@@ -2816,14 +2978,22 @@ const setSeason = (k, d = dayPart.now) => {
     say('погоду ставит главный');
     return;
   }
+  const same = k === S.k && d === dayPart.now;
   dayPart.now = d;
   if (k !== S.k) season(k);
+  if (same) return;
+  const what = S.q.name + (d ? ', ' + d : '');
+  if (boss.on) say(what + ': у всех на сервере');
+  else if (net.others.size) say(what + ': только у тебя, общую ставит главный');
 };
 setInterval(() => {
   if (!ready || !boss.season || !(boss.on || net.others.size)) return;
   const [k, d = ''] = boss.season.split('|');
+  const was = dayPart.now;
   dayPart.now = d;
   if (S.k !== k) season(k);
+  else if (was === d) return;
+  if (!boss.on && playing) say('главный поставил: ' + S.q.name + (d ? ', ' + d : ''));
 }, 1000);
 const giveUp = () => {
   if (!playing || !boss.on) return;
@@ -2888,6 +3058,7 @@ if (touch) {
       wantJump = v;
     },
     phone: () => phone.toggle(),
+    grip: () => boss.on && force.grip(),
     board,
     get wantTurn() {
       return wantTurn;
@@ -2960,6 +3131,7 @@ function frame(dt) {
   const inBus = life.ride?.bus ? life.ride : null,
     ins = !fly && (!!inBus || life.inside(p.x, p.z, p.y)),
     ride = inBus ? null : life.ride;
+  flat2.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   shops.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   life.update(dt, t, playing, fly);
   law.update(dt, t);
@@ -3098,11 +3270,11 @@ function frame(dt) {
       hero.obj.position.set(p.x, eyeY, p.z);
       hero.update(dt, 0, t, 0, false, null);
     }
-    const want = life.locked ? 0.45 : ins ? 1.7 : ride ? (ride.car ? 6.2 : 4) : 3.1,
+    const want = life.locked ? 0.45 : ins ? 1.7 : ride ? (ride.big ? 11.5 : ride.car ? 6.2 : 4) : 3.1,
       off = ins ? 0.2 : ride ? 0.42 : 0.66,
       tx = p.x + Math.cos(yaw) * off,
       tz = p.z - Math.sin(yaw) * off,
-      ty = eyeY + (ride?.car ? 1.45 : 1.56) - low * 0.45;
+      ty = eyeY + (ride?.big ? 2.7 : ride?.car ? 1.45 : 1.56) - low * 0.45;
     if (inBus) camD = Math.min(camD, busRide.limit(-dir.x, -dir.z, 1.7));
     const bx = tx - dir.x * want,
       bz = tz - dir.z * want,
@@ -3217,7 +3389,9 @@ function frame(dt) {
     if (!tp) hero.obj.visible = false;
   }
   autos.inside(ride?.car && !third && !fly ? ride : null);
-  handsAt = playing && !fly && !ride && !flop && !life.locked;
+  force.update(dt);
+  handsAt = playing && !fly && (!ride || (hands.mode > 6 && (!!ride.car || !!ride.pose))) && !flop && !life.locked &&
+    !grab.k;
   if (shake > 0.01) {
     const k = shake * 0.07;
     cam.position.x += Math.sin(t * 91) * k;
@@ -3460,6 +3634,8 @@ cv.addEventListener('webglcontextlost', (e) => {
   if (n < 3) setTimeout(() => location.reload(), 1600);
 });
 window.district = {
+  force,
+  grab,
   streets,
   signs,
   corpses,
