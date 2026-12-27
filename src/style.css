@@ -2564,6 +2564,182 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 .c4 #tLoad .bang {
   display: block;
 }
+.paint:not(.ride) #pad :is(#tAim, #tLoad),
+.paint.board #pad :is(#tHit, #tAim, #tLoad) {
+  display: block;
+}
+#tLoad .drop,
+#tAim .cap,
+.paint #tLoad .load,
+.paint #tAim .ring {
+  display: none;
+}
+.paint #tLoad .drop,
+.paint #tAim .cap {
+  display: block;
+}
+.paint #item::before {
+  content: '';
+  display: inline-block;
+  width: .78em;
+  height: .78em;
+  margin-right: .45em;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.55);
+  vertical-align: -.06em;
+}
+#paints {
+  position: fixed;
+  z-index: 7;
+  left: calc(var(--sl) + 24px);
+  bottom: calc(var(--sb) + 24px);
+  width: 344px;
+  max-height: calc(100% - var(--st) - var(--sb) - 32px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: #14171a;
+  color: #eceeee;
+}
+#paints[hidden] {
+  display: none;
+}
+#paints header {
+  display: flex;
+  align-items: center;
+}
+#paints h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
+#paints button {
+  border: 0;
+  background: #24292d;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+#paints button:focus-visible,
+#paints .own:focus-within {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+#paints .x {
+  min-width: 52px;
+  min-height: 34px;
+  border: 1px solid rgba(255,255,255,.35);
+  background: none;
+}
+#paints .kind {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+#paints .kind button {
+  min-height: 38px;
+}
+#paints .kind [aria-pressed=true],
+#paints .caps [aria-pressed=true] {
+  background: #eceeee;
+  color: #14171a;
+}
+#paints .caps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+}
+#paints .caps button {
+  display: grid;
+  grid-template-rows: 42px auto;
+  place-items: center;
+  padding: 4px 2px 7px;
+  font-size: 13px;
+}
+#paints .caps i {
+  width: var(--d);
+  height: var(--d);
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px rgba(140,146,150,.6);
+}
+#paints .caps .fan {
+  height: 13px;
+}
+#paints .caps .nib {
+  width: 6px;
+  height: 26px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+#paints .caps .mop {
+  width: 15px;
+  height: 15px;
+}
+#paints .cols {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+#paints .cols button {
+  aspect-ratio: 1;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.16);
+}
+#paints .cols [aria-pressed=true] {
+  box-shadow: inset 0 0 0 2px #14171a, 0 0 0 2px #fff;
+}
+#paints .own {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+#paints .own input {
+  width: 52px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+#paints .own.on input {
+  box-shadow: 0 0 0 2px #fff;
+}
+#paints .wipe {
+  min-height: 36px;
+}
+#paints .wipe:disabled {
+  opacity: .4;
+  cursor: default;
+}
+.h480 #paints {
+  left: calc(var(--sl) + 10px);
+  bottom: calc(var(--sb) + 8px);
+  width: 420px;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.h480 #paints .cols {
+  grid-template-columns: repeat(12, 1fr);
+}
+.h480 #paints .caps button {
+  grid-template-rows: 32px auto;
+  padding: 2px 2px 4px;
+}
+.w640.up #paints {
+  left: calc(var(--sl) + 12px);
+  right: calc(var(--sr) + 12px);
+  bottom: calc(var(--sb) + 12px);
+  width: auto;
+}
 .nofire2 #pad #tHit2 {
   display: none;
 }
@@ -2664,6 +2840,9 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   left: calc(100% + 6px);
   bottom: 0;
   width: 44px;
+}
+#gunbar .ink {
+  bottom: 50px;
 }
 #gunbar .heal {
   left: 0;

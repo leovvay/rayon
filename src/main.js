@@ -14,6 +14,7 @@ import { makeEditor } from './ui/character-editor.js';
 import { lateChars, loadChars, saveChars } from './online/character-storage.js';
 import { cleanName } from './characters/appearance.js';
 import { makeNet } from './online/net.js';
+import { makeSkaters } from './npc/skaters.js';
 import { makeSport } from './gameplay/sport.js';
 import { makeLoose } from './gameplay/loose-objects.js';
 import { makeBoom } from './gameplay/explosions.js';
@@ -24,6 +25,7 @@ import { buildMarket } from './world/market.js';
 import { makeZoo } from './npc/animals.js';
 import { makeForest } from './npc/forest.js';
 import { makeCrew } from './npc/crew.js';
+import { CAN, PEN } from './gameplay/graffiti.js';
 import { makeHands } from './gameplay/hands.js';
 import { makeGuns } from './gameplay/guns.js';
 import { makeClimb } from './gameplay/climb.js';
@@ -42,6 +44,7 @@ import { makeJobs } from './gameplay/quests.js';
 import { makeHub, makeWheel, page } from './ui/pause-menu.js';
 import { makePlayers } from './ui/players.js';
 import { makeArmory } from './ui/gun-shop.js';
+import { makePaintPanel } from './ui/paint-panel.js';
 import { makeTuneShop } from './ui/tune-shop.js';
 import { makeGunBar } from './ui/gun-bar.js';
 import { makePadEditor } from './ui/pad-editor.js';
@@ -153,6 +156,7 @@ const { bins, propInfo } = await placeSmall({
   D,
   G,
   M,
+  autos,
   backs,
   benches,
   breath,
@@ -520,7 +524,7 @@ chip.onclick = (e) => {
 let locked = false, drag = false, wheelT = 0, qT = 0;
 document.addEventListener('pointerlockchange', () => {
   const l = document.pointerLockElement === cv;
-  if (locked && !l && playing && !hub.on && !armory.on && !tuning.on) hub.open('карта');
+  if (locked && !l && playing && !hub.on && !armory.on && !tuning.on && !inks.on) hub.open('карта');
   locked = l;
 });
 const freeze = () => {
@@ -568,7 +572,8 @@ cv.addEventListener('mousedown', (e) => {
 });
 addEventListener('wheel', (e) => {
   if (
-    !playing || fly || hub.on || armory.on || tuning.on || Math.abs(e.deltaY) < 4 || performance.now() - wheelT < 180
+    !playing || fly || hub.on || armory.on || tuning.on || inks.on || Math.abs(e.deltaY) < 4 ||
+    performance.now() - wheelT < 180
   ) return;
   wheelT = performance.now();
   if (players.on) {
@@ -598,16 +603,16 @@ addEventListener('mousemove', (e) => {
     wheel.move(e.movementX, e.movementY);
     return;
   }
-  if (!playing || hub.on || armory.on || tuning.on || !(locked || drag)) return;
+  if (!playing || hub.on || armory.on || tuning.on || inks.on || !(locked || drag)) return;
   if (Math.abs(e.movementX) > 400) return;
   const sn = 0.0021 * (cfg.sens / 100) * (1 - hands.slow);
   yaw -= e.movementX * sn;
   pitch = clamp(pitch - e.movementY * sn * (cfg.invY ? -1 : 1), -1.45, 1.45);
 });
 addEventListener('keydown', (e) => {
-  if (armory.on || tuning.on) {
+  if (armory.on || tuning.on || inks.on) {
     if (e.metaKey || e.ctrlKey) return;
-    if (!e.repeat || e.code.startsWith('Arrow')) (tuning.on ? tuning : armory).key(e.code);
+    if (!e.repeat || e.code.startsWith('Arrow')) (inks.on ? inks : tuning.on ? tuning : armory).key(e.code);
     e.preventDefault();
     return;
   }
@@ -651,6 +656,7 @@ addEventListener('keydown', (e) => {
     if (/^(Digit0|Numpad0|Backquote|IntlBackslash)$/.test(e.code)) board();
     else if (dg && talk.on) talk.choose(+dg[1] - 1);
     else if (dg && !life.locked) hands.slot(+dg[1] - 1);
+    else if (/^(Minus|Equal)$/.test(e.code) && !life.locked && !fly) paintUp(e.code === 'Minus' ? CAN : PEN);
     else life.key(e.code);
     if (e.code === 'KeyE' && !fly) {
       if (life.ride?.car && !life.seat && !life.load) horn();
@@ -786,7 +792,7 @@ setInterval(() => {
   H.toggle('board', !!life?.ride?.pose);
 }, 150);
 const dir = new THREE.Vector3(), tmp = new THREE.Vector3();
-let sport = null, viewWas = false;
+let sport = null, skaters = null, viewWas = false;
 let brisk = 1; // во сколько раз быстрее обычного встаёт
 let flop = 0, sled = false, hinted = false;
 // ── реакции тела: толчок раскачивает корпус пружиной, ноги заплетаются, с высоты кувырок ──
@@ -1176,6 +1182,19 @@ const yaw0 = yaw,
 const routes = [
   ...walks.filter((w) => w.p.length > 6).map((w) => w.p),
   ...D.roads.filter((q) => q.k === 'footway' && q.p.every((v) => Math.hypot(...v) < 175)).map((q) => q.p),
+  // дорожки и тротуары вокруг двора: к магазину, остановкам, рампе; сквозь стены никто не ходит
+  ...city.roads.filter((r) => r.c > 2 && r.p.some((v) => Math.hypot(v[0] + 30, v[1] - 60) < 320)).map((r) => r.p)
+    .filter((P) =>
+      P.every((v, i) => {
+        const a = P[Math.max(0, i - 1)], n = Math.ceil(Math.hypot(v[0] - a[0], v[1] - a[1]) / 2) || 1;
+        for (let k = 1; k <= n; k++) {
+          const x = a[0] + (v[0] - a[0]) * k / n, z = a[1] + (v[1] - a[1]) * k / n, q = { x, y: 0, z };
+          world.resolve(q, 0.3);
+          if (Math.hypot(q.x - x, q.z - z) > 0.12) return false;
+        }
+        return true;
+      })
+    ),
 ];
 const seat =
   benches.filter((b) => !b.blue).map((b) => ({ ...b, d: Math.hypot(b.x - mainAt.o.x, b.z - mainAt.o.z) })).sort((
@@ -1215,6 +1234,23 @@ const crewAt = (L) => {
     if (!touch) L.at(-1).k = 23;
   }
   put(45.5, -32, 33, [49, -36]);
+  if (q) { // компания под магазином: справа мужики с бутылками, слева модные
+    const c = Math.cos(q.yaw), n = Math.sin(q.yaw), at = (u, v) => [q.a[0] + c * u + n * v, q.a[2] - n * u + c * v];
+    const all = PEOPLE.map((o, i) => (o.pub ? [o.pub, i] : null)).filter(Boolean);
+    for (const [w, u0, v0, N] of [[1, 7.2, 2.6, touch ? 2 : 4], [2, -8.2, 2.8, touch ? 2 : 3]]) {
+      const L1 = all.filter((e) => e[0] === w).slice(0, N);
+      L1.forEach(([, k], i) => {
+        const a = (i / L1.length) * 6.283 + 0.5;
+        put(
+          ...at(u0 + Math.cos(a) * 1.15, v0 + Math.sin(a) * 0.95),
+          k,
+          at(u0, v0),
+          PEOPLE[k].squat ? 'squat' : undefined,
+        );
+        L.at(-1).talk = 1;
+      });
+    }
+  }
 };
 const standAt = () => {
   const L = [],
@@ -1285,6 +1321,17 @@ const standAt = () => {
 await breath(73);
 const yard = buildYard({ scene, D, M, world, G, near, trees, hp, out, porches, benches, stair, touch });
 await breath(77);
+let inkTold = 0;
+const paintUp = (k) => { // баллон и маркер под рукой, даже если в ячейках одни стволы
+  hands.pick(hands.mode === k ? 0 : k);
+  if (hands.mode !== k || inkTold > 1) return;
+  inkTold++;
+  say(
+    touch
+      ? 'подойди к стене, держи огонь и веди. Капля: цвета и кэпы'
+      : 'подойди к стене, держи левую кнопку и веди мышкой. R: цвета и кэпы',
+  );
+};
 const talk = makeTalk({
   scene,
   cam: cam.position,
@@ -1487,6 +1534,7 @@ const net = makeNet({
     item: playing && !fly ? inHand() : 0,
   }),
   onItem: (q, k) => hands.wear(q, k),
+  onPaint: (L, o) => hands.graf?.read(L, o),
   onCount: (n) => {
     chip.textContent = n > 1 ? `онлайн: ${n}${touch ? '' : ', Tab'}` : n ? 'онлайн, пока один' : 'играешь один';
     micB.hidden = !voice || !n || !navigator.mediaDevices?.getUserMedia;
@@ -1637,6 +1685,13 @@ const hands = makeHands({
       shake = Math.max(shake, k);
     },
     event: (e) => net.event(e),
+    lite: touch,
+    palette: () => inks.open(),
+    paint: {
+      send: (L) => net.paint(L),
+      others: () => [...net.others.values()],
+      born: () => net.born,
+    },
     mates: () => net.others.values(),
     tag: () => net.tag,
     // попал в того, кто сидит в машине. true, если насмерть
@@ -1736,7 +1791,7 @@ guns = makeGuns({
     },
     rider: (o, from, dir) => crews.ray(o, from, dir),
     take: (k, n) => !life.ride && !fly && playing && hands.give2(k, n),
-    armed: () => hands.mode > 6 || armT > 0 || law.stars > 2,
+    armed: () => (hands.mode > 6 && hands.mode < 19) || armT > 0 || law.stars > 2,
     shot,
     target: () => {
       TG.x = p.x;
@@ -2203,7 +2258,7 @@ crew = life.crew = makeCrew({
     did: (k) => (k === 'rob' ? jobs.step(k) : jobs.one(k)),
     p,
     lite: touch,
-    armed: () => hands.mode >= 5,
+    armed: () => hands.mode >= 5 && hands.mode < 19,
     dir: () => new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)),
     items: () => hands.refresh(),
     crime: (...a) => law.crime(...a),
@@ -2425,6 +2480,34 @@ autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
     v: 1.4,
   });
   for (const o of [foot, hoop]) o.castShadow = true;
+  const sk8 = (face, top, coat, leg, k, hat, hc) => ({
+    ...lad(4, coat, leg, face),
+    k,
+    sk: 'tee',
+    top,
+    hat,
+    hc,
+    lk: 'denim',
+    stripe: 0,
+    w: 0.9,
+    v: 1.5,
+  });
+  skaters = makeSkaters({
+    life,
+    skate,
+    world,
+    audio,
+    talk: () => talk,
+    lite: touch,
+    people: [
+      sk8(2, '#17181a', '#2c2f33', '#2b3344', 'denim', 'cap', '#8f2a26'),
+      sk8(6, '#d9d7d0', '#5b6247', '#17181b', 'knit', 'beanie', '#c7a24a'),
+      sk8(0, '#6d2f3a', '#3a3036', '#6d6252', 'plaid', 'none', '#17181a'),
+      sk8(8, '#27477f', '#20242a', '#3f4a5c', 'nylon', 'cap', '#17181b'),
+      sk8(4, '#4b5a3c', '#6f5a3c', '#22252c', 'denim', 'beanie', '#30343c'),
+    ],
+    api: { p, dark: () => N.n.value > 0.55, near: (q, d) => Math.hypot(q.x - p.x, q.z - p.z) < d },
+  });
   sport = makeSport({
     scene,
     world,
@@ -2890,6 +2973,7 @@ const padEdit = makePadEditor({
     },
   }),
   gunBar = touch && makeGunBar({
+    paint: (k) => paintUp(k),
     box: $('gunbar'),
     hands,
     pack,
@@ -2904,7 +2988,7 @@ const back = (go) => {
   if (!go || !playing || touch) return;
   lock();
   setTimeout(() => {
-    if (playing && !locked && !hub.on && !armory.on && !tuning.on) say('кликни, чтобы смотреть мышкой');
+    if (playing && !locked && !hub.on && !armory.on && !tuning.on && !inks.on) say('кликни, чтобы смотреть мышкой');
   }, 500);
 };
 // мастерская в железном гараже: заехал, и открылось меню
@@ -2931,6 +3015,14 @@ const tuning = makeTuneShop({
       cam.updateProjectionMatrix();
     },
   },
+});
+const inks = makePaintPanel({
+  box: $('paints'),
+  hands,
+  graf: () => hands.graf,
+  audio,
+  say,
+  api: { p, touch, freeze, back },
 });
 { // пешком у машины в мастерской
   const near = () =>
@@ -3288,6 +3380,7 @@ function frame(dt) {
   fx.update(dt);
   loose.update(dt, p, speed, cam.position);
   sport.update(dt);
+  skaters.update(dt);
   skate.update(dt);
   breakable.update(dt, p);
   smash.update(dt, p);
@@ -3534,7 +3627,8 @@ function frame(dt) {
   }
   autos.inside(ride?.car && !third && !fly && !tuning.on ? ride : null);
   force.update(dt);
-  handsAt = playing && !fly && (!ride || (hands.mode > 6 && (!!ride.car || !!ride.pose))) && !flop && !life.locked &&
+  handsAt = playing && !fly && (!ride || (hands.mode > 6 && ((!!ride.car && hands.mode < 19) || !!ride.pose))) &&
+    !flop && !life.locked &&
     !grab.k && !climb.on;
   if (shake > 0.01) {
     const k = shake * 0.07;
@@ -3562,6 +3656,7 @@ function frame(dt) {
   cam.updateMatrixWorld();
   if (shops.racks.length && p.y > 127) hang();
   hands.update(dt, t, handsAt, !third && !bagV);
+  hands.graf.update(dt, cam.position);
   const sc = handsAt ? hands.scope : 0;
   if (sc !== scopeK) {
     scopeEl.style.opacity = scopeK = sc;
@@ -3809,6 +3904,7 @@ window.district = {
   giveUp,
   setSeason,
   sport,
+  skaters,
   dayPart,
   night,
   N,
