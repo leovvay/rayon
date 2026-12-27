@@ -1336,13 +1336,13 @@ const net = makeNet({
     x: p.x,
     y: fly ? p.y - PLAYER.eye : eyeY,
     z: p.z,
-    a: life.ride && !life.ride.bus ? life.ride.a : playing && !third ? yaw + Math.PI : face,
+    a: (life.ride?.bus ? null : life.ride?.a) ?? (playing && !third ? yaw + Math.PI : face),
     low,
     air,
     fly,
     down: flop > 0,
     ride: life.rideNo(),
-    st: life.ride ? life.ride.st : 0,
+    st: life.ride?.st || 0, // на лавке и в автобусе ни руля, ни направления нет
     look: me.look,
     name: me.name,
   }),
@@ -2082,7 +2082,7 @@ autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
   loose.add(ball, { h: [0.115, 0.115, 0.115], m: 0.12, round: true, e: 0.62, mu: 0.5, snd: 'punch' });
 }
 // канистра: в багажнике чёрной машины и у Audi
-for (const o of autos.cars.filter((c) => c === blackCar || c.tag === 'audi')) {
+for (const o of autos.cars.filter((c) => c === blackCar || c.tag === 'audi' || c.tag === 'dad')) {
   const at = new THREE.Vector3(), g = () => autos.W(o, o.S.r - 0.55, 0, 0, at);
   life.spots.push({
     get x() {
@@ -2762,7 +2762,7 @@ function frame(dt) {
         p.z = (d.p[3].z + d.p[4].z) / 2;
       }
     } else if (hero.down) {
-      face = hero.down.yaw;
+      face = hero.down.yaw ?? face; // если подняли раньше, чем он начал вставать, смотрит как смотрел
       hero.down = null;
       for (const o of [...hero.rig.arms, ...hero.rig.el, ...hero.rig.l, ...hero.rig.kn, hero.rig.head, hero.rig.body]) {
         o.rotation.set(0, 0, 0);
