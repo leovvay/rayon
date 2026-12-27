@@ -276,6 +276,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     shop: ['#7fd08a', 'магазин'],
     kiosk: ['#7fd08a', 'ларёк'],
     skate: ['#e0954f', 'рампа'],
+    gun: ['#e2503f', 'оружейный'],
     garage: ['#c9b48a', 'гаражи'],
     cop: ['#5b8cff', 'милиция'],
     me: ['#ffffff', 'ты'],
@@ -367,7 +368,7 @@ export function makeNav({ D, city, homes, places, streets }) {
         g.fill();
         g.restore();
         return;
-      } else if (kind === 'shop' || kind === 'kiosk' || kind === 'garage') {
+      } else if (kind === 'shop' || kind === 'kiosk' || kind === 'garage' || kind === 'gun') {
         g.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
       } else g.arc(0, 0, r, 0, 7);
       g.fill();

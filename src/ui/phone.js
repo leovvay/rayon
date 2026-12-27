@@ -96,7 +96,15 @@ export function makePhone({ box, audio, talk, nav, bus, say, api }) {
     draw();
   };
   const close = () => phone.close();
-  const kinds = { home: 'домой', shop: 'магазин', skate: 'рампа', garage: 'гаражи', cop: 'милиция', kiosk: 'ларёк' };
+  const kinds = {
+    home: 'домой',
+    shop: 'магазин',
+    gun: 'оружейный',
+    skate: 'рампа',
+    garage: 'гаражи',
+    cop: 'милиция',
+    kiosk: 'ларёк',
+  };
   const SCREENS = {
     контакты: () => ({
       t: 'контакты',

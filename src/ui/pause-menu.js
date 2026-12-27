@@ -73,34 +73,52 @@ export function makeHub({ bar, tabs, info, onClose }) {
 
 // колесо: держишь Q, ведёшь мышкой к ячейке, отпускаешь
 export function makeWheel({ box, hands, face, pick }) {
-  const NS = 'http://www.w3.org/2000/svg', N = 9, R0 = 104, R1 = 232, C = 250;
-  let on = false, x = 0, y = 0, k = -1;
-  const seg = [];
+  const NS = 'http://www.w3.org/2000/svg', R0 = 104, R1 = 232, C = 250;
+  let on = false, x = 0, y = 0, k = -1, N = 0, at0 = [];
   const pt = (r, a) => `${C + Math.sin(a) * r} ${C - Math.cos(a) * r}`,
     svg = document.createElementNS(NS, 'svg'),
     mid = el('div', 'mid');
+  let seg = [];
   svg.setAttribute('viewBox', '0 0 500 500');
-  for (let i = 0; i < N; i++) {
-    const a = (i - 0.5) / N * 6.2832 + 0.014,
-      b = (i + 0.5) / N * 6.2832 - 0.014,
-      q = document.createElementNS(NS, 'path');
-    q.setAttribute(
-      'd',
-      `M${pt(R0, a + 0.012)}L${pt(R1, a)}A${R1} ${R1} 0 0 1 ${pt(R1, b)}L${pt(R0, b - 0.012)}A${R0} ${R0} 0 0 0 ${
-        pt(R0, a + 0.012)
-      }Z`,
-    );
-    svg.append(q);
-    const c = el('div', 'it'), m = i / N * 6.2832, r = (R0 + R1) / 2;
-    c.style.setProperty('--x', Math.sin(m) * r / 500);
-    c.style.setProperty('--y', -Math.cos(m) * r / 500);
-    seg.push([q, c]);
-  }
-  box.append(svg, ...seg.map((s) => s[1]), mid);
+  box.append(svg, mid);
+  // секторов столько, сколько занятых ячеек: пустые в колесе не нужны
+  const build = () => {
+    at0 = hands.slots.flatMap((v, i) => (v === null || v === undefined ? [] : [i]));
+    if (N === at0.length) return;
+    N = at0.length;
+    svg.replaceChildren();
+    seg.forEach((q) => q[1].remove());
+    seg = at0.map((_, i) => {
+      const a = (i - 0.5) / N * 6.2832 + 0.014,
+        b = (i + 0.5) / N * 6.2832 - 0.014,
+        big = +(b - a > Math.PI),
+        q = document.createElementNS(NS, 'path');
+      q.setAttribute(
+        'd',
+        `M${pt(R0, a + 0.012)}L${pt(R1, a)}A${R1} ${R1} 0 ${big} 1 ${pt(R1, b)}L${
+          pt(R0, b - 0.012)
+        }A${R0} ${R0} 0 ${big} 0 ${pt(R0, a + 0.012)}Z`,
+      );
+      // пальцем: просто нажать на ячейку
+      q.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        mark(i);
+        w.close();
+      });
+      svg.append(q);
+      const c = el('div', 'it'), m = i / N * 6.2832, r = (R0 + R1) / 2;
+      c.style.setProperty('--x', Math.sin(m) * r / 500);
+      c.style.setProperty('--y', -Math.cos(m) * r / 500);
+      mid.before(c);
+      return [q, c];
+    });
+    box.style.setProperty('--i', N > 11 ? 0.12 : 0.15);
+  };
   const mark = (i) => {
     k = i;
     seg.forEach(([q], j) => q.classList.toggle('on', j === i));
-    const v = i < 0 ? null : hands.slots[i], f = v === null || v === undefined ? null : face(v);
+    const v = i < 0 ? null : hands.slots[at0[i]], f = v === null || v === undefined ? null : face(v);
     mid.replaceChildren(
       el('strong', '', f ? f.name : i < 0 ? '' : 'пусто'),
       el('span', '', f && f.count ? String(f.count) : ''),
@@ -121,15 +139,16 @@ export function makeWheel({ box, hands, face, pick }) {
       if (on) return;
       on = true;
       x = y = 0;
+      build();
       seg.forEach(([q, c], i) => {
-        const v = hands.slots[i], f = v === null || v === undefined ? null : face(v);
+        const f = face(hands.slots[at0[i]]);
         c.innerHTML = f ? f.html : '';
         c.append(el('b', '', f ? f.count : ''));
         q.classList.toggle('off', !f || !f.have);
         c.classList.toggle('off', !f || !f.have);
       });
       box.hidden = false;
-      mark(hands.slots.indexOf(hands.mode));
+      mark(at0.indexOf(hands.slots.indexOf(hands.mode)));
     },
     move(dx, dy) {
       x += dx;
@@ -149,18 +168,9 @@ export function makeWheel({ box, hands, face, pick }) {
       if (!on) return;
       on = false;
       box.hidden = true;
-      if (take && k >= 0 && hands.slots[k] !== hands.mode) pick(k);
+      if (take && k >= 0 && hands.slots[at0[k]] !== hands.mode) pick(at0[k]);
     },
   };
-  // пальцем: просто нажать на ячейку
-  seg.forEach(([q], i) =>
-    q.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      mark(i);
-      w.close();
-    })
-  );
   box.addEventListener('pointerdown', (e) => {
     if (e.target === box) w.close(false);
   });

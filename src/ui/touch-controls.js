@@ -40,7 +40,7 @@ export function touchControls(
         base.classList.toggle('run', stick.run);
         knob.style.transform = `translate(${dx * c}px, ${dy * c}px)`;
       } else {
-        const k = (0.0032 + Math.min(0.0034, Math.hypot(dx, dy) * 0.00016)) * (cfg.sens / 100);
+        const k = (0.0032 + Math.min(0.0034, Math.hypot(dx, dy) * 0.00016)) * (cfg.sens / 100) * (1 - hands.slow);
         g.yaw -= dx * k;
         g.pitch = clamp(g.pitch - dy * k * 0.8 * (cfg.invY ? -1 : 1), -1.45, 1.45);
         v.x = X;
@@ -100,6 +100,7 @@ export function touchControls(
     g.third = !g.third;
   });
   tap('tHit', () => hands.use(), () => hands.trig(false));
+  tap('tAim', () => hands.aimOn(!hands.aiming));
   tap('tItem', () => wheel.open());
   tap('tSpit', () => hands.spit());
   // голос телефон пускает только с полного касания, поэтому не pointerdown, а click
