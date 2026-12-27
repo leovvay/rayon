@@ -150,7 +150,7 @@ export function unpack(b) {
 const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : null);
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
-export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onPower, say, boss }) {
+export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPower, say, boss }) {
   // кого заглушили: по имени помним и после перезагрузки, безымянных только до их выхода
   const hushed = new Set();
   try {
@@ -299,6 +299,8 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
       others.set(q.peer, o);
     }
     o.raw = P;
+    o.tune = typeof P.t === 'string' ? P.t : undefined;
+    o.item = Number.isInteger(P.h) && P.h > 0 && P.h < 19 ? P.h : 0; // что в руках
     if (put) {
       o.hero?.free();
       o.key = key;
@@ -342,7 +344,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
       if (!e.includes(null) && e[0] !== o.ev) {
         if (
           o.ev !== undefined &&
-          (![1, 2, 4, 6, 7, 9].includes(e[1]) ||
+          (![1, 2, 4, 6, 7, 9, 17, 18].includes(e[1]) ||
             (Math.hypot(e[3] - v[0], e[5] - v[2]) < 8 &&
               (e[1] === 9 || Math.hypot(e[6] || 0, e[7] || 0, e[8] || 0) < 30)))
         ) onEvent?.(e.slice(1), o);
@@ -539,17 +541,20 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
         +m.y.toFixed(2),
         +m.z.toFixed(2),
         +m.a.toFixed(2),
-        (m.low > 0.5 ? 1 : 0) | (m.air ? 2 : 0) | (m.fly ? 4 : 0) | (m.down ? 8 : 0) | (m.held ? 16 : 0),
+        (m.low > 0.5 ? 1 : 0) | (m.air ? 2 : 0) | (m.fly ? 4 : 0) | (m.down ? 8 : 0) | (m.held ? 16 : 0) |
+        (m.climb ? (m.climb.low ? 96 : 32) : 0),
         m.ride,
         +m.st.toFixed(2),
       ],
-      key = g.join() + m.look + m.name;
+      key = g.join() + m.look + m.name + m.tune + m.item;
     if (!voice && key === lastKey) return;
     lastKey = key;
     sent = performance.now();
     room.presence({
       g,
       l: m.look,
+      ...(m.tune ? { t: m.tune } : {}),
+      ...(m.item ? { h: m.item } : {}),
       j: born,
       n: nick(m.name),
       ...(ev ? { e: ev } : {}),
@@ -676,6 +681,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
           if (!veh.K) autos.promote(veh);
         }
         const H = o.hero.obj;
+        if (o.hero.item !== o.item) onItem?.(o.hero, o.item);
         if (!o.rag) {
           H.position.set(o.x, o.y, o.z);
           H.rotation.y = o.a;
@@ -688,6 +694,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
         if (seat && veh) { /* пассажира ставим ниже, когда машина уже на месте */ }
         else if (veh?.car && (life.ride !== veh || life.seat)) {
           veh.by = o;
+          if (o.tune !== undefined && o.tune !== o.tuned) autos.tune(veh, o.tuned = o.tune);
           const fw = ((o.x - ox) * Math.sin(o.a) + (o.z - oz) * Math.cos(o.a)) / Math.max(dt, 1e-3);
           autos.ghost(veh, o.x, o.y, o.z, o.a, st, dt, far ? 0 : clamp(fw, -40, 40));
         } else if (veh && life.ride !== veh) {
@@ -731,6 +738,12 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
             H.rotation.set(0, o.a, 0);
           }
         }
+        if (f & 32) {
+          o.cl ||= { t: 0, k: 0, low: !!(f & 64) };
+          o.cl.t += dt;
+          o.cl.k = Math.min(1, o.cl.t / (o.cl.low ? 0.55 : 1.2));
+        } else o.cl = null;
+        o.hero.climb = o.cl;
         if (!seat && !o.rag && !back) o.hero.update(dt, veh ? 0 : o.sp, t, o.low, !!(f & 6), veh);
         const glow = !!(f & 16) || !!h;
         if (glow && !o.aura) {
