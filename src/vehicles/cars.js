@@ -350,6 +350,45 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     pose(o, 1);
     scene.add(root);
   }
+  // ── живая машина издалека: сетка грубее, салон и людей за тонированным стеклом не рисуем ──
+  const lows = new WeakMap(),
+    CELLS = [0, 0.034, 0.09],
+    REACH = matchMedia('(pointer: coarse)').matches ? [15, 38] : [24, 58];
+  let made = 0;
+  const thinner = (e, k) => {
+    const u = e.userData, full = e.geometry === u.low ? u.full : e.geometry;
+    if (!k) {
+      e.geometry = full;
+      return;
+    }
+    let q = lows.get(full);
+    if (!q) lows.set(full, q = []);
+    if (!q[k]) {
+      if (made > 0) return; // одна деталь за раз, чтобы картинка не дёргалась
+      made++;
+      q[k] = coarse(full, CELLS[k]);
+    }
+    u.full = full;
+    e.geometry = u.low = q[k];
+  };
+  function ease(o, d) {
+    const l = o.live, k = o === api.mine() || o === seen ? 0 : d < REACH[0] ? 0 : d < REACH[1] ? 1 : 2;
+    if (!k && !l.lv) return;
+    l.lv = k;
+    thinner(l.paint, k);
+    thinner(l.detail, k);
+    for (const e of l.kit || []) if (e.material === o.mat || e.material === det) thinner(e, k);
+    for (const h of l.wheels) thinner(h.userData.e, k);
+    const shut = k === 2 && !o.wreck && !o.broken.size;
+    l.shut = shut;
+    l.salon.visible = l.steer.visible = !shut;
+    if (shut && !l.far) {
+      l.far = new THREE.Mesh(G(o.type).glass, glassFar);
+      l.body.add(l.far);
+    }
+    if (l.far) l.far.visible = shut;
+    for (const e of Object.values(l.panes)) e.layers.mask = shut ? 0 : 1;
+  }
   // ── что поставили в мастерской ──
   const glowT = (() => {
     const [c, g] = canvas(128, 128), q = g.createRadialGradient(64, 64, 14, 64, 64, 64);
@@ -666,8 +705,38 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       size: 0.008,
     });
   };
+  // вода: по ступицу вязнет, глубже глохнет и садится на дно
+  const soak = (o, dt) => {
+    const d = relief.depth(o.pos.x, o.pos.z), v = Math.hypot(o.vx, o.vz);
+    if (d > 0.12) {
+      const k = Math.exp(-dt * (0.5 + d * 3.4));
+      if (!o.wade && v > 2) {
+        api.sound?.('splash', o.pos, Math.min(1.4, v * 0.12));
+        for (const x of [o.S.f, 0]) {
+          for (const z of [-0.8, 0.8]) {
+            fx.burst(W(o, x, 0.3, z), 12, {
+              color: '#a9b8b8',
+              spread: [0.5, 0.1, 0.3],
+              vel: [o.vx * 0.35, 1.6 + v * 0.14, o.vz * 0.35],
+              kick: 1.6,
+              size: 0.04,
+            });
+          }
+        }
+      }
+      o.vx *= k;
+      o.vz *= k;
+    }
+    o.wade = d > 0.12 ? d : 0;
+    if (d > 0.55 && !o.drowned) {
+      o.drowned = true;
+      api.drown?.(o);
+    } else if (d < 0.4) o.drowned = false; // вытащили на берег, мотор обсох
+    return o.drowned ? 0 : 1 - Math.min(0.75, d * 0.9);
+  };
   function step(o, dt, f, st, run, brake) {
     if (o.hp < 30) f *= 0.55;
+    f *= soak(o, dt);
     const mine = api.mine() === o || !!o.by?.law, K = o.K, s = Math.sin(o.a), c = Math.cos(o.a);
     let vf = o.vx * s + o.vz * c, vl = o.vx * c - o.vz * s;
     const v0 = vf;
@@ -676,13 +745,18 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       if (Math.abs(k) > 0.03) vf -= 8 * k * dt;
     }
     if (mine) {
-      const n = o.flat.size, max = (run ? K.fast : K.max) * (1 - 0.13 * n);
+      const n = o.flat.size, J = o.jet || 0, max = (run || J ? K.fast : K.max) * (1 - 0.13 * n) * (1 + 0.38 * J);
       if (n) { // на спущенных тянет вбок и вязнет
         vf -= Math.sign(vf) * Math.min(Math.abs(vf), 0.55 * n * dt);
         if (Math.abs(vf) > 9 && Math.random() < dt * 9) rims(o);
       }
       if (f > 0) {
-        vf += (vf < 0 ? 9 : vf < max ? 6.2 * (o.S.acc || 1) * (o.boost || 1) * (1 - 0.6 * (vf / max) ** 2) : -1.5) * f *
+        vf += (vf < 0
+          ? 9
+          : vf < max
+          ? 6.2 * (o.S.acc || 1) * (o.boost || 1) * (1 + 1.7 * J) * (1 - 0.6 * (vf / max) ** 2)
+          : -1.5) *
+          f *
           dt;
       } else if (f < 0) vf = vf > 0.3 ? Math.max(0, vf + 10 * f * dt) : Math.max(-6, vf + 3.4 * f * dt);
       else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.7 + Math.abs(vf) * 0.09) * dt);
@@ -982,12 +1056,15 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         }
       }
       if (n++ % 6) return;
+      made = 0;
       for (const o of cars) {
         const d = Math.hypot(o.pos.x - cam.x, o.pos.z - cam.z);
         const far = o.tag ? 50 : 0;
         if (d < NEAR + far) promote(o);
         else if (d > FAR + far && !o.by && o !== api.mine()) demote(o);
-        if (o.live) o.live.root.visible = d < 170;
+        if (!o.live) continue;
+        o.live.root.visible = d < 170;
+        if (d < 170) ease(o, d);
       }
     },
   };

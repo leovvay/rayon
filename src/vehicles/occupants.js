@@ -45,8 +45,19 @@ export function makeOccupants({ autos, light, lite }) {
     f.box.scale.setScalar(h);
     f.box.position.set(K.eye[0] - 0.1, K.eye[1] - 1.63 * h, K.eye[2]);
   };
+  const far = [];
   return {
     cast,
+    // те, кого видно: дальним хватает лёгкой фигуры
+    seen() {
+      far.length = 0;
+      for (const car of autos.cars) {
+        if (!car.live?.root.visible || car.live.shut) continue;
+        for (const f of car.inside || []) far.push(f);
+        for (const f of car.slump || []) far.push(f);
+      }
+      return far;
+    },
     // пуля в салон: в кого попала. Голова и грудь это шары, остальное закрыто дверью
     ray(car, from, dir) {
       let best = null;
@@ -102,6 +113,7 @@ export function makeOccupants({ autos, light, lite }) {
       }
       const L = body && !car.wreck ? people.slice(0, 4 - lay.length) : [],
         room = [0, 1, 2, 3].filter((k) => !lay.some((f) => f.k === k));
+      for (const f of lay) f.box.visible = !car.live?.shut;
       for (const f of lay) if (f.box.parent !== body) place(car, f, f.k, f.who.h || 1);
       for (const f of inside) if (!L.some((o) => cast.get(o) === f) || f.box.parent !== body) f.box.removeFromParent();
       inside.length = 0;
@@ -111,7 +123,8 @@ export function makeOccupants({ autos, light, lite }) {
         if (f.car !== car) f.hp = undefined;
         Object.assign(f, { k, who: o, car });
         place(car, f, k, o.h || 1);
-        pose(f, k, car.st || 0, t);
+        f.box.visible = !car.live.shut; // издалека за стеклом никого не разглядеть
+        if (f.box.visible) pose(f, k, car.st || 0, t);
         inside.push(f);
       });
     },
