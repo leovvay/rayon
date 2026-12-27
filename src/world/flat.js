@@ -58,8 +58,8 @@ function rug() {
 }
 
 // Квартира. Те же локальные оси, что у подъезда; bays: окна фасада правее лестницы.
-export function buildFlat(st, world, T, basis, bays) {
-  const f = st.F(HOME.flatFloor - 1),
+export function buildFlat(st, world, T, basis, bays, my = {}) {
+  const f = st.F((my.floor || HOME.flatFloor) - 1),
     x0 = st.X + 0.12,
     [A, B] = bays,
     x1 = A.e,
@@ -71,9 +71,10 @@ export function buildFlat(st, world, T, basis, bays) {
     px = x1 - 1.05;
   const L = [], b = (w, h, d, x, y, z, c, rx, ry, rz) => L.push(box(w, h, d, x, f + y, z, c, rx, ry, rz));
   const H = 2.62,
-    room = '#a39781',
-    kit = '#9ea69a',
-    hall = '#94866f',
+    room = my.room || '#a39781',
+    kit = my.kit || '#9ea69a',
+    hall = my.hall || '#94866f',
+    sofa = my.sofa || ['#4d4436', '#574d3d', '#463d30', '#6f6a58'],
     white = '#b9b6ac',
     wood = '#5b3d28',
     dark = '#3a2719';
@@ -172,10 +173,10 @@ export function buildFlat(st, world, T, basis, bays) {
   );
   // комната: диван под ковром, стенка с телевизором, стол, рейл с шмотками
   const sx = x1 + 0.5;
-  b(0.85, 0.24, 2.05, sx, 0.28, -3.2, '#4d4436');
-  b(0.24, 0.55, 2.05, sx - 0.32, 0.6, -3.2, '#574d3d');
-  for (const z of [-4.18, -2.22]) b(0.8, 0.34, 0.14, sx, 0.5, z, '#463d30');
-  b(0.42, 0.14, 0.5, sx + 0.05, 0.47, -3.85, '#6f6a58', 0, 0, 0.25);
+  b(0.85, 0.24, 2.05, sx, 0.28, -3.2, sofa[0]);
+  b(0.24, 0.55, 2.05, sx - 0.32, 0.6, -3.2, sofa[1]);
+  for (const z of [-4.18, -2.22]) b(0.8, 0.34, 0.14, sx, 0.5, z, sofa[2]);
+  b(0.42, 0.14, 0.5, sx + 0.05, 0.47, -3.85, sofa[3], 0, 0, 0.25);
   b(0.7, 0.05, 1.0, sx + 0.08, 0.42, -2.9, '#2f3a34');
   const ux = x2 - 0.3;
   b(0.5, 0.62, 3.2, ux, 0.31, -3.7, wood);
@@ -235,6 +236,8 @@ export function buildFlat(st, world, T, basis, bays) {
   b(wb - wa, 0.42, 0.02, (wa + wb) / 2, y1 - 0.21, -0.2, '#0d0d0e');
   b(0.16, 0.12, 0.16, (px + x1) / 2 + 0.3, H - 0.08, -6.3, '#fff2cf');
 
+  my.extra?.(b);
+
   const lamp = [(px + x1) / 2 + 0.3, f + 2.4, -6.3], v3 = (a) => `vec3(${a.map((q) => q.toFixed(3)).join(',')})`;
   const mat = new THREE.ShaderMaterial({
     vertexColors: true,
@@ -261,7 +264,9 @@ export function buildFlat(st, world, T, basis, bays) {
   });
   const g = new THREE.Group();
   g.add(new THREE.Mesh(merge(L), mat));
-  const rt = rug(), rugM = (k) => new THREE.MeshBasicMaterial({ map: rt, color: new THREE.Color(k, k, k), fog: false });
+  const rt = rug(),
+    [rr, rg, rb] = my.rug || [1, 1, 1],
+    rugM = (k) => new THREE.MeshBasicMaterial({ map: rt, color: new THREE.Color(k * rr, k * rg, k * rb), fog: false });
   const wallRug = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.45), rugM(0.34));
   wallRug.rotation.y = Math.PI / 2;
   wallRug.position.set(x1 + 0.05, f + 1.62, -3.2);

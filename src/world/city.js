@@ -854,6 +854,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   let n = 0;
   return {
     area: AREA,
+    wall: bm,
     B,
     roads,
     A,

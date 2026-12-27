@@ -4,6 +4,7 @@ import { SPOT } from '../vehicles/skateboard.js';
 import { buildCity } from './city.js';
 import { buildCustom } from './landmarks.js';
 import { buildExtras, buildShops } from './shops.js';
+import { buildSecondFlat } from './second-flat.js';
 import { buildGrass, buildTrees, makeLawn } from './nature.js';
 import { buildForestFloor } from './forest-floor.js';
 import { buildStreet } from './street.js';
@@ -195,6 +196,7 @@ export async function plantTrees(
   }
   await breath(47);
   const shops = buildShops(scene, D, M, world, G);
+  const flat2 = buildSecondFlat({ scene, world, T, M, G, city, shops });
   buildExtras(scene, D, M, world, G);
   const street = buildStreet(scene, D, M, world, G, (x, z) => near(x, z));
   for (const t of trees) {
@@ -207,5 +209,5 @@ export async function plantTrees(
     );
   }
   G.finish();
-  return { city, forest, garden, lawn, near, shops, trees };
+  return { city, flat2, forest, garden, lawn, near, shops, trees };
 }
