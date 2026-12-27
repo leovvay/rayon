@@ -32,7 +32,7 @@ const ZOO = {
   caw: (q) => [0, 0.34].slice(0, 1 + (q > 0.4)).map((w) => [560, 640, 450, 0.26, 0.8, w, 'sawtooth', 1500, 1.4]),
 };
 // что слышно далеко
-const LOUD = { shot: 13, ak: 13, glock: 12, uzi: 11, kalash: 16, sawn: 17, svd: 24, slon: 28 };
+const LOUD = { shot: 13, ak: 13, glock: 12, uzi: 11, kalash: 16, sawn: 17, svd: 24, slon: 28, rpg: 22 };
 export function makeAudio(carPos) {
   let tp = null, c, out, on = false, motor, fireG = null, sirs = [], rol = null, nextCaw = 2, nextDrip = 0, muff;
   const noise = (sec, brown) => {
@@ -535,7 +535,21 @@ export function makeAudio(carPos) {
         ping(33, 2, 0.8, 0.02, 'sine');
         nz(430, 0.7, 'bandpass', 0.9, 0.5, 0.26);
         nz(210, 0.5, 'lowpass', 1.6, 2.4, 0.14);
-      } else if (kind === 'dry') {
+      } else if (kind === 'rpg') { // хлопок вышибного и шипение ракеты
+        nz(300, 0.5, 'lowpass', 6, 0.35);
+        nz(1500, 0.5, 'highpass', 1.8, 0.1);
+        ping(62, 2.4, 0.3, 0, 'triangle');
+        nz(1900, 0.7, 'bandpass', 1.4, 1.3, 0.1);
+        nz(700, 0.6, 'lowpass', 1.6, 1.6, 0.12);
+      } else if (kind === 'pin') { // чека и рычаг
+        ping(2300, 0.14, 0.07, 0, 'triangle');
+        nz(4200, 2, 'bandpass', 0.6, 0.03, 0.03);
+        ping(3400, 0.1, 0.12, 0.09, 'triangle');
+      } else if (kind === 'clack') { // граната стукнулась
+        ping(720 + Math.random() * 200, 0.3, 0.06, 0, 'triangle');
+        nz(1500, 1.5, 'bandpass', 0.7, 0.04);
+      } else if (kind === 'beep') ping(1850, 0.1, 0.07, 0, 'square');
+      else if (kind === 'dry') {
         nz(3400, 2, 'bandpass', 0.6, 0.025);
         ping(1900, 0.08, 0.04, 0, 'triangle');
       } else if (kind === 'load') {
@@ -544,6 +558,10 @@ export function makeAudio(carPos) {
         nz(1700, 2, 'bandpass', 0.8, 0.05, 0.42);
         nz(3000, 2, 'bandpass', 0.9, 0.05, 0.8);
         ping(1300, 0.12, 0.06, 0.84, 'triangle');
+      } else if (kind === 'tyre') { // хлопок и свист
+        nz(520, 0.9, 'lowpass', 2.2, 0.12);
+        nz(1900, 1, 'bandpass', 0.8, 0.05);
+        nz(5200, 1.6, 'bandpass', 0.5, 1.5, 0.05);
       } else if (kind === 'chip') {
         nz(3100, 1.1, 'bandpass', 0.6, 0.05);
         if (Math.random() < 0.35) ping(2100 + Math.random() * 900, 0.1, 0.35, 0.01);
