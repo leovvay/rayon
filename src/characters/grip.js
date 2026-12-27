@@ -244,7 +244,7 @@ export function holdThing(r, kind, k, sway = 0, t = 0, e = 0) {
       aa.lerp(t1.set(0.1, 0.1, 1), k);
     }
   }
-  fistTo(r, 0, G, aa, uu, pp.set(-0.35, -0.8, -0.5), kind === 1 || kind === 4 || kind > 15);
+  fistTo(r, 0, G, aa, uu, pp.set(-0.35, -0.8, -0.5), kind === 1 || kind === 4 || (kind > 15 && kind !== 20));
 }
 export const SEAT = {
   1: [[0, 0.135, 0], -0.12],
@@ -256,5 +256,7 @@ export const SEAT = {
   16: [[0, 0.0, 0.004], -0.1],
   17: [[0, 0, 0], 0.3, 1.45],
   18: [[0, -0.02, 0], -0.15],
+  19: [[0, 0.105, 0], -0.05],
+  20: [[0, 0.05, 0], -0.25],
 };
 void FWD;

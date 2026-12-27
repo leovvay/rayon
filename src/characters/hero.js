@@ -921,7 +921,7 @@ export function makeHero(T, src = null) {
       head.rotation.set(-run * 0.1 * amt + 0.03, -Math.sin(ph) * 0.05 * amt, 0);
       for (const s of [-1, 1]) {
         const g = this.gun,
-          wd = g > 6 ? s === 1 : s === -1 && (this.hold === 1 || this.hold === 4),
+          wd = g > 6 ? s === 1 : s === -1 && (this.hold === 1 || this.hold === 4 || this.hold === 19),
           l = limb[s],
           aim = this.aimK || 0;
         if (!l.own) {
