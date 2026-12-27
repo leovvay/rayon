@@ -151,6 +151,11 @@ const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v,
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
 export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss }) {
+  // кого заглушили: по имени помним и после перезагрузки, безымянных только до их выхода
+  const hushed = new Set();
+  try {
+    for (const k of JSON.parse(localStorage.getItem('rayon.mute') || '[]').slice(0, 60)) hushed.add('n:' + k);
+  } catch { /* хранилища нет */ }
   const others = new Map(), dressing = new Map(), born = Date.now();
   let room = null,
     relay = null,
@@ -286,6 +291,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       }
     }
     o.j = num(P.j, 0, 1e14) ?? 0;
+    if (hushed.size && !o.mute && (hushed.has('j:' + o.j) || (o.name && hushed.has('n:' + o.name)))) o.mute = true;
     {
       const n = performance.now(), B = o.buf ||= [], l = B.at(-1);
       if (!l || l.v.some((q, i) => q !== v[i])) {
@@ -318,6 +324,10 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     const F = a.slice(1, 1 + KEEP), first = last - F.length + 1;
     if (o.seq < 0 || last < o.seq - 50) o.seq = last - 2;
     if (last <= o.seq) return;
+    if (o.mute) {
+      o.seq = last;
+      return;
+    }
     if (!o.out) { // как рация: громкость от расстояния не зависит, тихих подтягиваем, громких придерживаем
       const g = ctx.createGain(),
         c = ctx.createDynamicsCompressor(),
@@ -537,6 +547,23 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       push(false);
     },
     toggleMic,
+    // заглушить или вернуть голос; только у меня, остальные его слышат
+    mute(L, v) {
+      for (const o of L) {
+        o.mute = v ?? !o.mute;
+        for (const k of ['j:' + o.j, ...(o.name ? ['n:' + o.name] : [])]) hushed[o.mute ? 'add' : 'delete'](k);
+        if (o.mute) {
+          quiet(o);
+          o.loud = 0;
+        }
+      }
+      try {
+        localStorage.setItem(
+          'rayon.mute',
+          JSON.stringify([...hushed].filter((k) => k[0] === 'n').map((k) => k.slice(2)).slice(-60)),
+        );
+      } catch { /* хранилища нет */ }
+    },
     get relay() {
       return relay;
     },
