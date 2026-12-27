@@ -5,6 +5,7 @@ import { CUSTOM } from './landmarks.js';
 import { EXTRA, HOME, LOOK, STYLE } from '../core/config.js';
 import * as THREE from 'three';
 import { buildFlat } from './flat.js';
+import { buildHomes } from './homes.js';
 import { buildGarages } from './garages.js';
 import { buildShed } from './props.js';
 import { buildStairwell } from './stairwell.js';
@@ -72,6 +73,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     if (main) mainAt = { m, o, n, u, a };
   }
 
+  const homeBays = {}, flip = (y) => ({ ...y, s: -y.e, e: -y.s, o: [-y.o[2], y.o[1], -y.o[0], y.o[3]] });
   const facadeEdge = (B, a, b, opt, col = true) => {
     const L = len(a, b);
     if (L < 0.5) return null;
@@ -122,16 +124,32 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
       });
       if (main) {
         const q = fw.bays.findIndex((y) => y.st), c = fw.bays[q].s + 1.5;
-        flatBays = fw.bays.slice(q + 1, q + 3).map((y) => {
+        const cut = (y) => {
           const [w, ow, cols] = y.k === 'w2' ? [3, 1.38, 2] : [3.4, 2.05, 3], s = y.s - c;
           return { s, e: s + w * y.sc, cols, o: [s + ((w - ow) / 2) * y.sc, 0.84, s + ((w + ow) / 2) * y.sc, 2.3] };
-        });
+        };
+        flatBays = fw.bays.slice(q + 1, q + 3).map(cut);
+        homeBays.front = [fw.bays.slice(q - 2, q).reverse().map((y) => flip(cut(y))), flatBays];
       }
       if (j) {
         const u = HOME.floors[e], lo = Math.min(u, fl), hi = Math.max(u, fl);
         if (lo !== hi) world.seg(F[j], K[j], roofY(lo) - 0.5, roofY(hi) - 0.03);
       }
-      facadeEdge(B, K[j], K[j + 1], { ...base, back: true });
+      const bw = facadeEdge(B, K[j], K[j + 1], { ...base, back: true, rooms: main });
+      if (main) { // окна сзади, в осях подъезда: вправо и влево от него
+        const m = new THREE.Matrix4().copy(mainAt.m).invert(), v = new THREE.Vector3();
+        const all = bw.bays.map((y) => {
+          const [w, ow] = { w2: [3, 1.38], w3: [3.4, 2.05], log: [3.4, 2.05] }[y.k] || [3.4, 0],
+            u = [0, (w - ow) / 2, (w + ow) / 2, w].map((s) =>
+              v.setFromMatrixPosition(bw.at(y.s + s * y.sc, 0)).applyMatrix4(m).x
+            );
+          return { s: u[3], e: u[0], o: [u[2], 0.84, u[1], 2.3] };
+        });
+        homeBays.back = [
+          all.filter((y) => (y.o[0] + y.o[2]) / 2 < 0).map(flip),
+          all.filter((y) => (y.o[0] + y.o[2]) / 2 > 0).reverse(),
+        ];
+      }
       facadeEdge(B, F[j], K[j], { ...base, shared: j > 0 }, j === 0);
       facadeEdge(B, K[j + 1], F[j + 1], { ...base, shared: j < n - 1 }, j === n - 1);
       B.next();
@@ -260,7 +278,8 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
   const facades = B.build(scene);
   await breath(18);
   const stair = buildStairwell(scene, world, T, mainAt.m, HOME.floors[HOME.mainEntrance - 1], flatBays[0].e - 1.15),
-    flat = buildFlat(stair, world, T, mainAt.m, flatBays);
+    flat = buildFlat(stair, world, T, mainAt.m, flatBays),
+    homes = buildHomes(stair, world, T, mainAt.m, homeBays);
   scene.add(flat.g);
   { // своды арок: два торца одного проезда соединяем стенками и потолком
     const seen = new Map();
@@ -351,6 +370,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     facades,
     flat,
     hedges,
+    homes,
     homeRings,
     later,
     len,

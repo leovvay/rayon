@@ -3,6 +3,8 @@ import { StaticInstances } from '../render/instances.js';
 import { EXTRA, HOME } from '../core/config.js';
 import { SPOT } from '../vehicles/skateboard.js';
 import { buildCity } from './city.js';
+import { relief } from './terrain.js';
+import { S } from '../core/seasons.js';
 import { buildCustom } from './landmarks.js';
 import { buildExtras, buildShops } from './shops.js';
 import { buildSecondFlat } from './second-flat.js';
@@ -227,7 +229,11 @@ export async function plantTrees(
     G.height = (x, z) => (city.inn(x, z) ? h(x, z) : 0);
     G.roadAt = (x, z) => (city.inn(x, z) ? a(x, z) : city.roadAt(x, z));
     G.walkAt = (x, z) => (city.inn(x, z) ? w(x, z) : city.walkAt(x, z));
-    world.ground = G.height;
+    S.on((q) => {
+      relief.ice = q.win > 0.5;
+    });
+    // в воде дно ниже: и человек, и машина стоят на дне
+    world.ground = (x, z) => G.height(x, z) - relief.depth(x, z);
   }
   await breath(47);
   const shops = buildShops(scene, D, M, world, G);

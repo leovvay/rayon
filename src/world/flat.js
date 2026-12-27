@@ -316,7 +316,7 @@ export function buildFlat(st, world, T, basis, bays, my = {}) {
     };
   s(x0, Zf, x2, Zf);
   s(x2, Zf, x2, Zb);
-  s(x0, Zb, x2, Zb);
+  s(px, Zb, x2, Zb);
   s(x1, Zf, x1, Zc);
   s(x0, Zk, px, Zk);
   s(px, Zk, px, st.D1);

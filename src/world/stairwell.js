@@ -17,6 +17,8 @@ const FH = LOOK.floorH,
   D1 = -4.46,
   Q0 = -5.66,
   Q1 = -4.2,
+  DB0 = 2.24, // дверь прямо по тамбуру
+  DB1 = 3.08,
   LW = 0.52; // ZL стена лифта, D дверь в тамбур, Q тамбур
 
 // Подъезд изнутри. Локальные оси: x вдоль фасада, z наружу, внутрь дома z отрицательный.
@@ -115,26 +117,19 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
         L.push(rod([-X + k * 0.16, f, ZB], [-X + k * 0.16, f + 0.92, ZB], 0.009, iron, 0.009, 4));
       }
     }
-    // двери квартир
-    const door = (x, z, ry, c) => {
+    // косяки и коврики квартир, сами двери ходят отдельно
+    const door = (x, z, ry, w) => {
       const p = [
-        box(0.96, 2.08, 0.05, 0, 1.04, 0.02, '#3d342c'),
-        box(0.84, 2.0, 0.06, 0, 1.0, 0.035, c),
-        box(0.03, 0.14, 0.05, 0.33, 1.02, 0.08, '#a99f86'),
-        box(0.04, 0.04, 0.02, 0, 1.5, 0.07, '#15130f'),
-        box(0.12, 0.09, 0.02, 0, 1.68, 0.07, '#a99f86'),
+        ...[-1, 1].map((s) => box(0.07, 2.12, 0.18, s * (w / 2 + 0.025), 1.06, -0.05, '#3d342c')),
+        box(w + 0.12, 0.07, 0.18, 0, 2.115, -0.05, '#3d342c'),
+        box(w, 0.012, 0.18, 0, 0.012, -0.05, '#4a3f34'),
+        box(0.08, 0.08, 0.03, w / 2 + 0.13, 1.35, 0.02, '#b9b4a0'),
       ];
-      if (r() < 0.6) {
-        for (let k = 0; k < 12; k++) {
-          p.push(box(0.03, 0.03, 0.015, -0.3 + (k % 3) * 0.3, 0.3 + Math.floor(k / 3) * 0.45, 0.07, '#1c1712'));
-        }
-      }
       for (const g of p) L.push(g.rotateY(ry).translate(x, f, z));
       L.push(
         box(0.55, 0.015, 0.36, 0, 0.012, 0.3, r.pick(['#3a3330', '#4a3b34', '#2d3134'])).rotateY(ry).translate(x, f, z),
       );
     };
-    const D = ['#3d2a20', '#2f3338', '#4a3324', '#27231f', '#54473a', '#3a4540'];
     for (const q of [-1, 1]) { // тамбур на две квартиры: одна прямо, одна сбоку
       const own = home && q > 0,
         a = Math.min(q * X, q * TX),
@@ -144,15 +139,18 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
         m = (a + b) / 2;
       slab(a, b, f + 0.004, Q0, Q1);
       slab(a, b, f + 2.66, Q0, Q1, 0.05);
-      wallZ(Q0, f, f + 1.4, a, b, low);
-      wallZ(Q0, f + 1.4, f + 2.62, a, b, wal);
+      for (const [u0, u1, y0] of [[X, DB0, 0], [DB1, TX, 0], [DB0, DB1, 2.1]]) {
+        const e0 = Math.min(q * u0, q * u1), e1 = Math.max(q * u0, q * u1);
+        if (!y0) wallZ(Q0, f, f + 1.4, e0, e1, low);
+        wallZ(Q0, f + (y0 || 1.4), f + 2.62, e0, e1, wal);
+      }
       wallZ(Q1, f, f + 1.4, a, b, low, 1);
       wallZ(Q1, f + 1.4, f + 2.62, a, b, wal, 1);
-      for (const [z0, z1, y0] of own ? [[Q0, D0, 0], [D1, Q1, 0], [D0, D1, 2.1]] : [[Q0, Q1, 0]]) {
+      for (const [z0, z1, y0] of [[Q0, D0, 0], [D1, Q1, 0], [D0, D1, 2.1]]) {
         wallX(q * TX, f + y0, f + 2.62, z0, z1, wal);
       }
-      door(m + q * 0.12, Q0, 0, r.pick(D));
-      if (!own) door(q * TX, (D0 + D1) / 2, (-q * Math.PI) / 2, r.pick(D));
+      door((q * (DB0 + DB1)) / 2, Q0, 0, DB1 - DB0);
+      if (!own) door(q * TX, (D0 + D1) / 2, (-q * Math.PI) / 2, D1 - D0);
       else {L.push(
           box(0.14, 2.12, 0.07, TX + 0.03, f + 1.06, D0 - 0.02, '#3d342c'),
           box(0.14, 2.12, 0.07, TX + 0.03, f + 1.06, D1 + 0.02, '#3d342c'),
@@ -260,6 +258,9 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
       #ifdef USE_INSTANCING
         n = mat3(instanceMatrix) * n;
       #endif
+      #ifdef USE_INSTANCING_COLOR
+        c *= instanceColor;
+      #endif
        vec4 mv = relV(modelMatrix * q); e = transpose(mat3(viewMatrix * modelMatrix)) * -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `
       varying vec3 p, n, c, e; uniform sampler2D tA, tN; uniform vec3 uSky;
@@ -338,6 +339,40 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     dq[d.q < 0 ? 0 : 1].instanceMatrix.needsUpdate = true;
     if (d.seg) d.seg.y1 = d.k > 0.3 ? -99 : F(d.i) + 2.24;
   };
+  // двери квартир: петли сбоку, у каждой свой цвет. Прямая открывается внутрь, боковая в тамбур
+  const leaves = [],
+    LEAFS = ['#7a5238', '#5a646e', '#8a6242', '#4a4640', '#98856a', '#667a72', '#84423a', '#4a6a80'],
+    leafGeo = merge([
+      box(0.85, 2.05, 0.055, 0.425, 1.05, 0, '#e0dcd4'),
+      ...[[0.3, 0.45], [1.0, 0.62], [1.72, 0.5]].map(([y, h]) => box(0.66, h, 0.07, 0.425, y + 0.1, 0, '#cbc6bb')),
+      box(0.03, 0.15, 0.13, 0.78, 1.04, 0, '#e8d9a8'),
+      box(0.035, 0.035, 0.09, 0.425, 1.53, 0, '#2a2520'),
+      box(0.12, 0.08, 0.085, 0.425, 1.68, 0, '#e8d9a8'),
+    ]);
+  // лампочки у шейдера светлее .85, поэтому полотно красим чуть темнее
+  leafGeo.attributes.color.array.forEach((x, i, a) => (a[i] = Math.min(x, 0.84)));
+  const flats = new THREE.InstancedMesh(leafGeo, mat, floors * 4), lq = new THREE.Vector3(1, 1, 1);
+  flats.frustumCulled = false;
+  g.add(flats);
+  const setLeaf = (h) => {
+    let i = leaves.indexOf(h);
+    if (i < 0) {
+      i = leaves.push(h) - 1;
+      flats.setColorAt(i, new THREE.Color(LEAFS[(h.no * 5 + (h.no >> 3)) % LEAFS.length]));
+      flats.count = leaves.length;
+    }
+    const e = h.k * (2 - h.k) * 1.62, q = h.q;
+    // полотно тянется от петель вдоль +x; для левой половины подъезда зеркалим поворот
+    const a = h.back ? (q > 0 ? e : Math.PI - e) : (q > 0 ? Math.PI / 2 + e : Math.PI / 2 - e);
+    dm.makeRotationY(a).scale(lq).setPosition(
+      h.back ? q * DB0 : q * (TX + 0.02),
+      F(h.i),
+      h.back ? Q0 - 0.03 : D1,
+    );
+    flats.setMatrixAt(i, dm);
+    flats.instanceMatrix.needsUpdate = true;
+  };
+  flats.count = 0;
   // табло над лифтом и номера этажей краской по трафарету
   const [sc, sg] = canvas(64, 32),
     sign3 = tex(sc, { repeat: false }),
@@ -490,7 +525,12 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     return [v.x, v.z];
   };
   const s = (x0, z0, x1, z1, y0 = -5, y1 = 99, cam = true) => world.seg(W(x0, z0), W(x1, z1), y0, y1, cam);
-  const f7 = F(HOME.flatFloor - 1);
+  const back = { within: null };
+  const doorSeg = (h) => {
+    if (h.back) s(h.q * DB0, Q0, h.q * DB1, Q0, h.y - 0.55, h.y + 2.24);
+    else s(h.q * TX, D0, h.q * TX, D1, h.y - 0.55, h.y + 2.24);
+    return world.segs[world.segs.length - 1];
+  };
   for (const q of [-1, 1]) {
     const x = q * X, tx = q * TX;
     s(x, 0, x, D1, -5, top);
@@ -498,14 +538,10 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     s(x, D1, x, D0, -5, F(0) - 0.6);
     s(x, D1, x, D0, F(floors - 1) + 2.24, top);
     s(x, Q1, tx, Q1, -5, top);
-    s(x, Q0, tx, Q0, -5, top);
+    s(x, Q0, q * DB0, Q0, -5, top);
+    s(q * DB1, Q0, tx, Q0, -5, top);
     s(tx, Q0, tx, D0, -5, top);
     s(tx, D1, tx, Q1, -5, top);
-    if (q < 0) s(tx, D0, tx, D1, -5, top);
-    else {
-      s(tx, D0, tx, D1, -5, f7 - 0.5);
-      s(tx, D0, tx, D1, f7 + 2, top);
-    }
     for (let i = 0; i < floors; i++) {
       s(x, D1, x, D0, F(i) - 0.55, F(i) + 2.24);
       const open = q > 0 && i === HOME.flatFloor - 1 ? 1 : 0,
@@ -529,9 +565,9 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
   world.stairs = (x, z, y) => {
     if (y > top) return null;
     v.set(x, 0, z).applyMatrix4(inv);
-    const a = v.x, b = v.z;
-    if (Math.abs(a) > X + 0.05) {
-      if (Math.abs(a) > TX + 0.05 || b < Q0 - 0.05 || b > Q1 + 0.05) return null;
+    const a = v.x, b = v.z, flat = !!back.within?.(a, b) && y > F(0) - 0.6;
+    if (flat || Math.abs(a) > X + 0.05) {
+      if (!flat && (Math.abs(a) > TX + 0.05 || b < Q0 - 0.05 || b > Q1 + 0.05)) return null;
       let h = F(0);
       for (let i = 1; i < floors; i++) if (F(i) <= y + 0.62) h = F(i);
       return h;
@@ -585,6 +621,11 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     D1,
     Q0,
     doors,
+    doorSeg,
+    setLeaf,
+    set within(f) {
+      back.within = f;
+    },
     move,
     sign,
     dz: (D0 + D1) / 2,

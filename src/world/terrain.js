@@ -2,6 +2,7 @@ import { indexed } from '../render/geometry.js';
 import * as THREE from 'three';
 import { box, merge, rod } from '../core/utils.js';
 import { distSeg, inside } from './collision.js';
+import { FAR, farRelief } from './far-relief.js';
 
 // Рельеф. Вся игра считается на ровной земле, а высоту добавляет видеокарта: каждая точка мира поднимается на E(x, z).
 // Поэтому подъезды, лифт, стены и машины работают как раньше. Под домами площадки ровные, лестницы сидят точно в склоне.
@@ -11,12 +12,13 @@ const M = 1024,
   F = new Float32Array(M * M),
   uE = { value: null },
   u0 = { value: 0 },
-  uI = { value: 0 },
   zero = { value: 0 };
 export const relief = {
   on: false,
   light: null, // сюда кладёт свой свет world/daytime.js
   at: () => 0,
+  depth: () => 0,
+  ice: false, // зимой вода замёрзла, по ней ходят
   grad: () => [0, 0],
   flights: [],
   set e0(v) {
@@ -27,12 +29,15 @@ export const relief = {
   },
 };
 
-// за краем карты высот земля плавно выходит на ровное
+// за двором своя карта, грубее: world/far-relief.js. Стык шириной 8 м
+const EDGE = 300;
+let far = null;
 const samp = (x, z) => {
-  const d = Math.max(Math.abs(x), Math.abs(z)) - HALF + 4, e = samp0(x, z);
-  if (d <= 0) return e;
-  const t = Math.min(1, d / 135);
-  return e + (uI.value - e) * t * t * (3 - 2 * t);
+  const d = Math.max(Math.abs(x), Math.abs(z)) - EDGE;
+  if (d <= 0 || !far) return samp0(x, z);
+  if (d >= 8) return far.at(x, z);
+  const e = samp0(x, z), t = d / 8;
+  return e + (far.at(x, z) - e) * t * t * (3 - 2 * t);
 };
 const samp0 = (x, z) => {
   const u = Math.min(M - 1.001, Math.max(0, (x + HALF) * S - 0.5)),
@@ -50,10 +55,14 @@ const ss = (a, b, x) => {
 };
 
 // ── шейдеры ──
-const HEAD = `uniform highp sampler2D tE; uniform float uE0, uEi; float rS = 0.; varying vec4 vNP;
-float eAt(vec2 p) { vec2 q = abs(p); return mix(textureLod(tE, p * ${
+const HEAD = `uniform highp sampler2D tE; uniform float uE0; float rS = 0.; varying vec4 vNP;
+float eAt(vec2 p) { vec2 q = abs(p); float d = max(q.x, q.y) - ${EDGE}.;
+  float f = d > 0. ? textureLod(tE, clamp((p - vec2(${FAR.x0}., ${FAR.z0}.)) * ${(1 / FAR.cell / FAR.n).toFixed(9)} + ${
+  (0.5 / FAR.n).toFixed(9)
+}, .001, .999) * vec2(1., .5) + vec2(0., .5), 0.).r : 0.; if (d >= 8.) return f;
+  return mix(textureLod(tE, (p * ${
   (1 / (HALF * 2)).toFixed(9)
-} + .5, 0.).r, uEi, smoothstep(0., 135., max(q.x, q.y) - ${HALF - 4}.)); }
+} + .5) * vec2(1., .5), 0.).r, f, smoothstep(0., 8., d)); }
 vec4 relV(vec4 w, vec2 a) { rS = eAt(a) - uE0; vNP = vec4(w.xyz, rS); w.y += rS; return viewMatrix * w; }
 vec4 relV(vec4 w) { return relV(w, w.xz); }
 `;
@@ -91,7 +100,6 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
       f?.call(m, s, r);
       if (!/project_vertex|worldpos_vertex|relV\(/.test(s.vertexShader)) return;
       s.uniforms.tE = uE;
-      s.uniforms.uEi = uI;
       s.uniforms.uE0 = m.isMeshDepthMaterial || m.isMeshDistanceMaterial ? zero : u0;
       s.vertexShader = HEAD + s.vertexShader;
       relief.light?.(s);
@@ -290,18 +298,16 @@ export function loadRelief(D) {
     };
     plan.push({ s, fl, at, H, hw });
   }
-  {
-    let s = 0;
-    for (let i = 0; i < M; i++) s += F[i] + F[(M - 1) * M + i] + F[i * M] + F[i * M + M - 1];
-    uI.value = s / M / 4;
-  }
-  const O = new Uint16Array(M * M * 2), hf = THREE.DataUtils;
+  // одна картинка на двоих: снизу двор, сверху весь район. Лишняя текстура не лезет в 16 разрешённых
+  far = farRelief(D.city, samp0, HALF);
+  const O = new Uint16Array(M * M * 4), hf = THREE.DataUtils;
+  for (let k = 0; k < M * M; k++) O[(M * M + k) * 2] = far.half[k];
   for (let k = 0; k < M * M; k++) {
     O[k * 2] = hf.toHalfFloat(F[k]);
     F[k] = hf.fromHalfFloat(O[k * 2]);
     O[k * 2 + 1] = hf.toHalfFloat(G[k]);
   }
-  const t = new THREE.DataTexture(O, M, M, THREE.RGFormat, THREE.HalfFloatType);
+  const t = new THREE.DataTexture(O, M, M * 2, THREE.RGFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   uE.value = t;
@@ -325,6 +331,8 @@ export function loadRelief(D) {
     on: true,
     tex: uE,
     at: samp,
+    depth: (x, z) => (relief.ice ? 0 : far.depth(x, z)),
+    level: far.level,
     grad: (
       x,
       z,

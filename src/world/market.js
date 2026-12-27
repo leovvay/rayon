@@ -205,7 +205,14 @@ export function buildMarket(scene, world, G, lite) {
     heap.setColorAt(i, c.set(color).multiplyScalar(r.range(0.78, 1.12)));
   });
   heap.computeBoundingSphere();
-  group.add(heap);
+  heap.userData.lod = [0, 14];
+  // издалека яблоко это просто шарик в двадцать граней
+  const far = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), heap.material, fruits.length);
+  far.instanceMatrix = heap.instanceMatrix;
+  far.instanceColor = heap.instanceColor;
+  far.boundingSphere = heap.boundingSphere;
+  far.userData.lod = [14, 60];
+  group.add(heap, far);
   scene.add(group);
   return out;
 }

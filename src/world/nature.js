@@ -4,6 +4,15 @@ import { S } from '../core/seasons.js';
 import { canvas, lerp, merge, rng, rod, tex } from '../core/utils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+// куст травы шире своей середины: у самого края асфальта он лёг бы на дорогу. За двором карта дорог грубее, отступ больше
+const verge = (G, x, z, r) => {
+  if (Math.max(Math.abs(x), Math.abs(z)) > 300) r += 0.5;
+  for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+    if (G.roadAt(x + a, z + b) > 0.25 || G.walkAt(x + a, z + b) > 0.45) return true;
+  }
+  return false;
+};
+
 export function tube(pts, rad, seg, uvK = null) {
   const P = [], N = [], U = [], I = [];
   pts.forEach((p, i) => {
@@ -816,7 +825,7 @@ export function buildGrass(detail, G, blocked) {
     const R = 12 + Math.sqrt(r()) * 190, a = r() * 6.28, x0 = Math.cos(a) * R, z0 = Math.sin(a) * R;
     for (let k = 0, n = 2 + Math.floor(r() * 7); k < n; k++) {
       const x = x0 + r.range(-1.3, 1.3), z = z0 + r.range(-1.3, 1.3);
-      if (G.roadAt(x, z) > 0.04 || G.walkAt(x, z) > 0.12 || blocked(x, z)) continue;
+      if (G.roadAt(x, z) > 0.04 || G.walkAt(x, z) > 0.12 || verge(G, x, z, 0.45) || blocked(x, z)) continue;
       const key = [Math.floor(x / 45), Math.floor(z / 45)].join(), s = r.range(0.3, 0.85);
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(
@@ -838,7 +847,7 @@ export function buildGrass(detail, G, blocked) {
       ) {
         continue;
       }
-      if (G.roadAt(X, Z) > 0.04 || G.walkAt(X, Z) > 0.08 || blocked(X, Z)) continue;
+      if (G.roadAt(X, Z) > 0.04 || G.walkAt(X, Z) > 0.08 || verge(G, X, Z, 0.5) || blocked(X, Z)) continue;
       const key = [Math.floor(X / 45), Math.floor(Z / 45)].join(), s = r.range(0.45, 1);
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(
@@ -930,7 +939,7 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     c.j = j;
     const a = h2(i, j), b = h2(j + 7.3, i - 3.1), x = (i + a - 0.5) * step, z = (j + b - 0.5) * step;
     c.grass = a * b <= 0.72 && G.roadAt(x, z) <= 0.04 && G.walkAt(x, z) <= 0.1 && !blocked(x, z) &&
-      (a <= 0.24 || !wood(x, z));
+      (a <= 0.24 || !wood(x, z)) && !verge(G, x, z, 0.32 + b * 0.2);
     if (!c.grass) return;
     const pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
       dry = Math.max(0, h2(i * 0.23 | 0, j * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),

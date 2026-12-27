@@ -402,7 +402,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
         .replace(
           '#include <color_fragment>',
           `
-        if (texture2D(tE, vW.xz / 620. + .5).g < 0.) discard;
+        if (texture2D(tE, vec2(vW.x / 620. + .5, vW.z / 1240. + .25)).g < 0.) discard;
         vec2 w = vW.xz, dwx = dFdx(w), dwy = dFdy(w), mu = (w + ${HALF}.) / ${HALF * 2}.;
         vec4 m = texture2D(tM, mu); vec3 ax = texture2D(tX, mu).rgb;
         float n0 = texture2D(tN, w * .011).r, n1 = texture2D(tN, w * .06).g, n2 = texture2D(tN, w * .31).b, n3 = texture2D(tN, w * 1.7).a;

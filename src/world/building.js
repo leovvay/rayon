@@ -357,7 +357,10 @@ export function wall(B, { kit, M }, a, b, opt) {
         continue;
       }
       if (k === 'log') {
-        B.add('pblank' + F, () => ({ geo: kit.panel.blank, mat }), at(s, y, 0, w / 3.2), vary(tint));
+        if (opt.rooms) { // за этой лоджией можно побывать: в стене настоящее окно
+          B.add('pw3' + F, () => ({ geo: kit.panel.w3, mat }), m, vary(tint));
+          B.add('gw3', () => ({ geo: kit.glass.w3, mat: M.glass }), m, null, 2);
+        } else B.add('pblank' + F, () => ({ geo: kit.panel.blank, mat }), at(s, y, 0, w / 3.2), vary(tint));
         const rib = st ? st.rib : r() < 0.45 ? 1 : 0, gz = Math.floor(r() * 3);
         B.add(
           'lb' + rib,
