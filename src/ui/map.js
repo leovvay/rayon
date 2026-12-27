@@ -102,6 +102,18 @@ export function makeNav({ D, city, homes, places, streets }) {
   }
   const nearest = (x, z, car) => {
     let b = 0, d = 1e9;
+    // Вне окружности не может быть более близкой вершины. В чистом поле
+    // или вдали от большой дороги оставляем полный поиск.
+    for (const i of around(x, z, 48)) {
+      const q = N[i];
+      if (car ? !q.main : !q.e.length) continue;
+      const e = (q.x - x) ** 2 + (q.z - z) ** 2;
+      if (e < d || (e === d && i < b)) {
+        d = e;
+        b = i;
+      }
+    }
+    if (d < 48 * 48) return b;
     for (let i = 0; i < N.length; i++) {
       const q = N[i];
       if (car ? !q.main : !q.e.length) continue;
@@ -114,9 +126,10 @@ export function makeNav({ D, city, homes, places, streets }) {
     return b;
   };
   function route(ax, az, bx, bz, car = false) {
-    const s = nearest(ax, az, car),
-      t = nearest(bx, bz, car),
-      g = new Float32Array(N.length).fill(1e9),
+    return pathBetween(nearest(ax, az, car), nearest(bx, bz, car), car);
+  }
+  function pathBetween(s, t, car) {
+    const g = new Float32Array(N.length).fill(1e9),
       from = new Int32Array(N.length).fill(-1),
       H = [[0, s]],
       T = N[t];
@@ -253,6 +266,7 @@ export function makeNav({ D, city, homes, places, streets }) {
   const base = () => (whole ||= paint(0, 0.7, ar.x0, ar.z0, ar.x1, ar.z1, true));
   // рисует кусок карты в уже настроенных координатах (метры). n: сколько новых плиток можно сделать за раз
   const ground = (g, x0, z0, x1, z1, fine, n = 1) => {
+    let ready = true;
     // пока чёткие плитки не готовы, под ними лежит общая карта: дыр не видно
     if (!fine || n < 9) g.drawImage(base(), ar.x0, ar.z0, ar.x1 - ar.x0, ar.z1 - ar.z0);
     if (fine) {
@@ -261,7 +275,7 @@ export function makeNav({ D, city, homes, places, streets }) {
         for (let j = Math.floor(z0 / TS); j <= Math.floor(z1 / TS); j++) {
           const c = tile(i, j, n > 0);
           if (c) g.drawImage(c, i * TS - 0.5, j * TS - 0.5, TS + 1, TS + 1);
-          else n = 0;
+          else ready = false;
           if (c && !c.old) {
             c.old = true;
             n--;
@@ -269,6 +283,7 @@ export function makeNav({ D, city, homes, places, streets }) {
         }
       }
     }
+    return ready;
   };
 
   const ICON = {
@@ -317,7 +332,16 @@ export function makeNav({ D, city, homes, places, streets }) {
         nav.mark(null);
         return;
       }
-      nav.path = d < 14 ? null : route(p.x, p.z, q.x, q.z, car);
+      if (d < 14) {
+        nav.path = null;
+        return;
+      }
+      const start = nearest(p.x, p.z, car), end = nearest(q.x, q.z, car);
+      if (nav.path && start === lastStart && end === lastEnd && car === lastCar) return;
+      nav.path = pathBetween(start, end, car);
+      lastStart = start;
+      lastEnd = end;
+      lastCar = car;
     },
     line(g, f, w) {
       const q = nav.path;
@@ -378,7 +402,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     },
     blips: () => [],
   };
-  let stamp = -9;
+  let stamp = -9, lastStart, lastEnd, lastCar;
 
   // ── радар ──
   const cv = document.getElementById('radar'), q = cv.getContext('2d'), P = 336;
@@ -391,7 +415,8 @@ export function makeNav({ D, city, homes, places, streets }) {
     if (Math.abs(t - streetT) > 0.6) {
       streetT = t;
       const s = streets.at(p.x, p.z);
-      caption.textContent = s ? s.label : 'дворы';
+      const text = s ? s.label : 'дворы';
+      if (caption.textContent !== text) caption.textContent = text;
     }
     const R = P / 2,
       z = 2.5 - clamp(sp / 14, 0, 1) * 1.15,
@@ -469,6 +494,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     cz = Z - y / sc;
     lim();
   };
+  let drawn = null;
   function draw() {
     if (!nav.open) return;
     raf = requestAnimationFrame(draw);
@@ -477,6 +503,12 @@ export function makeNav({ D, city, homes, places, streets }) {
       bc.width = Math.round(w * d);
       bc.height = Math.round(h * d);
     }
+    // Карту можно оставить на холсте, пока не сдвинулись метки, камера
+    // или маршрут. Недостающие плитки продолжаем дорисовывать по одной.
+    const blips = nav.blips();
+    const state = [w, h, d, cx, cz, sc, me.x, me.z, yw, nav.path, nav.way?.x, nav.way?.z, nav.job?.x, nav.job?.z];
+    for (const b of blips) state.push(b.x, b.z, b.k, b.name);
+    if (drawn && drawn.length === state.length && state.every((v, i) => v === drawn[i])) return;
     const g = bc.getContext('2d');
     g.setTransform(d, 0, 0, d, 0, 0);
     g.fillStyle = '#141a17';
@@ -485,7 +517,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     g.translate(w / 2, h / 2);
     g.scale(sc, sc);
     g.translate(-cx, -cz);
-    ground(g, cx - w / 2 / sc, cz - h / 2 / sc, cx + w / 2 / sc, cz + h / 2 / sc, sc > 0.95, 1);
+    const ready = ground(g, cx - w / 2 / sc, cz - h / 2 / sc, cx + w / 2 / sc, cz + h / 2 / sc, sc > 0.95, 1);
     g.restore();
     const f = (x, z) => [w / 2 + (x - cx) * sc, h / 2 + (z - cz) * sc];
     drawStreetNames(g, streets, f, sc, w, h);
@@ -504,7 +536,7 @@ export function makeNav({ D, city, homes, places, streets }) {
       nav.dot(g, x, y, o.kind, 7);
       label(x, y - 13, ICON[o.kind][1]);
     }
-    for (const b of nav.blips()) {
+    for (const b of blips) {
       const [x, y] = f(b.x, b.z);
       nav.dot(g, x, y, b.k, 6);
       if (b.k === 'mate') label(x, y - 11, b.name || 'друг');
@@ -520,13 +552,15 @@ export function makeNav({ D, city, homes, places, streets }) {
       nav.dot(g, x, y, 'me', 10, -yw);
     }
     const L = nav.path?.len;
-    bi.textContent = nav.goal
+    const text = nav.goal
       ? (L
         ? 'до метки ' + (L > 950 ? (L / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(L / 10) * 10 + ' м')
         : 'метка рядом')
       : api.touch
       ? 'нажми на место, чтобы поставить метку'
       : 'клик: метка, колесо: масштаб, тащи мышкой';
+    if (bi.textContent !== text) bi.textContent = text;
+    drawn = ready ? state : null;
   }
   nav.open = false;
   nav.show = (p, yaw, a) => {
@@ -543,6 +577,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     draw();
   };
   nav.hide = () => {
+    drawn = null;
     nav.open = false;
     bx.classList.remove('on');
     cancelAnimationFrame(raf);

@@ -55,10 +55,7 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
     t.broken = 1;
     t.m0 = t.e.m.clone();
     forest.hide(t);
-    if (t.c) {
-      const i = world.circles.indexOf(t.c);
-      if (i >= 0) world.circles.splice(i, 1);
-    }
+    if (t.c) world.removeCircle(t.c);
     const L = forest.parts(t), l = Math.hypot(dx, dz) || 1, r = Math.max(0.05, t.r * (t.k === 'thuja' ? 0.4 : 1));
     for (const im of L) scene.add(im);
     const st = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.95, r * 1.15, 0.36, 9, 1, true), barkM),

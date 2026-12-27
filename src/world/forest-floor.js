@@ -126,7 +126,7 @@ const paint = (g, hex) => {
   return g;
 };
 
-export function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }) {
+export function buildForestFloor({ detail, T, G, D, world, trees, blocked, lite }) {
   const r = rng(733), M = {};
   const leafy = (map) => {
     const m = new THREE.MeshStandardMaterial({
@@ -190,6 +190,22 @@ export function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }
       put(k, x, y, z, L, d, d, a, t);
       if (k === 'log') put('ends', x, y, z, L, d, d, a, t);
     };
+  // Для поваленного бревна достаточно проверить стволы в соседних метрах.
+  const trunks = new Map(), cell = (x, z) => Math.floor(x / 8) * 1024 + Math.floor(z / 8);
+  for (const t of trees) {
+    const k = cell(t.x, t.z);
+    if (!trunks.has(k)) trunks.set(k, []);
+    trunks.get(k).push(t);
+  }
+  const nearTree = (x, z) => {
+    for (let i = Math.floor((x - 0.9) / 8); i <= Math.floor((x + 0.9) / 8); i++) {
+      for (let j = Math.floor((z - 0.9) / 8); j <= Math.floor((z + 0.9) / 8); j++) {
+        const row = trunks.get(i * 1024 + j);
+        if (row && row.some((v) => (v.x - x) ** 2 + (v.z - z) ** 2 < 0.81)) return true;
+      }
+    }
+    return false;
+  };
   for (const w of D.woods) {
     const X = w.map((p) => p[0]),
       Z = w.map((p) => p[1]),
@@ -233,8 +249,12 @@ export function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }
           }
         } else if (t > 0.888) {
           const L = r.range(3.2, 7), d = r.range(0.22, 0.38), a = r() * 6.28, dx = Math.cos(a), dz = -Math.sin(a);
-          const near = (k) => trees.some((v) => Math.hypot(v.x - px - dx * k, v.z - pz - dz * k) < 0.9);
-          if ([-0.5, -0.25, 0, 0.25, 0.5].some((k) => near(k * L) || !free(px + dx * k * L, pz + dz * k * L))) continue;
+          if (
+            [-0.5, -0.25, 0, 0.25, 0.5].some((k) => {
+              const x = px + dx * k * L, z = pz + dz * k * L;
+              return nearTree(x, z) || !free(x, z);
+            })
+          ) continue;
           lay('log', px, pz, L, d, a);
           // через бревно можно перепрыгнуть: стенка только до его высоты
           const h = Math.max(...[-0.5, 0, 0.5].map((k) => G.height(px + dx * k * L, pz + dz * k * L))) + d * 0.5;
@@ -258,17 +278,24 @@ export function buildForestFloor({ scene, T, G, D, world, trees, blocked, lite }
   }
   const green = [], col = new THREE.Color();
   for (const [id, L] of cells) {
-    const k = id.split(',')[0], [geo, mat, far] = KIND[k], im = new THREE.InstancedMesh(geo, mat, L.length);
-    L.forEach(([a, c], i) => {
-      im.setMatrixAt(i, a);
-      if (c) im.setColorAt(i, typeof c === 'string' ? col.set(c) : col.setScalar(c));
+    const k = id.split(',')[0], [geo, mat, far] = KIND[k];
+    const make = () => ({
+      geo,
+      mat,
+      lod: lite ? far * 0.6 : far,
+      receive: true,
+      cast: k === 'log' || k === 'stump',
+      created: k === 'fern' || k === 'mush'
+        ? (im) => {
+          green.push(im);
+          im.layers.mask = S.q.win ? 0 : 1;
+        }
+        : null,
     });
-    im.computeBoundingSphere();
-    im.receiveShadow = true;
-    im.castShadow = k === 'log' || k === 'stump';
-    im.userData.lod = [0, lite ? far * 0.6 : far];
-    if (k === 'fern' || k === 'mush') green.push(im);
-    scene.add(im);
+    detail.next();
+    for (const [a, c] of L) {
+      detail.add(k, make, a, c ? typeof c === 'string' ? col.set(c) : col.setScalar(c) : null);
+    }
   }
   // зимой папоротника и грибов нет, осенью папоротник рыжий, черника бурая
   S.on((v) => {

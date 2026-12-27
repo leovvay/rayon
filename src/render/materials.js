@@ -147,8 +147,10 @@ export function makeMaterials(T) {
         }
         ${
           snow
-            ? `sn = smoothstep(.55, .8, vWN.y + (n3 - .5) * .5 + (n1 - .5) * .5) * ${snow.toFixed(2)} * uWin;
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(texture2D(tS, vW.xz * .27).rgb, texture2D(tS, vW.zx * .11).rgb, .5) * .95, sn);`
+            ? `if (uWin > 0.) { sn = smoothstep(.55, .8, vWN.y + (n3 - .5) * .5 + (n1 - .5) * .5) * ${
+              snow.toFixed(2)
+            } * uWin;
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(texture2D(tS, vW.xz * .27).rgb, texture2D(tS, vW.zx * .11).rgb, .5) * .95, sn); }`
             : ''
         }`,
         rough: `roughnessFactor = mix(roughnessFactor, .95, sn); ${

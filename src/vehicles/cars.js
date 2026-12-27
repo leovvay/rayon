@@ -196,21 +196,25 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     col.set(c).toArray(b.C, o.slot * 3);
     b.dirty = true;
   }
-  // каждый кадр: в пачку попадают только машины, которые видно. all: кадр, где пекутся тени, там нужны все
+  // Для теней дополнительно нужны только машины в области солнца.
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere();
-  function cull(cam, all = false) {
+  function cull(cam, shadow = null) {
     if (cam) fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     for (const b of Object.values(batch)) {
       let same = !b.dirty;
       b.mine.forEach((o, i) => {
         let k = -1;
         if (!b.off[i]) {
-          if (all) k = 0;
+          if (!cam) k = 0;
           else {
-            const p = o.pos, d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
-            ball.center.set(p.x, p.y + relief.at(p.x, p.z) - relief.e0, p.z);
+            const p = o.pos, d2 = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2;
+            ball.center.set(p.x, p.y + relief.at(p.x, p.z), p.z);
             ball.radius = b.r;
-            if (d < 700 && fr.intersectsSphere(ball)) k = d < 30 ? 0 : d < 85 ? 1 : 2;
+            if (shadow && shadow.intersectsSphere(ball)) k = 0;
+            else {
+              ball.center.y -= relief.e0;
+              if (d2 < 700 ** 2 && fr.intersectsSphere(ball)) k = d2 < 30 ** 2 ? 0 : d2 < 85 ** 2 ? 1 : 2;
+            }
           }
         }
         if (b.was[i] !== k) {
@@ -240,7 +244,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       }
     }
   }
-  cull(null, true);
+  cull(null);
   function place(o, hide) {
     {
       const [gx, gz] = world.grad(o.pos.x, o.pos.z, 1.2);
@@ -400,9 +404,11 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     for (const q of [o.dent.paint, o.dent.detail]) {
       const P = q.attributes.position, N = q.attributes.normal, A = P.array;
       for (let i = 0; i < A.length; i += 3) {
-        const d = Math.hypot(A[i] - u, (A[i + 1] - y) * 0.8, A[i + 2] - z);
-        if (d > rad) continue;
-        const e = 1 - d / rad,
+        const dx = A[i] - u;
+        if (Math.abs(dx) > rad) continue;
+        const d2 = dx * dx + ((A[i + 1] - y) * 0.8) ** 2 + (A[i + 2] - z) ** 2;
+        if (d2 > rad * rad) continue;
+        const e = 1 - Math.sqrt(d2) / rad,
           j = Math.sin(A[i] * 31 + A[i + 1] * 47) * Math.cos(A[i + 2] * 39 + A[i + 1] * 23),
           f = e * e * (3 - 2 * e) * deep * (0.85 + j * 0.45);
         A[i] += nx * f;

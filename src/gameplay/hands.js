@@ -512,7 +512,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     if (k < 1) take(k * l, V(-d.x, 0, -d.z).normalize(), 'wall');
     const h = life.inside(a.x, a.z, a.y) ? -99 : world.height(b.x, b.z, b.y);
     if (b.y < h) take(a.y > h ? (l * (a.y - h)) / Math.max(1e-4, a.y - b.y) : 0, V(0, 1, 0), 'floor');
-    for (const c of world.circles) {
+    for (const i of world.trunksAlong(b.x, b.z, b.x, b.z)) {
+      const c = world.circles[i];
       if (
         c.man || c.loose || Math.abs(c[0] - b.x) > 1.5 || Math.abs(c[1] - b.z) > 1.5 || b.y > G.height(c[0], c[1]) + 6
       ) continue;

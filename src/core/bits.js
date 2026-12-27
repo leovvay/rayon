@@ -46,7 +46,7 @@ export const work = (ms = 4) => {
     }
     if (r.done) {
       line.shift();
-      q.done();
+      q.done(r.value);
       return;
     }
     if (performance.now() > end) return;

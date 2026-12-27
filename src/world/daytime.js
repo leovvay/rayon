@@ -9,16 +9,16 @@ import { relief } from './terrain.js';
 // Игровые сутки длятся 144 минуты, минута в игре это 6 секунд. Время берётся с часов, поэтому у всех игроков оно одно и то же без всякой связи.
 export const DAY = 144 * 60;
 export const NH = matchMedia('(pointer: coarse)').matches ? 4 : 7; // сколько живых огней светит разом
-const V4 = () => Array.from({ length: NH }, () => new THREE.Vector4());
 export const N = {
   n: { value: 0 }, // ночь 0..1
   dusk: { value: 0 }, // закат и рассвет 0..1
   win: { value: 0 }, // какая доля окон горит
   t: { value: 0 },
   map: { value: null }, // карта света от фонарей, вид сверху
-  P: { value: V4() },
-  D: { value: V4() },
-  C: { value: Array.from({ length: NH }, () => new THREE.Vector3()) },
+  // Готовые буферы для шейдеров, без упаковки векторов при каждой смене материала.
+  P: { value: new Float32Array(NH * 4) },
+  D: { value: new Float32Array(NH * 4) },
+  C: { value: new Float32Array(NH * 3) },
   sky: { value: new THREE.Color(MOOD.fogColor) }, // свет из окна внутри подъезда и квартиры
   west: { value: new THREE.Vector3(-1, 0.05, 0.25).normalize() },
 };
@@ -271,7 +271,7 @@ export function buildNight({ scene, world, city, D, road, lite }) {
     },
     begin() {
       cnt = 0;
-      fires = [];
+      fires.length = 0;
     },
     end(cam, px, fog) {
       near(cam.x, cam.z);
@@ -284,20 +284,26 @@ export function buildNight({ scene, world, city, D, road, lite }) {
       }
       move.geometry.setDrawRange(0, cnt);
       if (cnt) { for (const k in Q) Q[k].needsUpdate = true; }
+      N.P.needsUpdate = N.C.needsUpdate = N.D.needsUpdate = on;
       if (!on) return;
       for (const f of fires) f[8] = f[7] ? -1 : Math.hypot(f[0] - cam.x, f[2] - cam.z) - f[4] * 3;
       fires.sort((a, b) => a[8] - b[8]);
       for (let i = 0; i < NH; i++) {
-        const f = fires[i], p = N.P.value[i];
+        const f = fires[i], j = 4 * i, p = N.P.value;
         if (!f || f[8] > 70) {
-          p.w = 0;
+          p[j + 3] = 0;
           continue;
         }
-        p.set(f[0], f[1] + relief.at(f[0], f[2]) - relief.e0, f[2], f[4]);
-        N.C.value[i].set(...f[3]);
-        const d = f[5];
-        if (d) N.D.value[i].set(d[0], d[1], d[2], f[6]);
-        else N.D.value[i].set(0, -1, 0, -2);
+        p[j] = f[0];
+        p[j + 1] = f[1] + relief.at(f[0], f[2]) - relief.e0;
+        p[j + 2] = f[2];
+        p[j + 3] = f[4];
+        N.C.value.set(f[3], 3 * i);
+        const d = f[5], dir = N.D.value;
+        dir[j] = d ? d[0] : 0;
+        dir[j + 1] = d ? d[1] : -1;
+        dir[j + 2] = d ? d[2] : 0;
+        dir[j + 3] = d ? f[6] : -2;
       }
     },
   };

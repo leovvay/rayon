@@ -59,5 +59,15 @@ for (const k of ['keydown', 'mousedown', 'click', 'wheel', 'pointerdown', 'touch
 }
 export const breath = (n, ms = 90) => {
   $('go').textContent = `собираю двор: ${n}%`;
-  return !touch && document.hidden ? null : new Promise((q) => setTimeout(q, weak ? ms * 2.5 : touch ? ms : 0));
+  if (!touch) return document.hidden ? null : new Promise((q) => setTimeout(q, 0));
+  // Оставляем браузеру время убрать временные холсты и отдать данные GPU.
+  // На быстром устройстве продолжаем с кадром, в фоновой вкладке сработает таймер.
+  return new Promise((done) => {
+    const id = setTimeout(done, ms);
+    const next = () => {
+      clearTimeout(id);
+      done();
+    };
+    requestAnimationFrame(weak ? () => requestAnimationFrame(next) : next);
+  });
 };

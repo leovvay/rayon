@@ -1,3 +1,4 @@
+import { indexed } from '../render/geometry.js';
 import { N } from './daytime.js';
 import * as THREE from 'three';
 import { HOME, LOOK, MOOD } from '../core/config.js';
@@ -288,7 +289,7 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
       }`,
   });
   const g = new THREE.Group();
-  const mesh = new THREE.Mesh(merge(L), mat);
+  const mesh = new THREE.Mesh(indexed(merge(L)), mat);
   g.add(mesh);
   // двери лифта на этажах: по две створки
   const leaf = new THREE.InstancedMesh(box(0.53, 2.08, 0.035, 0, 1.04, 0, '#8b8d90'), mat, floors * 2),
@@ -372,16 +373,14 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     fog: false,
     color: '#8f7d68',
   });
+  const displays = [], numbers = [];
   for (let i = 0; i < floors; i++) {
-    const q = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.13), sm);
-    q.position.set(0, F(i) + 2.18, ZL + 0.108);
-    g.add(q);
+    displays.push(new THREE.PlaneGeometry(0.28, 0.13).translate(0, F(i) + 2.18, ZL + 0.108));
     const e = new THREE.PlaneGeometry(0.44, 0.44), u = e.attributes.uv;
     for (let k = 0; k < 4; k++) u.setX(k, (i + u.getX(k)) / 8);
-    const w = new THREE.Mesh(e, nm);
-    w.position.set(1.17, F(i) + 1.78, ZL + 0.012);
-    g.add(w);
+    numbers.push(e.translate(1.17, F(i) + 1.78, ZL + 0.012));
   }
+  g.add(new THREE.Mesh(merge(displays), sm), new THREE.Mesh(merge(numbers), nm));
   // маркер, ключом по краске и бумажки на стенах
   {
     const [c, q] = canvas(1024, 1024), k = rng(314);
@@ -434,7 +433,8 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
       '4 неделя  Толик',
     ]);
     paper(3, '#e4e0d2', 'ПРОПАЛ КОТ', ['рыжий, наглый', 'зовут Борис', 'не кормить', '', 'сам придёт']);
-    const m = new THREE.MeshBasicMaterial({
+    const notes = [],
+      m = new THREE.MeshBasicMaterial({
         map: tex(c, { repeat: false }),
         transparent: true,
         depthWrite: false,
@@ -450,10 +450,7 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
           y0 = note ? 512 : (n >> 1) * 128,
           u = geo.attributes.uv;
         for (let j = 0; j < 4; j++) u.setXY(j, (x0 + u.getX(j) * w) / 1024, 1 - (y0 + (1 - u.getY(j)) * h) / 1024);
-        const o = new THREE.Mesh(geo, m);
-        o.position.set(x, y, z);
-        o.rotation.y = ry;
-        g.add(o);
+        notes.push(geo.rotateY(ry).translate(x, y, z));
       };
     for (let i = 0; i < floors - 1; i++) {
       stick((i * 3) % 8, -X + 0.012, H(i) + k.range(1.3, 1.6), -0.95, Math.PI / 2, k.range(0.7, 1));
@@ -464,6 +461,7 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     stick(11, -0.72, 1.6 + 0.55, ZA + 0.052, 0, 0.24);
     stick(9, -X + 0.012, 1.6, -0.62, Math.PI / 2, 0.24);
     stick(10, -X + 0.012, 1.58, -0.95, Math.PI / 2, 0.24);
+    g.add(new THREE.Mesh(merge(notes), m));
   }
   // стёкла: изнутри видно двор
   const pane = new THREE.MeshBasicMaterial({
@@ -474,13 +472,14 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
     depthWrite: false,
     fog: false,
   });
+  pane.forceSinglePass = true; // плоские стёкла, с каждой стороны видно только одну грань
+  const windows = [];
   for (let i = 0; i < floors; i++) {
     for (const y of i ? [0.8, 2.05] : [2.05]) {
-      const q = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.56), pane);
-      q.position.set(0, F(i) + y, -0.14);
-      g.add(q);
+      windows.push(new THREE.PlaneGeometry(1.56, 0.56).translate(0, F(i) + y, -0.14));
     }
   }
+  g.add(new THREE.Mesh(merge(windows), pane));
   g.applyMatrix4(basis);
   scene.add(g);
 

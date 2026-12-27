@@ -1,3 +1,4 @@
+import { indexed } from '../render/geometry.js';
 import * as THREE from 'three';
 import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
@@ -196,17 +197,12 @@ function facades(size) {
         }
       }
     }
-    out.set(g.getImageData(0, 0, size, size).data, L * size * size * 4);
+    // У текстуры v растёт вверх. Пишем сразу на место, без копии всего атласа.
+    const data = g.getImageData(0, 0, size, size).data, w = size * 4;
+    for (let y = 0; y < size; y++) out.set(data.subarray(y * w, (y + 1) * w), ((L + 1) * size - 1 - y) * w);
     c.width = c.height = 0;
   }
-  // строки переворачиваем: v растёт вверх
-  const flip = new Uint8Array(out.length), w = size * 4;
-  for (let L = 0; L < 6; L++) {
-    for (let y = 0; y < size; y++) {
-      flip.set(out.subarray((L * size + y) * w, (L * size + y + 1) * w), (L * size + size - 1 - y) * w);
-    }
-  }
-  const t = new THREE.DataArrayTexture(flip, size, size, 6);
+  const t = new THREE.DataArrayTexture(out, size, size, 6);
   t.format = THREE.RGBAFormat;
   t.type = THREE.UnsignedByteType;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -255,7 +251,9 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
           g.stroke();
         },
       });
-      return g.getImageData(0, 0, gw, gh).data;
+      const data = g.getImageData(0, 0, gw, gh).data;
+      c.width = c.height = 0;
+      return data;
     };
   const m1 = layer((d) => {
     for (const b of B) {
@@ -265,16 +263,6 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     for (const q of roads) if (q.c < 3) d.line(q.p, q.w, '#0f0');
     for (const p of A.lot) d.fill(p, '#0f0');
     for (const q of roads) if (q.c > 2) d.line(q.p, q.w + 1, '#00f');
-  });
-  const m2 = layer((d) => {
-    for (const p of A.wood) d.fill(p, '#f00');
-    for (const p of A.park) d.fill(p, '#0f0');
-    for (const p of [...A.water, ...A.pitch, ...A.yard, ...A.track]) d.fill(p, '#00f');
-    for (const p of canal) d.line(p, 9, '#00f');
-  });
-  const m3 = layer((d) => {
-    for (const b of B) d.line([...b.p, b.p[0]], 64, '#f00');
-    for (const q of roads) if (q.c < 3) d.line(q.p, 44, '#0f0');
   });
   const at = (m, x, z, ch) => {
     const i = Math.floor((x - AREA.x0) / 2), j = Math.floor((z - AREA.z0) / 2);
@@ -646,9 +634,10 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     h.surf = { ring: P, y: top, x0, x1, z0, z1 };
   }
   const bm = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
+  let facadeMap;
   bm.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
-      tF: { value: facades(lite ? 512 : 1024) },
+      tF: { value: facadeMap ??= facades(lite ? 512 : 1024) },
       tN: { value: T.noise },
       uWin: S.win,
       uWk: N.win,
@@ -712,7 +701,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       g.setAttribute('position', new THREE.BufferAttribute(P, 3));
       g.setAttribute('aK', new THREE.BufferAttribute(K, 1));
       g.setAttribute('aQ', new THREE.BufferAttribute(Q, 4));
-      one(g, gm);
+      one(indexed(g), gm);
       c.g = null;
     }
     if (c.b.I.length) {
@@ -729,58 +718,73 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   }
 
   // ── деревья: лес густо, парки реже, дворы вразнобой, вдоль улиц рядами ──
-  const TL = [],
-    put = (x, z, k, s = 1) => TL.push({ x, z, k, s, n: Math.floor(r() * 3), a: r() * 6.28 }),
-    free = (x, z) => at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 && at(m2, x, z, 2) < 60;
-  const st = lite ? 13 : 9.5;
-  for (let z = AREA.z0 + 5; z < AREA.z1; z += st) {
-    for (let x = AREA.x0 + 5; x < AREA.x1; x += st) {
-      const X = x + r.range(-4, 4), Z = z + r.range(-4, 4), a = r(), b = r();
-      if (Math.max(Math.abs(X), Math.abs(Z)) < 303 || !free(X, Z)) continue;
-      const wood = at(m2, X, Z, 0) > 128,
-        park = at(m2, X, Z, 1) > 128,
-        yard = at(m3, X, Z, 0) > 128,
-        road = at(m3, X, Z, 1) > 128,
-        wild = !yard && !road;
-      if (wood ? a < 0.92 : park ? a < 0.5 : wild ? a < 0.46 : yard ? a < 0.52 : a < 0.16) {
-        put(
-          X,
-          Z,
-          wood
-            ? (X > -350 && Z < 500
-              ? (b < 0.55 ? 'pine' : b < 0.8 ? 'spruce' : 'birch')
-              : b < 0.4
-              ? 'birch'
-              : b < 0.7
+  const trunks = new Map();
+  let treeCount = 0;
+  // Карты леса и дворов нужны только для расстановки. После неё оставляем
+  // в памяти карту дорог, координаты для столкновений и готовые матрицы.
+  {
+    const m2 = layer((d) => {
+      for (const p of A.wood) d.fill(p, '#f00');
+      for (const p of A.park) d.fill(p, '#0f0');
+      for (const p of [...A.water, ...A.pitch, ...A.yard, ...A.track]) d.fill(p, '#00f');
+      for (const p of canal) d.line(p, 9, '#00f');
+    });
+    const m3 = layer((d) => {
+      for (const b of B) d.line([...b.p, b.p[0]], 64, '#f00');
+      for (const q of roads) if (q.c < 3) d.line(q.p, 44, '#0f0');
+    });
+    const put = (x, z, k, s = 1) => {
+      const key = Math.floor(x / 60) + ',' + Math.floor(z / 60);
+      if (!trunks.has(key)) trunks.set(key, []);
+      trunks.get(key).push([x, z, 0.2]);
+      trees.addCity(+x.toFixed(2), +z.toFixed(2), k, s, Math.floor(r() * 3), r() * 6.28);
+      treeCount++;
+    };
+    const free = (x, z) => at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 && at(m2, x, z, 2) < 60;
+    const st = lite ? 13 : 9.5;
+    for (let z = AREA.z0 + 5; z < AREA.z1; z += st) {
+      for (let x = AREA.x0 + 5; x < AREA.x1; x += st) {
+        const X = x + r.range(-4, 4), Z = z + r.range(-4, 4), a = r(), b = r();
+        if (Math.max(Math.abs(X), Math.abs(Z)) < 303 || !free(X, Z)) continue;
+        const wood = at(m2, X, Z, 0) > 128,
+          park = at(m2, X, Z, 1) > 128,
+          yard = at(m3, X, Z, 0) > 128,
+          road = at(m3, X, Z, 1) > 128,
+          wild = !yard && !road;
+        if (wood ? a < 0.92 : park ? a < 0.5 : wild ? a < 0.46 : yard ? a < 0.52 : a < 0.16) {
+          put(
+            X,
+            Z,
+            wood
+              ? (X > -350 && Z < 500
+                ? (b < 0.55 ? 'pine' : b < 0.8 ? 'spruce' : 'birch')
+                : b < 0.4
+                ? 'birch'
+                : b < 0.7
+                ? 'linden'
+                : 'pine')
+              : b < 0.38
               ? 'linden'
-              : 'pine')
-            : b < 0.38
-            ? 'linden'
-            : b < 0.66
-            ? 'maple'
-            : b < 0.92
-            ? 'birch'
-            : 'spruce',
-          r.range(0.8, 1.1),
-        );
+              : b < 0.66
+              ? 'maple'
+              : b < 0.92
+              ? 'birch'
+              : 'spruce',
+            r.range(0.8, 1.1),
+          );
+        }
       }
     }
-  }
-  for (const q of C.rows) {
-    const p = dec(q);
-    for (let i = 1; i < p.length; i++) {
-      const a = p[i - 1], b = p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let s = 0; s < l; s += 6) {
-        const x = a[0] + ((b[0] - a[0]) * s) / l, z = a[1] + ((b[1] - a[1]) * s) / l;
-        if (Math.max(Math.abs(x), Math.abs(z)) > 303 && at(m1, x, z, 0) < 60) put(x, z, 'linden', 0.9);
+    for (const q of C.rows) {
+      const p = dec(q);
+      for (let i = 1; i < p.length; i++) {
+        const a = p[i - 1], b = p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (let s = 0; s < l; s += 6) {
+          const x = a[0] + ((b[0] - a[0]) * s) / l, z = a[1] + ((b[1] - a[1]) * s) / l;
+          if (Math.max(Math.abs(x), Math.abs(z)) > 303 && at(m1, x, z, 0) < 60) put(x, z, 'linden', 0.9);
+        }
       }
     }
-  }
-  const forest = trees.stream(TL.map((t) => ({ ...t, x: +t.x.toFixed(2), z: +t.z.toFixed(2) })), lite),
-    trunks = new Map();
-  for (const t of TL) {
-    const k = Math.floor(t.x / 60) + ',' + Math.floor(t.z / 60);
-    (trunks.get(k) || trunks.set(k, []).get(k)).push([t.x, t.z, 0.2]);
   }
 
   // ── во что упираешься: держим только то, что рядом, иначе всё встанет ──
@@ -814,6 +818,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     if (near.surfs.length) world.surfs = world.surfs.filter((s) => !mine.has(s));
     if (near.circles.length) {
       const keep = world.circles.filter((s) => !mine.has(s));
+      world.circleGrid.reset();
       world.circles.length = 0;
       world.circles.push(...keep);
     }
@@ -860,7 +865,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     A,
     canal,
     made,
-    trees: TL.length,
+    trees: treeCount,
     parts,
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
     roadAt: (x, z) => at(m1, x, z, 1) / 255,
@@ -872,10 +877,9 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     },
     update(p, cam, fog) {
       solid(p.x, p.z);
-      forest.update(cam.x, cam.z);
       if (n++ % 6) return;
       const see = Math.min(SEE, 2.1 / Math.max(fog, 0.0034));
-      for (const q of parts) q.o.visible = Math.hypot(q.x - cam.x, q.z - cam.z) - q.r < see;
+      for (const q of parts) q.o.visible = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < (see + q.r) ** 2;
     },
   };
 }

@@ -1,5 +1,6 @@
 // Дома: контуры с карты превращаются в панельки с подъездами, лоджиями и крышами. Плюс гаражи и сарай.
-import { Batch, box, clamp, lerp, merge, paint, rng } from '../core/utils.js';
+import { box, clamp, lerp, merge, paint, rng } from '../core/utils.js';
+import { StaticInstances } from '../render/instances.js';
 import { CUSTOM } from './landmarks.js';
 import { EXTRA, HOME, LOOK, STYLE } from '../core/config.js';
 import * as THREE from 'three';
@@ -15,7 +16,7 @@ import { padRing } from '../vehicles/skateboard.js';
 export async function buildHouses({ D, M, T, breath, scene, world }) {
   M.cloth ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   await breath(14);
-  const kit = makeKit(M), norm = (r) => simplify(orient(r));
+  const kit = makeKit(M), norm = (r) => simplify(orient(r)), B = new StaticInstances();
   const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const along = (a, b, p) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / len(a, b);
   const roofY = (fl) => LOOK.plinthH + fl * LOOK.floorH + 0.88;
@@ -101,7 +102,6 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
       const e = n - j,
         fl = HOME.floors[e - 1],
         main = e === HOME.mainEntrance,
-        B = new Batch(),
         base = { floors: fl, tint, r };
       const a = F[j + 1], b = F[j], ent = HOME.entrances[e - 1];
       const fw = facadeEdge(B, a, b, {
@@ -133,7 +133,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
       facadeEdge(B, K[j], K[j + 1], { ...base, back: true });
       facadeEdge(B, F[j], K[j], { ...base, shared: j > 0 }, j === 0);
       facadeEdge(B, K[j + 1], F[j + 1], { ...base, shared: j < n - 1 }, j === n - 1);
-      B.build(g);
+      B.next();
       const ring = [a, b, K[j], K[j + 1]];
       homeRings.push(ring);
       world.surf(ring, roofY(fl));
@@ -169,7 +169,6 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     world.surf(ring, roofY(Math.max(1, b.levels)));
     const flat = b.kind === 'apartments' || b.kind === 'dormitory',
       kg = b.kind === 'kindergarten',
-      B = new Batch(),
       floors = Math.max(1, b.levels),
       far = dist > 165,
       style = STYLE[b.id];
@@ -244,17 +243,19 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
       });
       arches.push([P(s0), P(s1), tn, style?.arch]);
     });
-    B.build(g);
+    B.next();
     roof(ring, LOOK.plinthH + floors * LOOK.floorH + 1.0, M, g, { vents: flat ? Math.round(ring.length / 2) : 1, r });
   }
-  for (const key of new Set(porches.map((p) => (p.main ? 'main' : p.col || '')))) {
-    const l = porches.filter((p) => (p.main ? 'main' : p.col || '') === key),
-      im = new THREE.InstancedMesh(key === 'main' ? porch[1] : key ? porchGeo(false, key) : porch[0], M.prop, l.length);
-    l.forEach((p, k) => im.setMatrixAt(k, p.m));
-    im.castShadow = im.receiveShadow = true;
-    im.computeBoundingSphere();
-    scene.add(im);
+  for (const p of porches) {
+    const key = p.main ? 'main' : p.col || '';
+    B.add('porch:' + key, () => ({
+      geo: key === 'main' ? porch[1] : key ? porchGeo(false, key) : porch[0],
+      mat: M.prop,
+      cast: true,
+      receive: true,
+    }), p.m);
   }
+  const facades = B.build(scene);
   await breath(18);
   const stair = buildStairwell(scene, world, T, mainAt.m, HOME.floors[HOME.mainEntrance - 1], flatBays[0].e - 1.15),
     flat = buildFlat(stair, world, T, mainAt.m, flatBays);
@@ -344,6 +345,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     backs,
     benches,
     drive,
+    facades,
     flat,
     hedges,
     homeRings,

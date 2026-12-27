@@ -231,9 +231,25 @@ const PARTS = memo((kind, fur) => {
         col: C(0, T[0], T[1] - T[3] * i),
       });
     });
-  return { body, head: headG, face: merge(fx), legs, tails };
+  // Лапы и хвост двигаются независимо, но мех у них один.
+  // Каждая вершина уже в локальных координатах своего сустава.
+  const parts = [...legs[0], ...legs[0], ...legs[1], ...legs[1], ...tails];
+  const furGeo = merge(parts), n = furGeo.attributes.position.count;
+  const joints = new Uint8Array(n * 4), weights = new Uint8Array(n * 4);
+  let at = 0;
+  parts.forEach((geo, bone) => {
+    for (let i = 0; i < geo.attributes.position.count; i++) {
+      joints[at] = bone;
+      weights[at] = 255;
+      at += 4;
+    }
+  });
+  furGeo.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
+  furGeo.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4, true));
+  return { body, head: headG, face: merge(fx), furGeo };
 });
 const furM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.6 }),
+  limbM = furM.clone(),
   eyeM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18 });
 
 export function makeBeast(kind, fur) {
@@ -247,7 +263,7 @@ export function makeBeast(kind, fur) {
       return e;
     },
     joint = (p, x, y, z) => {
-      const o = new THREE.Group();
+      const o = new THREE.Bone();
       o.position.set(x, y, z);
       p.add(o);
       return o;
@@ -257,15 +273,13 @@ export function makeBeast(kind, fur) {
   const skin = add(P.body, b);
   skin.castShadow = !LITE;
   const head = joint(b, 0, ...S.head);
-  add(P.head, head);
+  add(P.head, head); // в лесу голову волка переставляют на другую фигуру
   add(P.face, head, eyeM);
   const legs = [];
-  for (const [k, Q] of [S.legF, S.legR].entries()) {
+  for (const Q of [S.legF, S.legR]) {
     for (const s of [-1, 1]) {
       const u = joint(b, s * Q[0], Q[1], Q[2]);
-      add(P.legs[k][0], u);
       const l = joint(u, 0, -S.leg * 0.5, 0);
-      add(P.legs[k][1], l);
       legs.push([u, l]);
     }
   }
@@ -273,10 +287,13 @@ export function makeBeast(kind, fur) {
   let p = b;
   for (let i = 0; i < 3; i++) {
     const j = i ? joint(p, 0, 0, -S.tail[3]) : joint(p, 0, S.tail[0], S.tail[1]);
-    add(P.tails[i], j);
     tail.push(j);
     p = j;
   }
+  const limbs = new THREE.SkinnedMesh(P.furGeo, limbM), bones = [...legs.flat(), ...tail];
+  limbs.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+  limbs.boundingSphere = new THREE.Sphere(V(0, 0.3, 0), 1.5);
+  b.add(limbs);
   return { S, g, b, head, legs, tail };
 }
 

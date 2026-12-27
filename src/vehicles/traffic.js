@@ -44,8 +44,12 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
   const LEN = S.at(-1);
   const raw = (s) => {
     s = clamp(s, 0, LEN - 0.01);
-    let i = 1;
-    while (S[i] < s) i++;
+    let i = 1, end = S.length - 1;
+    while (i < end) {
+      const mid = (i + end) >> 1;
+      if (S[mid] < s) i = mid + 1;
+      else end = mid;
+    }
     const k = (s - S[i - 1]) / (S[i] - S[i - 1]);
     return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k];
   };
@@ -104,7 +108,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     const near = home.reduce((m, h) => (Math.hypot(h.x, h.z) < Math.hypot(m.x, m.z) ? h : m), home[0] || halts[0]);
     scene.add(b.g);
     const segs = Array.from({ length: 4 }, () => {
-      const q = { ax: 1e5, az: 1e5, bx: 1e5, bz: 1e5, y0: -5, y1: 2.9, cam: false };
+      const q = { ax: 1e5, az: 1e5, bx: 1e5, bz: 1e5, y0: -5, y1: 2.9, cam: false, moving: true };
       world.segs.push(q);
       return q;
     });
@@ -151,7 +155,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
   ].filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]));
   const stopsNear = halts.filter((h) => Math.hypot(h.x, h.z) < 330);
   const seatAt = (h, i) => { // место в ряду перед остановкой
-    const q = at(h.s, h.dir, h.off - 1.7), u = ((i % 5) - 2) * 1.05, v = i > 4 ? 0.8 : 0;
+    const q = h.row ??= at(h.s, h.dir, h.off - 1.7), u = ((i % 5) - 2) * 1.05, v = i > 4 ? 0.8 : 0;
     return { x: q.x + Math.sin(q.a) * u - Math.cos(q.a) * v, z: q.z + Math.cos(q.a) * u + Math.sin(q.a) * v, a: q.a };
   };
   const doorOf = (c, i) => {
@@ -429,10 +433,13 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       if (g > 0) room = Math.min(room, g + q.r - c.f - GAP);
     }
     if (c.x !== undefined) {
+      const s = Math.sin(c.a), k = Math.cos(c.a), width = c.bus ? BUS.W : 0.9;
       for (const q of obstacles) {
         if (q.o === h) continue;
-        const [u, w] = local(c, q.x, q.z);
-        if (u > c.f - 0.5 && u < 34 && Math.abs(w) < (c.bus ? BUS.W : 0.9) + q.r) {
+        const dx = q.x - c.x, dz = q.z - c.z;
+        if (Math.abs(dx) > 34 + width + q.r || Math.abs(dz) > 34 + width + q.r) continue;
+        const u = dx * s + dz * k;
+        if (u > c.f - 0.5 && u < 34 && Math.abs(-dx * k + dz * s) < width + q.r) {
           const g = u - c.f - q.r - 1.4;
           if (g < room) {
             room = g;

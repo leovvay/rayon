@@ -1,3 +1,4 @@
+import { indexed } from '../render/geometry.js';
 import * as THREE from 'three';
 import { box, merge, rod } from '../core/utils.js';
 import { distSeg, inside } from './collision.js';
@@ -401,7 +402,7 @@ export function buildSteps(scene, mats, world) {
   });
   if (!L.length) return;
   for (const [Q, mt] of [[L, mats.bare], [X, mats.bare]]) {
-    const g = merge(Q), m = new THREE.Mesh(g, mt);
+    const g = indexed(merge(Q)), m = new THREE.Mesh(g, mt);
     m.castShadow = m.receiveShadow = true;
     m.frustumCulled = false;
     scene.add(m);

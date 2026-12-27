@@ -51,7 +51,7 @@ export const tab = (T, x, k = 1) => {
   return T[T.length - 1][k];
 };
 export const ell = (x, z, a, b) => {
-  const q = Math.hypot(x / a, z / b), g = Math.hypot(x / a / a, z / b / b);
+  const u = x / a, v = z / b, q = Math.sqrt(u * u + v * v), g = Math.sqrt((u / a) ** 2 + (v / b) ** 2);
   return g < 1e-6 ? -Math.min(a, b) : (q * (q - 1)) / g;
 };
 export const seg = (x, y, z, A, B, r0, r1) => {
@@ -59,7 +59,8 @@ export const seg = (x, y, z, A, B, r0, r1) => {
     dy = B[1] - A[1],
     dz = B[2] - A[2],
     t = clamp(((x - A[0]) * dx + (y - A[1]) * dy + (z - A[2]) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
-  return Math.hypot(x - A[0] - dx * t, y - A[1] - dy * t, z - A[2] - dz * t) - r0 - (r1 - r0) * t;
+  const a = x - A[0] - dx * t, b = y - A[1] - dy * t, c = z - A[2] - dz * t;
+  return Math.sqrt(a * a + b * b + c * c) - r0 - (r1 - r0) * t;
 };
 const rbox = (x, y, z, a, b, c, r) => {
   const X = Math.abs(x) - a + r, Y = Math.abs(y) - b + r, Z = Math.abs(z) - c + r;
@@ -556,7 +557,7 @@ export function* skinSteps(f, lo, hi, h, { ao = null, col = null } = {}) {
       g[0] = f(x + e, y, z) - f(x - e, y, z);
       g[1] = f(x, y + e, z) - f(x, y - e, z);
       g[2] = f(x, y, z + e) - f(x, y, z - e);
-      const l = Math.hypot(...g) || 1;
+      const l = Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) || 1;
       g[0] /= l;
       g[1] /= l;
       g[2] /= l;
@@ -586,7 +587,7 @@ export function* skinSteps(f, lo, hi, h, { ao = null, col = null } = {}) {
 }
 // веса: номера костей 0 таз, 1 корпус, 2-3 плечи, 4-5 локти, 6-7 бёдра, 8-9 колени (чётное слева по −X)
 export function weigh(G, fn) {
-  const P = G.attributes.position, n = P.count, I = new Uint16Array(n * 4), W = new Float32Array(n * 4);
+  const P = G.attributes.position, n = P.count, I = new Uint8Array(n * 4), W = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     const L = fn(P.getX(i), P.getY(i), P.getZ(i)).filter((q) => q[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4),
       s = L.reduce((a, q) => a + q[1], 0);
@@ -662,9 +663,12 @@ export function sheet(W, H, xr, y1, yr) {
     }
   };
   const pack = () => {
-    const a = g.getImageData(0, 0, W, H).data,
-      b = h.getImageData(0, 0, W, H).data,
-      o = new Uint8Array(a.buffer.slice(0));
+    // getImageData уже даёт отдельный буфер. Высоту пишем прямо в его альфу.
+    const a = g.getImageData(0, 0, W, H).data;
+    c.width = c.height = 0;
+    const b = h.getImageData(0, 0, W, H).data;
+    ch.width = ch.height = 0;
+    const o = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
     for (let i = 0; i < o.length; i += 4) o[i + 3] = b[i];
     const t = new THREE.DataTexture(o, W, H);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -674,7 +678,6 @@ export function sheet(W, H, xr, y1, yr) {
     t.generateMipmaps = true;
     t.anisotropy = 8;
     t.needsUpdate = true;
-    for (const q of [c, ch]) q.width = q.height = 0;
     return thin(t);
   };
   return { g, h, W, H, each, line, seam, pack };
