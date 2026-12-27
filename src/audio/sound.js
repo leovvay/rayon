@@ -438,8 +438,19 @@ export function makeAudio(carPos) {
         ping(72, 0.9 * v, 0.3, 0, 'triangle');
         for (const f of [410, 655, 1130]) ping(f * (0.9 + Math.random() * 0.2), 0.1 * v, 0.35, 0, 'triangle');
       } else if (kind === 'pee') nz(2100 + Math.random() * 900, 1.4, 'bandpass', 0.16, 0.1);
-      else if (kind === 'zip') { for (let i = 0; i < 9; i++) nz(2600 + i * 260, 3, 'bandpass', 0.3, 0.018, i * 0.017); }
-      else if (kind === 'munch') {
+      else if (kind === 'spray') {
+        nz(5200 + Math.random() * 500, 0.5, 'highpass', 0.2, 0.17);
+        nz(2900, 0.8, 'bandpass', 0.07, 0.15);
+      } else if (kind === 'marker') nz(1500 + Math.random() * 1300, 5, 'bandpass', 0.16, 0.12);
+      else if (kind === 'rattle') {
+        for (let i = 0; i < 6; i++) {
+          ping(1900 + Math.random() * 900, 0.13, 0.05, 0.02 + i * 0.085 + Math.random() * 0.02, 'triangle');
+        }
+      } else if (kind === 'zip') {
+        for (let i = 0; i < 9; i++) {
+          nz(2600 + i * 260, 3, 'bandpass', 0.3, 0.018, i * 0.017);
+        }
+      } else if (kind === 'munch') {
         for (const w of [0, 0.2, 0.42]) {
           nz(1500, 1.2, 'bandpass', 0.4, 0.06, w);
           nz(3200, 1, 'highpass', 0.14, 0.04, w + 0.03);
