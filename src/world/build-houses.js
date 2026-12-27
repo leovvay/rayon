@@ -89,7 +89,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     return w;
   };
 
-  { // дом 42: пять секций, у каждой своя высота
+  { // дом героя: пять секций, у каждой своя высота
     const r = rng(4242),
       g = new THREE.Group(),
       n = HOME.front.length - 1,
@@ -209,6 +209,10 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
         tn = (D.tunnels || []).find((u) => u.some((v) => distSeg(v[0], v[1], p, q) < 1.2) && L > 12);
       if (!tn) {
         const w = facadeEdge(B, p, q, { ...o, stairs });
+        if (w && style?.soft && stairs.length) { // густые кусты под окнами, как на панораме
+          const l = len(p, q), nx = -(q[1] - p[1]) / l, nz = (q[0] - p[0]) / l;
+          hedges.push([[p[0] + nx * 1.9, p[1] + nz * 1.9], [q[0] + nx * 1.9, q[1] + nz * 1.9]]);
+        }
         if (w && EXTRA.shopBacks.includes(b.id) && o.back && len(p, q) > 60) backs.push({ w, p, q });
         return;
       }

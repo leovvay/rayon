@@ -97,6 +97,32 @@ const ribGeo = (
   ),
   merge([box(0.12, h, 0.2, 0.02, h / 2, 0.1, '#ffffff'), box(0.12, h, 0.2, 2.98, h / 2, 0.1, '#ffffff')]),
 ];
+// оранжевая башня подъезда у жёлтого дома: столбы по краям, щели, рёбра, между ними узкие окна через пол-этажа.
+// Отдаём рёбра, фон, столбы, тёмные щели; наверху рёбра торчат над крышей и держат балку
+const SLIT = [[0.52, 0.56], [1.77, 0.56]];
+const towerGeo = (h, top) => {
+  const c = '#ffffff', both = (f) => [f(0), f(1)].flat(), X = (i, x) => (i ? 3 - x : x), up = top ? 0.95 : 0;
+  const bg = [], ribs = [], side = [], dark = [];
+  bg.push(...both((i) => box(0.96, h, 0.08, X(i, 0.58), h / 2, 0.03, c)));
+  if (!top) {
+    let y = 0;
+    for (const [a, l] of [...SLIT, [h, 0]]) {
+      if (a - y > 0.02) bg.push(box(1.1, a - y, 0.05, 1.5, (a + y) / 2, 0.01, c));
+      y = a + l;
+    }
+    for (const [a, l] of SLIT) {
+      if (a + l < h) dark.push(...both((i) => box(0.17, l + 0.1, 0.02, X(i, 0.5), a + l / 2, 0.075, c)));
+    }
+  } else bg.push(box(1.1, h, 0.05, 1.5, h / 2, 0.01, c));
+  ribs.push(...both((i) => [0.3, 0.72, 1.02].map((x) => box(0.1, h + up, 0.2, X(i, x), (h + up) / 2, 0.15, c))));
+  side.push(...both((i) => box(0.2, h, 0.24, X(i, 0.06), h / 2, 0.12, c)));
+  if (top) {
+    side.push(box(3.0, 0.12, 0.16, 1.5, h + up - 0.1, 0.15, c));
+    for (const x of [0.3, 1.02, 1.98, 2.7]) side.push(box(0.1, 0.12, 1.1, x, h + up - 0.1, -0.4, c));
+    for (const x of [0.3, 2.7]) side.push(box(0.1, h + up, 0.1, x, (h + up) / 2, -0.9, c));
+  }
+  return [merge(ribs), merge(bg), merge(side), dark.length ? merge(dark) : null].filter(Boolean);
+};
 function loggiaBase(ribbed) {
   const c = '#ffffff',
     L = [
@@ -118,7 +144,15 @@ function loggiaBase(ribbed) {
     for (let i = 0; i < 22; i++) {
       L.push(box(0.07, 0.86, 0.035, 0.12 + i * 0.15, 0.62, LD + 0.02, c));
     }
-  } else L.push(box(LW, 0.06, 0.12, LW / 2, 1.09, LD - 0.02, '#cfccc6'));
+  } else { // гладкий экран: утопленные филёнки в раме, перила и отлив снизу
+    L.push(
+      box(LW, 0.06, 0.14, LW / 2, 1.09, LD - 0.01, '#cfccc6'),
+      box(LW - 0.1, 0.11, 0.04, LW / 2, 1.0, LD + 0.02, c),
+      box(LW - 0.1, 0.11, 0.04, LW / 2, 0.23, LD + 0.02, c),
+      box(LW, 0.03, 0.1, LW / 2, 0.165, LD + 0.03, '#8f9294'),
+    );
+    for (let i = 0; i < 5; i++) L.push(box(0.1, 0.7, 0.04, 0.1 + (i * (LW - 0.2)) / 4, 0.62, LD + 0.02, c));
+  }
   return merge(L);
 }
 function loggiaGlaze(kind) {
@@ -158,6 +192,9 @@ export function makeKit(M) {
   kit.ribs = ribGeo(FH);
   kit.ribsP = ribGeo(1.0);
   kit.ribsD = ribGeo(PL + 0.02);
+  kit.tower = towerGeo(FH);
+  kit.towerP = towerGeo(1.0, true);
+  kit.towerD = ribGeo(PL + 0.02).slice(0, 2);
   kit.logGlaze = [0, 1, 2].map(loggiaGlaze);
   const lg = [quadGeo([0.06, 1.1, LW - 0.06, 2.76], LD - 0.07)];
   for (const s of [0, 1]) {
@@ -203,7 +240,8 @@ export function wall(B, { kit, M }, a, b, opt) {
     } = opt,
     low = st && !back && !shared ? st.low || 0 : 0;
   const PS = kind === 'panel' ? LOOK.panelSpread : 0.012,
-    mat = kind === 'panel' ? M.facade : M.plaster,
+    soft = kind === 'panel' && !!st?.soft,
+    mat = kind === 'panel' ? (soft ? M.facadeSoft : M.facade) : M.plaster,
     C = new THREE.Color(),
     base0 = new THREE.Color(tint);
   const basis = new THREE.Matrix4().makeBasis(
@@ -223,7 +261,7 @@ export function wall(B, { kit, M }, a, b, opt) {
       new THREE.Color(1 + r.range(-0.015, 0.015), 1, 1 + r.range(-0.03, 0.02)),
     );
   };
-  const F = '|' + kind + (far ? 'f' : '');
+  const F = '|' + kind + (far ? 'f' : '') + (soft ? 's' : '');
 
   // раскладка секций
   const bays = [];
@@ -297,14 +335,18 @@ export function wall(B, { kit, M }, a, b, opt) {
     );
     const ribs = k === 'stair' && st?.ribs,
       rib = (key, geos, y) =>
-        geos.forEach((geo, i) => B.add(key + i, () => ({ geo, mat: M.bare }), at(s, y), C.set(st.ribs[[1, 0, 2][i]])));
+        geos.forEach((geo, i) => {
+          if (st.tower) C.set([st.ribs[0], st.ribs[1], st.ribs[2], '#23282c'][i]);
+          else C.set(st.ribs[[1, 0, 2][i]]);
+          B.add(key + i + (st.tower ? 't' : ''), () => ({ geo, mat: M.bare }), at(s, y), C);
+        });
     if (ribs) {
-      rib('ribP', kit.ribsP, base + PL + floors * FH);
-      if (floors > 1) rib('ribD', kit.ribsD, base + PL + 1.62);
+      rib('ribP', st.tower ? kit.towerP : kit.ribsP, base + PL + floors * FH);
+      if (floors > 1) rib('ribD', st.tower ? kit.towerD : kit.ribsD, base + PL + 1.62);
     }
     for (let f = 0; f < floors; f++) {
       const y = base + PL + f * FH, m = at(s, y, 0, sc);
-      if (ribs && f) rib('rib', kit.ribs, y);
+      if (ribs && f) rib('rib', st.tower ? kit.tower : kit.ribs, y);
       if (k === 'stair' && f === 0) {
         B.add('door' + F, () => ({ geo: kit.door, mat }), at(s, base), vary(tint));
         B.add('stairTop' + F, () => ({ geo: kit.stairTop, mat }), at(s, base + PL + 1.4), vary(tint));
@@ -463,15 +505,15 @@ export function porchGeo(mainOpen, col) {
       box(0.3, y, 0.42, W / 2 - 0.75, y / 2, D - 0.25, wl),
     );}
   solid.push(box(W, 0.14, D + 0.1, 0, y + 0.05, D / 2, '#8d8a86'));
-  const n = 40; // профлист по кромке
+  const n = 58, H = 0.3, hy = y - 0.03 + H / 2; // профлист по кромке
   for (let i = 0; i < n; i++) {
     solid.push(
       box(
         (W + 0.1) / n * 0.62,
-        0.5,
+        H,
         0.05,
         -W / 2 + ((W + 0.1) * (i + 0.5)) / n - 0.05,
-        y + 0.22,
+        hy,
         D + 0.09 - (i % 2) * 0.035,
         pk,
       ),
@@ -481,14 +523,14 @@ export function porchGeo(mainOpen, col) {
   for (const sx of [-1, 1]) {
     for (let i = 0; i < sn; i++) {
       solid.push(
-        box(0.05, 0.5, (D / sn) * 0.62, sx * (W / 2 + 0.04 - (i % 2) * 0.035), y + 0.22, (D * (i + 0.5)) / sn, pk),
+        box(0.05, H, (D / sn) * 0.62, sx * (W / 2 + 0.04 - (i % 2) * 0.035), hy, (D * (i + 0.5)) / sn, pk),
       );
     }
   }
-  solid.push(box(W + 0.16, 0.04, D + 0.2, 0, y + 0.47, D / 2, pk));
+  solid.push(box(W + 0.16, 0.04, D + 0.2, 0, y - 0.03 + H, D / 2, pk));
   solid.push(
-    box(W + 0.3, 0.16, D + 0.3, 0, 0.08, D / 2 + 0.1, '#9a9893'),
-    box(2.6, 0.08, 0.5, 0.2, 0.04, D + 0.5, '#8f8d88'),
+    box(W + 0.3, 0.16, D + 0.3, 0, 0.08, D / 2 + 0.1, '#7d7973'),
+    box(2.6, 0.08, 0.5, 0.2, 0.04, D + 0.5, '#76726c'),
   );
   if (col) {
     for (const [x, z] of [[W / 2 - 0.1, D], [W / 2 - 0.1, 0.4]]) {

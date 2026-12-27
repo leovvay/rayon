@@ -52,10 +52,10 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       ) return;
       put(x, z, a + (r() < 0.5 ? Math.PI : 0) + r.range(-0.04, 0.04), r.pick(TYPES), r.pick(HUES));
     };
-  if (mainAt && drive.length) { // Audi 80 у подъезда, дальше по тому же проезду
+  if (mainAt && drive.length) { // «Октавия» бати у подъезда, дальше по тому же проезду
     const t = [
-        mainAt.o.x + mainAt.n.x * 10 + mainAt.u.x * EXTRA.audi,
-        mainAt.o.z + mainAt.n.z * 10 + mainAt.u.z * EXTRA.audi,
+        mainAt.o.x + mainAt.n.x * 10 + mainAt.u.x * EXTRA.dad,
+        mainAt.o.z + mainAt.n.z * 10 + mainAt.u.z * EXTRA.dad,
       ],
       q = drive.slice().sort((a, b) => Math.hypot(a.x - t[0], a.z - t[1]) - Math.hypot(b.x - t[0], b.z - t[1]))[0],
       k = 1.5 / q.f[0];
@@ -63,12 +63,21 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       q.x + (q.f[1] - q.x) * k,
       q.z + (q.f[2] - q.z) * k,
       q.a + (Math.sin(q.a) > 0 ? Math.PI : 0),
-      'audi',
-      EXTRA.audiColor,
-      { tag: 'audi', open: true, dirt: 0.55, snow: 0.45 },
+      'octavia',
+      EXTRA.dadColor,
+      { tag: 'dad', open: true, dirt: 0.25, snow: 0.45 },
     );
   }
-  for (const [x, z, a, k, c] of EXTRA.cars) put(x, z, (a * Math.PI) / 180, k, c, k === 'tractor' ? { open: true } : {});
+  for (const [x, z, a, k, c] of EXTRA.cars) {
+    put(
+      x,
+      z,
+      (a * Math.PI) / 180,
+      k,
+      c,
+      k === 'tractor' ? { open: true } : k === 'audi' ? { tag: 'audi', open: true, dirt: 0.55, snow: 0.45 } : {},
+    );
+  }
   { // стоянка у гаражей: два ряда носами к проезду
     const E = [[lotG[3], lotG[2], EXTRA.lotNear], [lotG[1], lotG[0], EXTRA.lotFar]];
     for (const [a, b, L] of E) {
@@ -133,6 +142,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
     blackCar = autos.cars[0];
   autos.cars.forEach((o) => {
     if (o.tag === 'audi') o.name = 'Audi';
+    if (o.tag === 'dad') o.name = 'Октавию';
     if (o.type === 'tractor') o.name = 'трактор';
     if (o.tag === 'uaz') o.name = 'УАЗ К601';
     if (o.tag === 'med') o.name = 'скорую';

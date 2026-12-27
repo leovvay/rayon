@@ -105,6 +105,11 @@ export async function plantTrees(
       }
     }
   }
+  for (const [k, x, z, s] of EXTRA.entry) {
+    if (G.roadAt(x, z) > 0.03 || G.walkAt(x, z) > 0.2 || near(x, z) < 1.5) continue;
+    for (let i = trees.length - 1; i >= 0; i--) if (Math.hypot(trees[i].x - x, trees[i].z - z) < 2) trees.splice(i, 1);
+    trees.push({ k, x, z, y: G.height(x, z), s });
+  }
   for (const [x, z] of EXTRA.islets) tree('maple', x, z, 0.62);
   tree('birch', -211.4, 60.6, 1.15);
   tree('birch', -201.6, 64.6, 1.1); // островки у торгового центра и две берёзы у жёлтого здания
@@ -133,7 +138,10 @@ export async function plantTrees(
       if (
         G.walkAt(x, z) < 0.1 && G.roadAt(x, z) < 0.05 &&
         !porches.some((p) => Math.hypot(p.m.elements[12] - x, p.m.elements[14] - z) < 3.6)
-      ) tree('bush', x, z, r.range(0.62, 0.8));
+      ) {
+        tree('bush', x, z, r.range(0.88, 1.12));
+        trees.at(-1).hedge = true;
+      }
     }
   } // живая изгородь под окнами
   // яблоневый сад на траве за почтой: ряды старых яблонь

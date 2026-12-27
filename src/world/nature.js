@@ -160,6 +160,32 @@ function leafless(seed, { H, r0, birch, first, spread, droop }) {
   };
 }
 
+// стриженая живая изгородь под окнами: плотный зелёный бугор, внутри темно
+function hedge(seed) {
+  const K = leafless(seed, { H: 1.35, r0: 0.02, birch: false, first: 0.03, spread: 0.95, droop: -0.03 }),
+    r = rng(seed + 9),
+    L = [],
+    n = 62;
+  for (let i = 0; i < n; i++) {
+    const u = 1 - (i + 0.5) / n * 1.25,
+      a = i * 2.39996 + r.range(-0.2, 0.2),
+      q = Math.sqrt(Math.max(0, 1 - u * u)),
+      k = r.range(0.82, 1.08),
+      p = V(Math.cos(a) * q * 0.98 * k, 0.62 + u * 0.66 * k, Math.sin(a) * q * 0.98 * k),
+      o = V(Math.cos(a) * q, u * 0.8 + 0.25, Math.sin(a) * q).normalize(),
+      s = r.range(0.34, 0.46),
+      t = V(-o.z, 0, o.x).lengthSq() > 0.01 ? V(-o.z, 0, o.x).normalize() : V(1, 0, 0),
+      b = new THREE.Vector3().crossVectors(t, o).normalize().multiplyScalar(-s),
+      w = t.clone().multiplyScalar(s),
+      d = o.clone().multiplyScalar(r.range(-0.16, 0.16)),
+      at = (x, y, z) => p.clone().addScaledVector(w, x).addScaledVector(b, y).addScaledVector(d, z),
+      lit = (y) => 0.2 + 0.42 * Math.min(1, Math.max(0, y) / 1.15);
+    const c = [at(-1, -1, 1), at(1, -1, -1), at(1, 1, 1), at(-1, 1, -1)];
+    L.push({ p: c, n: V(o.x * 0.75, o.y * 0.6 + 0.45, o.z * 0.75).normalize(), c: c.map((v) => lit(v.y)) });
+  }
+  return { ...K, lush: cards(L), lushFar: thin(L, 3, 1.5), h: 1.3 };
+}
+
 function spruce(seed, H, lo = false, wide = 0.2, dens = 0) {
   const r = rng(seed), L = [], R0 = H * wide, n = dens || Math.round(H * (lo ? 1.05 : 1.75));
   for (let i = 0; i < n; i++) {
@@ -328,23 +354,28 @@ export function buildTrees(scene, T, list, small = false) {
       roughness: 0.9,
       vertexColors: true,
     });
-  foliage.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uA: S.a, uB: S.b, uLeaf: S.leaf });
+  const dress = (hue) => (s) => { // hue: насколько осенью уходит в красное
+    Object.assign(s.uniforms, { uA: S.a, uB: S.b, uLeaf: S.leaf, uFall: S.fall });
     s.vertexShader = 'varying float vH; varying vec3 vQ;\n' +
       s.vertexShader.replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvH = fract(sin(dot(instanceMatrix[3].xz, vec2(12.98, 78.23))) * 4375.5); vQ = position;',
       );
-    s.fragmentShader = 'varying float vH; varying vec3 vQ; uniform vec3 uA, uB; uniform float uLeaf;\n' +
+    s.fragmentShader = 'varying float vH; varying vec3 vQ; uniform vec3 uA, uB; uniform float uLeaf, uFall;\n' +
       s.fragmentShader.replace(
         '#include <map_fragment>',
         '#include <map_fragment>\n' + NEARCUT +
-          'float ho = fract(sin(dot(floor(vQ * 1.7), vec3(7.1, 31.7, 17.3))) * 951.13); if (ho > uLeaf + .2) discard; diffuseColor.rgb *= mix(uA, uB, clamp(vH * 1.3 + (ho - .5) * .5, 0., 1.)) * mix(.78, 1.2, ho) * 1.55;',
+          'float ho = fract(sin(dot(floor(vQ * 1.7), vec3(7.1, 31.7, 17.3))) * 951.13); if (ho > uLeaf + .2) discard; diffuseColor.rgb *= mix(uA, uB, clamp((vH * 1.3 + (ho - .5) * .5) * mix(1., ' +
+          hue.toFixed(2) + ', uFall), 0., 1.)) * mix(.78, 1.2, ho) * 1.55;',
       ).replace(
         '#include <normal_fragment_begin>',
         'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
       );
   };
+  foliage.onBeforeCompile = dress(1);
+  const yellow = foliage.clone(); // берёзы и липы осенью жёлтые, красными бывают клёны
+  yellow.onBeforeCompile = dress(0.22);
+  yellow.customProgramCacheKey = () => 'yellow';
   const twigMid = new THREE.MeshStandardMaterial({
     map: T.twigs,
     alphaTest: 0.2,
@@ -417,9 +448,12 @@ export function buildTrees(scene, T, list, small = false) {
         droop: 0.05,
       })
     ),
-    bush: [0, 1].map((i) =>
-      leafless(400 + i, { H: 1.9 + i * 0.6, r0: 0.02, birch: false, first: 0.03, spread: 1.3, droop: -0.05 })
-    ),
+    bush: [
+      ...[0, 1].map((i) =>
+        leafless(400 + i, { H: 1.9 + i * 0.6, r0: 0.02, birch: false, first: 0.03, spread: 1.3, droop: -0.05 })
+      ),
+      hedge(431),
+    ],
     spruce: [0, 1, 2].map((i) => ({
       ...spruce(500 + i, [15, 11, 18][i]),
       low: spruce(500 + i, [15, 11, 18][i], true).leaf,
@@ -477,7 +511,13 @@ export function buildTrees(scene, T, list, small = false) {
           const cap = lo === 0 && hi <= N0 ? cap0 : cap1,
             im = new THREE.InstancedMesh(
               geo,
-              i === 3 ? foliage : i === 4 ? twigMid : i === 5 ? twigFar : mats[k][i],
+              i === 3
+                ? (k === 'birch' || k === 'linden' ? yellow : foliage)
+                : i === 4
+                ? twigMid
+                : i === 5
+                ? twigFar
+                : mats[k][i],
               cap,
             );
           im.count = 0;
@@ -531,7 +571,7 @@ export function buildTrees(scene, T, list, small = false) {
   }
   const cast = new Map();
   for (const t of list) {
-    const v = Math.floor(r() * kinds[t.k].length),
+    const v = t.hedge ? 2 : Math.floor(r() * (t.k === 'bush' ? 2 : kinds[t.k].length)),
       s = r.range(0.82, 1.16) * (t.s || 1),
       a = r() * 6.28,
       m = put(t, v, a, s, s * r.range(0.93, 1.08));
