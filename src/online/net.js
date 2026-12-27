@@ -305,7 +305,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
     }
     o.raw = P;
     o.tune = typeof P.t === 'string' ? P.t : undefined;
-    o.item = Number.isInteger(P.h) && P.h > 0 && P.h < 21 ? P.h : 0; // что в руках
+    o.item = Number.isInteger(P.h) && P.h > 0 && P.h < 22 ? P.h : 0; // что в руках
     if (put) {
       o.hero?.free();
       o.key = key;
