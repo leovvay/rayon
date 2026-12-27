@@ -267,7 +267,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       mat = o.mat ||= carPaint(o.color, {
         dirt: o.dirt,
         snow: o.snow,
-        ...(o.tag === 'black' ? { roughness: 0.16 } : o.tag === 'uaz' || o.tag === 'med' ? { wb: 1 } : {}),
+        ...(o.tag === 'black' ? { roughness: 0.16 } : o.type === 'uaz' || o.type === 'med' ? { wb: 1 } : {}),
       });
     if (env.value) {
       mat.envMap = env.value;
@@ -523,7 +523,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     }
     if (mine) {
       const max = run ? K.fast : K.max;
-      if (f > 0) vf += (vf < 0 ? 9 : vf < max ? 6.2 * (1 - 0.6 * (vf / max) ** 2) : -1.5) * f * dt;
+      if (f > 0) vf += (vf < 0 ? 9 : vf < max ? 6.2 * (o.S.acc || 1) * (1 - 0.6 * (vf / max) ** 2) : -1.5) * f * dt;
       else if (f < 0) vf = vf > 0.3 ? Math.max(0, vf + 10 * f * dt) : Math.max(-6, vf + 3.4 * f * dt);
       else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.7 + Math.abs(vf) * 0.09) * dt);
       if (brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5.5 * dt);
@@ -537,7 +537,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       o.w *= Math.exp(-dt * 3);
       if (Math.abs(o.w) < 0.02) o.w = 0;
     }
-    vl *= Math.exp(-dt * (mine ? (brake ? 0.8 : 4.6) : 1.2));
+    vl *= Math.exp(-dt * (mine ? (brake ? 0.8 : o.S.grip || 4.6) : 1.2));
     o.vx = s * vf + c * vl;
     o.vz = c * vf - s * vl;
     const a0 = o.a;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
+import { sportParts, SPORTS } from './sports-cars.js';
 import { uazGeometry } from './uaz.js';
 import { box, clamp, lerp, merge, paint, rod, smooth } from '../core/utils.js';
 
@@ -200,6 +201,7 @@ SPECS.octavia = {
   ]],
   gh: [[-2.16, 1.06], [-1.62, 1.29], [-1.2, 1.4], [-0.75, 1.455], [-0.2, 1.47], [0.2, 1.46], [0.5, 1.415], [1.42, 1.0]],
 };
+Object.assign(SPECS, SPORTS);
 SPECS.taxi = { ...SPECS.sedan, taxi: 1 };
 SPECS.tractor = {
   r: -1.95,
@@ -256,7 +258,7 @@ function grid(stations, section) {
     return paint(o, '#fff');
   };
 }
-export function wheelGeo(R, style) {
+export function wheelGeo(R, style, rim = '#8d9093') {
   const cy = (r0, r1, w, z, c, n = 28) =>
       paint(new THREE.CylinderGeometry(r1, r0, w, n).rotateX(Math.PI / 2).translate(0, 0, z), c),
     L = [cy(R, R, 0.17, 0, '#0f0f10'), cy(R * 0.9, R * 0.97, 0.03, 0.09, '#141415')];
@@ -272,6 +274,21 @@ export function wheelGeo(R, style) {
     L.push(
       paint(new THREE.TorusGeometry(R * 0.68, 0.014, 6, 32).translate(0, 0, 0.095), '#94979a'),
       cy(0.05, 0.045, 0.03, 0.11, '#8d9093'),
+    );
+  } else if (style === 'sport') { // десять тонких лучей, за ними тормозной диск
+    L.push(
+      cy(R * 0.8, R * 0.8, 0.02, 0.07, '#0c0c0d'),
+      cy(R * 0.6, R * 0.6, 0.02, 0.076, '#6f7376'),
+      cy(R * 0.3, R * 0.3, 0.02, 0.082, '#1d1f21'),
+    );
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * 6.2832;
+      L.push(box(0.024, R * 0.66, 0.026, 0, R * 0.44, 0.1, rim, 0, 0, k % 2 ? 0.1 : -0.1).rotateZ(a));
+    }
+    L.push(
+      paint(new THREE.TorusGeometry(R * 0.785, 0.013, 7, 38).translate(0, 0, 0.098), rim),
+      cy(0.05, 0.042, 0.04, 0.115, rim),
+      cy(0.026, 0.026, 0.02, 0.135, '#1b1c1e'),
     );
   } else if (style === 'octavia') { // двухцветное литьё: пять двойных лучей
     L.push(cy(R * 0.75, R * 0.75, 0.02, 0.082, '#0b0b0c'), cy(R * 0.42, R * 0.42, 0.012, 0.088, '#3a3c3e'));
@@ -466,7 +483,8 @@ export function carGeometry(o) {
   if (o.face === 'uaz') return uazGeometry(o);
   const { r, f, W, wx, R, belt, wr, B, C, D: DD, ws, rs, top, gh, face } = o,
     okt = face === 'octavia',
-    mod = face === 'modern' || okt,
+    race = face === 'sport',
+    mod = face === 'modern' || okt || race,
     old = face === 'lada',
     st = [],
     rd = o.round || 0.045,
@@ -479,7 +497,7 @@ export function carGeometry(o) {
     st.push({ x, top: interp(top, x), e: 0 });
   }
   for (const y of [T1 - 0.04, 0.55, 0.45, y0]) st.push({ x: f + 0.01, top: Math.max(y, y0), e: 1 });
-  const tp = o.med ? 0.07 : mod ? 0.17 : old ? 0.045 : 0.09,
+  const tp = o.med ? 0.07 : o.tp ? o.tp : mod ? 0.17 : old ? 0.045 : 0.09,
     hw = (x) => W - tp * Math.pow(smooth(mod ? 1.2 : 1.5, Math.max(f, -r), Math.abs(x)), mod ? 1.6 : 1);
   const bot = (x) => {
     let b = 0.25 + up0 + 0.06 * smooth(1.6, 2, Math.abs(x));
@@ -489,6 +507,9 @@ export function carGeometry(o) {
     }
     return b;
   };
+  // раздутые крылья над колёсами у гоночных
+  const flare = (x) =>
+    !o.hip ? 0 : o.hip * Math.exp(-(((x - wx[0]) / 0.42) ** 2)) + o.hip * 0.6 * Math.exp(-(((x - wx[1]) / 0.38) ** 2));
   const xi0 = gh[0][0] + 0.12, xi1 = gh.at(-1)[0] - 0.05;
   const body = grid(st, (s) => {
     const w = hw(s.x), b = s.e ? 0.34 + up0 : bot(s.x), t = Math.max(s.top, b + 0.01), c = Math.min(rd, (t - b) / 2);
@@ -497,7 +518,9 @@ export function carGeometry(o) {
       return [
         y,
         w *
-        (1 - 0.035 * Math.pow(clamp((0.62 - y) / 0.37, 0, 1), 2) - (mod ? 0.05 : 0.02) * smooth(0.72, belt + 0.03, y)),
+          (1 - 0.035 * Math.pow(clamp((0.62 - y) / 0.37, 0, 1), 2) -
+            (mod ? 0.05 : 0.02) * smooth(0.72, belt + 0.03, y)) +
+        flare(s.x) * (1 - smooth(0.62, belt - 0.02, y)),
       ];
     });
     const e = side[5][1],
@@ -507,7 +530,15 @@ export function carGeometry(o) {
           q,
         ) => [t - c + c * Math.sin((q * Math.PI) / 2), e - c + c * Math.cos((q * Math.PI) / 2)]),
       ];
-    half.push(...[0.66, 0.33, 0].map((q) => [t + 0.012 * (1 - q * q), (e - c) * q]));
+    half.push(
+      ...[0.66, 0.33, 0].map((q) => [
+        t +
+        (o.kind === 'p911' && s.x > 1.1
+          ? lerp(0.012, -0.05, smooth(1.1, 1.7, s.x)) * (1 - q * q * q)
+          : 0.012 * (1 - q * q)),
+        (e - c) * q,
+      ]),
+    );
     return [...half, ...half.slice(0, -1).reverse().map(([y, z]) => [y, -z])];
   });
   const wb = belt + 0.045,
@@ -587,18 +618,14 @@ export function carGeometry(o) {
       hat.push(paint(g.translate(capX, belt + 0.115, z * (wBelt + 0.135)), '#ffffff'));
     }
   }
-  const shell = merge([
-    ...hat,
-    body((x, k) => !((k >= 9 && k <= 14) && x > xi0 && x < xi1)),
-    cabin((x, k) => !pane(x, k)),
-  ]);
 
   const D = [], D0 = DD ?? C, cr = o.chrome ? '#9a9c9d' : '#2a2b2c', blk = '#121314', low = [];
-  const X = f, Y = -r; // нос и корма
+  const X = f; // нос
+  let tail = null; // где задние огни у гоночных
   D.push(
     box(wx[1] - wx[0] - 2 * R - 0.1, 0.14, W * 1.7, (wx[0] + wx[1]) / 2, 0.29, 0, '#060606'),
-    box(X - 0.78 - 0.1, 0.36, W * 1.2, (X + 0.9) / 2 - 0.06, 0.5, 0, '#050505'),
-    box(0.75, 0.36, W * 1.2, r + 0.5, 0.52, 0, '#050505'),
+    box(X - 0.78 - 0.1, race ? 0.18 : 0.36, W * 1.2, (X + 0.9) / 2 - 0.06, race ? 0.4 : 0.5, 0, '#050505'),
+    box(0.75, race ? 0.24 : 0.36, W * 1.2, r + 0.5, 0.52, 0, '#050505'),
   );
   if (old) {
     D.push(
@@ -803,6 +830,8 @@ export function carGeometry(o) {
         D.push(rod(q(a, b), q(c, d), 0.0055, cm));
       }
     });
+  } else if (race) {
+    tail = sportParts(o, { D, hat, hw, top: (x) => interp(top, x), gh: (x) => interp(gh, x) });
   } else if (o.med) {
     D.push(
       box(0.14, 0.2, W * 1.84, X, 0.42, 0, '#26282b'),
@@ -962,11 +991,11 @@ export function carGeometry(o) {
         ),
       );
     }
-    for (const x of [ws[1] - 0.04, B, C - 0.05]) {
+    for (const x of o.coupe ? [ws[1] - 0.04, B] : [ws[1] - 0.04, B, C - 0.05]) {
       D.push(box(0.01, belt - 0.36, 0.012, x, (belt + 0.34) / 2, z * (hw(x) * 0.992), '#020202'));
     }
     if (face !== 'audi') {
-      for (const x of [B + 0.2, C + 0.1]) {
+      for (const x of o.coupe ? [B + 0.2] : [B + 0.2, C + 0.1]) {
         D.push(
           box(0.15, 0.03, 0.03, x, belt - 0.14, z * (hw(x) * 0.985 + 0.008), okt ? '#665f50' : mod ? '#33363a' : cr),
         );
@@ -989,7 +1018,7 @@ export function carGeometry(o) {
       0.11,
       0.5,
       r - (old ? 0.06 : 0.03),
-      old ? 0.66 : mod ? (okt || o.med ? 0.78 : T0 - 0.13) : 0.7,
+      old ? 0.66 : race ? 0.53 : mod ? (okt || o.med ? 0.78 : T0 - 0.13) : 0.7,
       0,
       '#8f8f8a',
     ),
@@ -1095,13 +1124,19 @@ export function carGeometry(o) {
     );
   }
 
+  const shell = merge([
+    ...hat,
+    body((x, k) => !((k >= 9 && k <= 14) && x > xi0 && x < xi1)),
+    cabin((x, k) => !pane(x, k)),
+  ]);
+
   // салон
   const I = [],
     up = mod ? '#26282b' : face === 'audi' ? '#2b2e33' : '#4a3a2c',
     hard = mod ? '#17181a' : face === 'audi' ? '#1a1c1f' : '#1c1916',
     dy = belt - 0.92,
     dx = Math.min(ws[1] - 0.8, 0.45),
-    ex = B + 0.13,
+    ex = o.ex ?? B + 0.13,
     ey = o.ey ?? roof - 0.235,
     rf = o.ey ? o.ey + 0.235 : roof;
   I.push(box(xi1 - xi0, 0.03, W * 1.66, (xi0 + xi1) / 2, 0.375, 0, '#131211'));
@@ -1219,11 +1254,13 @@ export function carGeometry(o) {
       : 0.71,
     lz = old ? 0.56 : okt ? W - 0.33 : o.med ? W - 0.2 : mod ? hw(r) - 0.15 : W - 0.29,
     lw = old ? 0.36 : mod ? 0.26 : 0.46;
-  const lights = merge([
-    box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, lz, '#ffffff'),
-    box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, -lz, '#ffffff'),
-  ]);
-  const wheel = wheelGeo(R, face), at = [];
+  const lights = tail
+    ? merge([1, -1].map((z) => box(0.03, tail.h, tail.w, r - 0.02, tail.y, tail.z * z, '#ffffff')))
+    : merge([
+      box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, lz, '#ffffff'),
+      box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, -lz, '#ffffff'),
+    ]);
+  const wheel = wheelGeo(R, face, o.rim), at = [];
   for (const x of wx) for (const z of [1, -1]) at.push([x, R, z * (W - 0.095), z]);
   const whole = merge([
     ...D,
