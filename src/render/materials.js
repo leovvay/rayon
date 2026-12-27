@@ -48,7 +48,8 @@ export function makeMaterials(T) {
   const M = {};
 
   // ── фасад: крошка, швы, потёки ──
-  const facade = (plaster) =>
+  // soft: швы в тон стены и мелкая ровная крошка, как у жёлтого дома
+  const facade = (plaster, soft = false) =>
     patch(new THREE.MeshStandardMaterial({ roughness: 1 }), {
       ...U(plaster ? T.concrete : T.pebble, plaster ? 2.6 : 1.25),
       uSeam: { value: new THREE.Color(LOOK.seam) },
@@ -67,10 +68,11 @@ export function makeMaterials(T) {
       vec3 base = texture2D(tA, uv / uScale + ${plaster ? '0.' : 'vSeed * vec2(7.31, 3.17)'}).rgb;
       ${plaster ? 'base = mix(vec3(.62), base, .45);' : 'base *= 1.12;'}
       base = mix(vec3(dot(base, vec3(.33))), base, .5);
+      ${soft ? 'base = mix(vec3(.43), base, .5);' : ''}
       vec3 c = base * diffuseColor.rgb ${plaster ? '' : '* 2.3'};
       c *= mix(.74, 1.12, n1) * mix(.9, 1.06, n2);
       float st = texture2D(tN, vec2(uv.x * .9, uv.y * .035)).r;
-      c *= 1. - ${plaster ? '.12' : '.26'} * smoothstep(.52, .86, st) * smoothstep(.35, .7, n1 + .1);
+      c *= 1. - ${plaster || soft ? '.12' : '.26'} * smoothstep(.52, .86, st) * smoothstep(.35, .7, n1 + .1);
       if (vO.z > vO.x && vRev < .5) {
         float cx = min(abs(vP.x - vO.x), abs(vP.x - vO.z));
         float drip = smoothstep(vO.y + .02, vO.y - .04, vP.y) * smoothstep(.2, .0, cx + (n3 - .5) * .16) * smoothstep(-.4, vO.y, vP.y);
@@ -81,11 +83,14 @@ export function makeMaterials(T) {
       vec2 e2 = min(vP, vS - vP);
       float e = min(e2.x, e2.y), fw = fwidth(e) * .7;
       float pat = smoothstep(.56, .66, texture2D(tN, uv * .16 + .37).g);
-      float w = .036 + .034 * n3 * n2 + .05 * pat * smoothstep(.3, .6, n3);
-      float seam = (1. - smoothstep(w, w + .018 + fw, e)) * (1. - vRev) * smoothstep(.02, .2, n2 + .1);
-      vec3 putty = uSeam * mix(.72, 1.08, n3) * mix(.8, 1., n1);
-      c = mix(c, putty, seam * .95);
-      c *= 1. - .45 * (1. - smoothstep(.004, .012 + fw, e)) * (1. - vRev);`
+      float up = step(e2.x, e2.y);
+      float w = ${
+          soft ? '.02 + .012 * n3' : '.03 + .022 * n3 * n2 + (.012 + .03 * up) * pat * smoothstep(.3, .75, n2)'
+        };
+      float seam = (1. - smoothstep(w, w + .026 + fw, e)) * (1. - vRev) * smoothstep(.02, .2, n2 + .1);
+      vec3 putty = ${soft ? 'c * mix(1.05, 1.22, n3)' : 'uSeam * mix(.72, 1.06, n3) * mix(.74, 1., n1)'};
+      c = mix(c, putty, seam * ${soft ? '.8' : 'mix(.72, .96, n1)'});
+      c *= 1. - ${soft ? '.25' : '.45'} * (1. - smoothstep(.004, .012 + fw, e)) * (1. - vRev);`
       }
       c = mix(c, vec3(.44, .43, .41) * mix(.6, 1.1, n3), vRev * .85);
       c *= mix(.72, 1., smoothstep(.3, 3.4, vW.y));
@@ -93,8 +98,9 @@ export function makeMaterials(T) {
       normal: `normal = bumpN(normal, wuv() / uScale + vSeed * vec2(7.31, 3.17), ${
         plaster ? '.3' : '.85'
       } * (1. - vRev));`,
-    }, 'facade' + plaster);
+    }, 'facade' + plaster + soft);
   M.facade = facade(false);
+  M.facadeSoft = facade(false, true);
   M.plaster = facade(true);
 
   // ── предметы: цвет вершин + грязь + снег сверху ──

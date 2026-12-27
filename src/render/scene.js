@@ -41,7 +41,7 @@ export async function makeScene({ breath, touch, weak }) {
     const p = new THREE.PMREMGenerator(R), cache = {};
     S.on((q, k) => {
       fogC.set(q.fog);
-      topC.set(q.top);
+      topC.set(q.top).lerp(fogC, 0.42); // свет в тени сероватый, а не голубой
       {
         const e = relief.e0;
         relief.e0 = relief.at(0, 0);
