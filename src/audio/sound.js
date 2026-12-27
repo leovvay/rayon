@@ -31,6 +31,8 @@ const ZOO = {
   pant: () => Array.from({ length: 8 }, (_, i) => [190, 150, 120, 0.09, 0.14, i * 0.17, 'sawtooth', 1700, 0.7]),
   caw: (q) => [0, 0.34].slice(0, 1 + (q > 0.4)).map((w) => [560, 640, 450, 0.26, 0.8, w, 'sawtooth', 1500, 1.4]),
 };
+// что слышно далеко
+const LOUD = { shot: 13, ak: 13, glock: 12, uzi: 11, kalash: 16, sawn: 17, svd: 24, slon: 28 };
 export function makeAudio(carPos) {
   let tp = null, c, out, on = false, motor, fireG = null, sirs = [], rol = null, nextCaw = 2, nextDrip = 0, muff;
   const noise = (sec, brown) => {
@@ -395,7 +397,7 @@ export function makeAudio(carPos) {
     hit(kind, at, k = 5) {
       if (!on) return;
       const t = c.currentTime,
-        P = pan(at.x, (at.y || 0) + 0.6, at.z, kind === 'shot' || kind === 'ak' ? 13 : 5),
+        P = pan(at.x, (at.y || 0) + 0.6, at.z, LOUD[kind] || 5),
         nz = (f, q, type, g0, d, w = 0) => {
           const s = c.createBufferSource(), F = c.createBiquadFilter(), g = c.createGain();
           s.buffer = white;
@@ -496,6 +498,43 @@ export function makeAudio(carPos) {
         ping(105 * v, 1.5, 0.1, 0, 'triangle');
         nz(2900, 2.5, 'bandpass', 0.35, 0.03, 0.045);
         nz(380, 0.5, 'lowpass', 0.4, 0.6, 0.05);
+      } else if (kind === 'glock') {
+        nz(2100, 0.5, 'highpass', 1.3, 0.04);
+        nz(980, 0.6, 'lowpass', 2, 0.1);
+        ping(175, 1, 0.07, 0, 'triangle');
+        nz(600, 0.5, 'lowpass', 0.32, 0.55, 0.05);
+      } else if (kind === 'uzi') {
+        const v = 0.92 + Math.random() * 0.16;
+        nz(1900 * v, 0.6, 'highpass', 1.1, 0.032);
+        nz(760 * v, 0.7, 'lowpass', 2.1, 0.075);
+        ping(140 * v, 0.9, 0.055, 0, 'triangle');
+        nz(3600, 3, 'bandpass', 0.3, 0.022, 0.03);
+      } else if (kind === 'kalash') {
+        const v = 0.92 + Math.random() * 0.16;
+        nz(1150 * v, 0.5, 'highpass', 1.6, 0.05);
+        nz(430 * v, 0.6, 'lowpass', 3.8, 0.15);
+        ping(88 * v, 1.9, 0.13, 0, 'triangle');
+        nz(2600, 2.5, 'bandpass', 0.4, 0.03, 0.05);
+        nz(300, 0.5, 'lowpass', 0.6, 0.9, 0.06);
+      } else if (kind === 'sawn') {
+        nz(900, 0.4, 'highpass', 1.7, 0.09);
+        nz(300, 0.5, 'lowpass', 5, 0.32);
+        ping(70, 2.2, 0.24, 0, 'triangle');
+        nz(420, 0.5, 'lowpass', 1, 1.1, 0.08);
+      } else if (kind === 'svd') {
+        nz(2300, 0.5, 'highpass', 2, 0.05);
+        nz(480, 0.6, 'lowpass', 4.2, 0.18);
+        ping(95, 1.9, 0.14, 0, 'triangle');
+        nz(700, 0.8, 'bandpass', 0.7, 0.3, 0.22); // эхо от панелек
+        nz(520, 0.8, 'bandpass', 0.45, 0.6, 0.48);
+        nz(240, 0.5, 'lowpass', 0.8, 1.7, 0.1);
+      } else if (kind === 'slon') {
+        nz(700, 0.4, 'highpass', 2, 0.12);
+        nz(190, 0.5, 'lowpass', 7, 0.75);
+        ping(48, 3, 0.5, 0, 'triangle');
+        ping(33, 2, 0.8, 0.02, 'sine');
+        nz(430, 0.7, 'bandpass', 0.9, 0.5, 0.26);
+        nz(210, 0.5, 'lowpass', 1.6, 2.4, 0.14);
       } else if (kind === 'dry') {
         nz(3400, 2, 'bandpass', 0.6, 0.025);
         ping(1900, 0.08, 0.04, 0, 'triangle');
