@@ -2327,6 +2327,39 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 #start:not(.off) ~ #item {
   display: none;
 }
+#nos {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  width: 210px;
+  margin-left: -105px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #dfeaf7;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+#nos[hidden],
+.touch ~ #nos,
+.hub #nos {
+  display: none;
+}
+#nos u {
+  flex: 1;
+  height: 6px;
+  background: rgba(0,0,0,.5);
+}
+#nos i {
+  display: block;
+  height: 100%;
+  background: #4fa3ff;
+  transform-origin: 0 50%;
+}
+#nos.burn i {
+  background: #d9ecff;
+}
 #war {
   pointer-events: none;
 }
@@ -2423,7 +2456,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   stroke-linejoin: round;
   pointer-events: none;
 }
-#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam, #tForce) {
+#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam, #tForce, #tNos) {
   right: calc(var(--sr) + var(--r));
   bottom: calc(var(--sb) + var(--b) + var(--up));
 }
@@ -2482,6 +2515,16 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   --s: 50px;
   --r: 118px;
   --b: 52px;
+}
+#pad #tNos {
+  --s: 60px;
+  --r: 34px;
+  --b: 132px;
+  display: none;
+  background: conic-gradient(rgba(58,130,240,.75) calc(var(--nos, 0) * 360deg), rgba(12,13,14,.5) 0);
+}
+.car #pad #tNos.has {
+  display: block;
 }
 #pad #tMenu {
   --r: 122px;
@@ -3020,7 +3063,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   display: block !important;
   visibility: visible !important;
 }
-.padedit.padfoot #pad :is(#tBrake, #tBeam),
+.padedit.padfoot #pad :is(#tBrake, #tBeam, #tNos),
 .padedit.padcar #pad :is(#tHit, #tHit2, #tAim, #tLoad, #tJump, #tLow, #tSpit, #tSwear, #tFly, #tSkate),
 .padedit.padcar #start.off ~ #gunbar {
   display: none !important;
@@ -3259,6 +3302,22 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   box-sizing: border-box;
   touch-action: none;
   cursor: grab;
+}
+#pack .sackcap {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+#pack .sackcap i {
+  flex: none;
+  width: 30px;
+  height: 34px;
+}
+#pack .sackcap span {
+  flex: 1;
+  min-width: 0;
 }
 #pack .cell {
   aspect-ratio: 1.15;
