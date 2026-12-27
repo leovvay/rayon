@@ -102,7 +102,8 @@ export function touchControls(
   tap('tHit', () => hands.use(), () => hands.trig(false));
   tap('tItem', () => wheel.open());
   tap('tSpit', () => hands.spit());
-  tap('tSwear', () => swear());
+  // голос телефон пускает только с полного касания, поэтому не pointerdown, а click
+  $('tSwear').addEventListener('click', () => g.playing && swear());
   $('tRot').setAttribute('aria-pressed', g.wantTurn);
   tap('tRot', (b) => {
     g.wantTurn = !g.wantTurn;
