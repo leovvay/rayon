@@ -1,11 +1,39 @@
 // Мелочи двора: лавки, баки, фонари, заборчики.
+import { EXTRA } from '../core/config.js';
 import { LAMPS } from './daytime.js';
 import { buildReal, REAL } from './yard.js';
 import * as THREE from 'three';
 import { buildProps } from './props.js';
 
+// фонарь не стоит в машине и не торчит из стены: у гаражей уходит за них, в других местах чуть в сторону
+function clear(lamps, cars, G, world) {
+  const back = EXTRA.lampsBack.slice(), row = [35, -86];
+  const busy = (x, z) => {
+    const q = { x, y: 0.5, z };
+    world.resolve(q, 0.3);
+    return Math.hypot(q.x - x, q.z - z) > 0.02 || cars.some((o) => {
+      const dx = x - o.pos.x, dz = z - o.pos.z, s = Math.sin(o.a), c = Math.cos(o.a);
+      const u = dx * s + dz * c, w = dz * s - dx * c;
+      return Math.abs(w) < o.S.W + 0.75 && u < o.S.f + 0.9 && u > o.S.r - 0.9;
+    });
+  };
+  for (let i = lamps.length - 1; i >= 0; i--) {
+    const [x, z] = lamps[i];
+    if (!busy(x, z)) continue;
+    let to = Math.hypot(x - row[0], z - row[1]) < 40 ? back.shift() : null;
+    for (let r = 0.6; r < 7 && !to; r += 0.4) {
+      for (let k = 0; k < 16 && !to; k++) {
+        const X = x + Math.cos(k * 0.393) * r, Z = z + Math.sin(k * 0.393) * r;
+        if (!busy(X, Z) && G.roadAt(X, Z) < 0.2) to = [X, Z];
+      }
+    }
+    if (to) lamps[i] = to;
+    else lamps.splice(i, 1);
+  }
+}
+
 export async function placeSmall(
-  { D, G, M, backs, benches, breath, drive, lowFences, porches, r, scene, shops, touch, world },
+  { D, G, M, autos, backs, benches, breath, drive, lowFences, porches, r, scene, shops, touch, world },
 ) {
   const lamps = [];
   drive.forEach((d, i) => {
@@ -50,6 +78,7 @@ export async function placeSmall(
   await breath(57);
   real.done();
   lamps.push(...REAL.lampsAt);
+  clear(lamps, autos.cars, G, world);
   await breath(58);
   const propInfo = { lowFences, lamps, benches, bins, play, loose: true };
   buildProps(scene, D, M, world, G, propInfo);
