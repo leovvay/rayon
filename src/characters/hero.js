@@ -712,7 +712,46 @@ export function makeHero(T, src = null) {
         own = null;
       }
     },
+    // верхом: корпус и руки поворачиваются туда, куда стреляем; front: куда сейчас смотрит грудь
+    shoot(dt, front, lim) {
+      const g = this.gun && this.gunO ? this.gun : 0;
+      this.aimK = clamp((this.aimK || 0) + (g && this.aim ? dt * 7 : -dt * 3.2), 0, 1);
+      this.kickK = Math.max(0, (this.kickK || 0) - dt * 9);
+      this.seat = true;
+      const e = this.aimK, on = g && e > 0.05, bare = this.fp && g ? this.bare || 0 : 0;
+      for (const s of [-1, 1]) {
+        const l = limb[s];
+        l.sh.scale.setScalar(bare === 2 || (bare === 1 && s === -1) ? 1e-3 : 1);
+        if (on || this.shot) {
+          const wd = s === 1;
+          if (!l.own) l.fs.geometry = on && wd ? wide1(-s) : l.g0;
+          if (s === -1) grab(l.fs, 1, false);
+          else restFist(l.fs, s);
+          l.fs.visible = !!on;
+          l.palm.visible = !on;
+        }
+      }
+      this.shot = !!on;
+      if (!on || this.fp) return;
+      let a = (this.aimA || 0) - front;
+      a = clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim);
+      const pit = this.pit || 0, was = head.rotation.y;
+      body.rotation.y = lerp(body.rotation.y, a, e);
+      body.rotation.z *= 1 - e;
+      head.rotation.y = lerp(was, 0, e);
+      head.rotation.x = lerp(head.rotation.x, -pit * 0.6, e);
+      const A = [-1, 1].map((s) => [limb[s].sh.quaternion.clone(), limb[s].el.quaternion.clone()]);
+      holdGun(this.hold3, this.gunO, g, 1, pit + body.rotation.x, 0, this.kickK, this.loadK || 0);
+      [-1, 1].forEach((s, i) => {
+        limb[s].sh.quaternion.slerp(A[i][0], 1 - e);
+        limb[s].el.quaternion.slerp(A[i][1], 1 - e);
+      });
+    },
     update(dt, speed, t, low = 0, air = false, ride = null) {
+      if (this.seat && !ride) {
+        this.seat = this.shot = false;
+        for (const s of [-1, 1]) limb[s].sh.scale.setScalar(1);
+      }
       if (ride?.pose) { // на скейте: боком, колени мягкие, руки ловят равновесие
         const up = ride.up > 0.12, P = ride.push > 0 && ride.push < 0.62 ? Math.sin((ride.push / 0.62) * Math.PI) : 0;
         const deep = Math.max(ride.load || 0, ride.squat || 0);
@@ -741,6 +780,7 @@ export function makeHero(T, src = null) {
           -clamp(ride.st, -1, 1) * 0.06,
         );
         head.rotation.set(-0.12, 1.15, 0);
+        this.shoot(dt, ride.a - Math.PI / 2, 2);
         this.board = true;
         return;
       }
@@ -778,6 +818,7 @@ export function makeHero(T, src = null) {
         body.position.y = 0.98;
         body.rotation.set(-0.16, 0, 0);
         head.rotation.set(0.12, pas ? Math.sin(t * 0.45 + pas) * 0.45 : -ride.st * 0.3, 0);
+        this.shoot(dt, ride.a, 1.75);
         return;
       }
       if (ride) {
