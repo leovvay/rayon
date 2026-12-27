@@ -4,12 +4,12 @@ import { box, canvas, clamp, loft, merge, paint, rng, rod, tex } from '../core/u
 import { fpArm } from '../characters/hero.js';
 import { fistQ, SEAT, seat } from '../characters/grip.js';
 import { SWEAR, tough } from '../npc/talk.js';
-import { GUN } from './guns.js';
+import { ARMS, GUN } from './arsenal.js';
 
 // Руки: кулак, бутылки, спички. Всё, что летит, считается честно: стены, потолок, машины, люди.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
-  NAMES = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', 'пистолет', 'автомат'],
-  SLOTS = [0, 5, 6, 1, 4, 2, 3, 7, 8],
+  NAMES = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', ...ARMS.map((k) => GUN[k].name)],
+  SLOTS = [0, 5, 6, 1, 4, 2, 3, 7, 8, null, null, null, null, null, null],
   APPLE = 9; // яблоко летит как бутылка, но с этим номером
 const bottleGeo = () =>
   new THREE.LatheGeometry(
@@ -36,8 +36,26 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     shots = 0,
     crimeT = 0,
     hotT = 0;
-  const A = { 7: { own: true, mag: 8, ammo: 48 }, 8: { own: false, mag: 0, ammo: 0 } },
-    cross = document.getElementById('cross'),
+  const A = Object.fromEntries(ARMS.map((k) => [k, { own: k === 7, mag: k === 7 ? 8 : 0, ammo: k === 7 ? 48 : 0 }]));
+  // купленное и подобранное остаётся после перезагрузки
+  try {
+    const q = JSON.parse(localStorage.getItem('rayon.arms') || 'null') || {};
+    for (const k of ARMS) {
+      const [own, mag, ammo] = Array.isArray(q[k]) ? q[k] : [];
+      if (!Number.isFinite(mag) || !Number.isFinite(ammo)) continue;
+      A[k] = { own: !!own, mag: clamp(mag | 0, 0, GUN[k].mag), ammo: clamp(ammo | 0, 0, GUN[k].max) };
+    }
+  } catch { /* хранилища нет */ }
+  let armsK = '', armsT = 0;
+  const keepArms = () => {
+    const s = JSON.stringify(Object.fromEntries(ARMS.map((k) => [k, [+A[k].own, A[k].mag, A[k].ammo]])));
+    if (s === armsK) return;
+    armsK = s;
+    try {
+      localStorage.setItem('rayon.arms', s);
+    } catch { /* хранилища нет */ }
+  };
+  const cross = document.getElementById('cross'),
     am = new THREE.Vector3(),
     mz = new THREE.Vector3();
   const r = rng(77),
@@ -423,8 +441,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       'мол. ' + bag.molotov,
       'бита',
       'нож',
-      'ПМ ' + A[7].mag,
-      'АК ' + A[8].mag,
+      ...ARMS.map((k) => GUN[k].brief + ' ' + A[k].mag),
     ][mode];
     document.documentElement.classList.toggle('gun', mode > 6);
   };
@@ -436,9 +453,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   };
   try {
     const q = JSON.parse(localStorage.getItem('rayon.slots') || 'null');
-    if (Array.isArray(q) && q.length === 9) {
+    if (Array.isArray(q) && q.length >= 9 && q.length <= SLOTS.length) {
       q.forEach((v, i) => {
-        SLOTS[i] = v === null || (Number.isInteger(v) && v >= 0 && v < 9) || typeof v === 'string' ? v : null;
+        SLOTS[i] = v === null || (Number.isInteger(v) && v >= 0 && v < NAMES.length) || typeof v === 'string'
+          ? v
+          : null;
       });
     }
   } catch { /* хранилища нет */ }
@@ -944,7 +963,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     const g = GUN[mode], s = A[mode];
     if (!g || loadT > 0 || s.mag >= g.mag) return;
     if (!s.ammo) {
-      api.say('патронов нет: забери у мусоров');
+      api.say(mode < 9 ? 'патронов нет: купи в оружейном или забери у мусоров' : 'патронов нет: они в оружейном');
       return;
     }
     loadT = g.load;
@@ -974,37 +993,56 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     am.y += r.range(-sp, sp);
     am.z += r.range(-sp, sp);
     am.normalize();
-    const dir1 = am.clone(), from = eye.clone();
-    let h = guns.cast(from, dir1, 140, { power: 0.8 });
-    const lo = loose?.hit(from, dir1, Math.min(h.t, 32), 1.5);
-    if (lo) h = { t: lo.at.distanceTo(from), at: lo.at, n: dir1.clone().negate(), kind: 'loose' };
-    const pm = mateRay(from, dir1, h.t);
-    if (pm) {
-      h = { t: pm.t, at: pm.at, n: dir1.clone().negate(), kind: 'mate', o: pm.o, head: pm.head };
-      pm.o.px = dir1.x;
-      pm.o.pz = dir1.z;
-      if (pend && pend.o !== pm.o) pend = null;
-      pend ||= { o: pm.o, n: 0 };
-      pend.n += pm.head ? 2 : 1;
-      hitMark();
-      audio.hit('flesh', pm.at);
-      fx.burst(pm.at, 8, {
-        color: '#7d1414',
-        spread: [0.04, 0.05, 0.04],
-        vel: [dir1.x * 1.6, 0.4, dir1.z * 1.6],
-        kick: 0.7,
-        size: 0.011,
-      });
+    const from = eye.clone(), base = am.clone(), far = g.range || 140, N = g.pel || 1, H1 = [];
+    let mates = 0;
+    for (let i = 0; i < N; i++) {
+      const dir1 = base.clone();
+      if (N > 1) { // картечь: сноп вокруг прицела
+        const a = r() * 6.283, l = Math.sqrt(r()) * g.spread;
+        dir1.x += Math.cos(a) * l * Math.cos(api.yaw());
+        dir1.z -= Math.cos(a) * l * Math.sin(api.yaw());
+        dir1.y += Math.sin(a) * l;
+        dir1.normalize();
+      }
+      let h = guns.cast(from, dir1, far, { power: g.car ? Math.min(1.6, 0.6 + g.car * 0.1) : 0.8 });
+      const lo = loose?.hit(from, dir1, Math.min(h.t, 32), N > 1 ? 0.7 : 1.5 + (g.push || 0));
+      if (lo) h = { t: lo.at.distanceTo(from), at: lo.at, n: dir1.clone().negate(), kind: 'loose' };
+      const pm = mateRay(from, dir1, h.t);
+      if (pm) {
+        h = { t: pm.t, at: pm.at, n: dir1.clone().negate(), kind: 'mate', o: pm.o, head: pm.head };
+        pm.o.px = dir1.x;
+        pm.o.pz = dir1.z;
+        if (pend && pend.o !== pm.o) pend = null;
+        pend ||= { o: pm.o, n: 0 };
+        pend.n += pm.head && N < 2 ? 2 : 1;
+        if (!mates++) {
+          hitMark();
+          audio.hit('flesh', pm.at);
+          fx.burst(pm.at, 8, {
+            color: '#7d1414',
+            spread: [0.04, 0.05, 0.04],
+            vel: [dir1.x * 1.6, 0.4, dir1.z * 1.6],
+            kick: 0.7,
+            size: 0.011,
+          });
+        }
+      }
+      h.dir = dir1;
+      H1.push(h);
     }
+    const h = H1.find((q) => q.kind === 'mate') || H1[0], dir1 = h.dir;
     if (first) {
-      mz.set(0.1 * (1 - zoom), -0.075, g.auto ? -0.86 : -0.55).applyQuaternion(cam.quaternion).add(cam.position);
-    } else (hm || H0()).getWorldPosition(mz).addScaledVector(dir1, g.auto ? 0.45 : 0.15);
-    guns.flash(mz, first ? 0.3 : 0.5);
-    guns.streak(mz.clone(), am.copy(dir1), h.t);
+      mz.set(0.1 * (1 - zoom), -0.075, -(g.long ? 0.38 : 0.44) - g.len).applyQuaternion(cam.quaternion).add(
+        cam.position,
+      );
+    } else (hm || H0()).getWorldPosition(mz).addScaledVector(dir1, g.long ? g.len : 0.15);
+    guns.flash(mz, (first ? 0.3 : 0.5) * (g.back ? 2.2 : g.pel ? 1.8 : g.scope ? 1.4 : 1));
+    for (const q of H1.slice(0, 5)) guns.streak(mz.clone(), am.copy(q.dir), q.t);
     audio.hit(g.snd, mz);
     api.kick(g.kick * (0.8 + r() * 0.5) * (1 - zoom * 0.35), r.range(-0.45, 0.45) * g.kick);
-    api.shake(0.22);
-    if (first) {
+    api.shake(g.back ? 1 : g.pel ? 0.55 : 0.22);
+    if (g.back) api.recoil(-dir1.x, -dir1.z, g.back);
+    if (first && !g.pel && !g.back) {
       fx.burst(tmp.set(0.14, -0.1, -0.42).applyQuaternion(cam.quaternion).add(cam.position), 1, {
         color: '#c9a24a',
         spread: [0, 0, 0],
@@ -1013,28 +1051,41 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         size: 0.012,
       });
     }
-    if (h.kind !== 'mate') guns.splash(h, dir1);
-    if (h.kind === 'bird') {
-      api.birds().kill(h.o, dir1);
-      hitMark(true);
-    }
-    if (h.kind === 'beast') {
-      api.zoo().hurt(h.o, g.dmg * 0.9, dir1.x * 2.2, 1.2, dir1.z * 2.2);
-      api.zoo().blood(h.o);
+    const men = new Map(), beasts = new Map();
+    let car = null, cars = 0;
+    H1.forEach((q, i) => {
+      if (q.kind === 'mate') return;
+      if (i < 6 || q.kind === 'wall') guns.splash(q, q.dir);
+      if (q.kind === 'bird') {
+        api.birds().kill(q.o, q.dir);
+        hitMark(true);
+      } else if (q.kind === 'beast') beasts.set(q.o, (beasts.get(q.o) || 0) + 1);
+      else if (q.kind === 'man') {
+        const m = men.get(q.o) || { n: 0, head: false, q };
+        m.n++;
+        m.head ||= q.head;
+        men.set(q.o, m);
+      } else if (q.kind === 'car') {
+        car = q;
+        cars++;
+      }
+    });
+    for (const [o, n] of beasts) {
+      api.zoo().hurt(o, g.dmg * 0.9 * n, dir1.x * 2.2, 1.2, dir1.z * 2.2);
+      api.zoo().blood(o);
       audio.hit('flesh', h.at);
-      hitMark(h.o.st === 'dead');
+      hitMark(o.st === 'dead');
     }
-    if (h.kind === 'man') {
-      const was = h.o.down;
-      guns.wound(h.o, g.dmg, dir1, h.head);
-      audio.hit('flesh', h.at);
-      cross?.classList.remove('hit', 'dead');
-      void cross?.offsetWidth;
-      cross?.classList.add('hit');
-      if (!was && h.o.down) cross?.classList.add('dead');
-    } else if (h.kind === 'car') {
-      autos.api.hurt(h.o, g.auto ? 1.8 : 3);
-      api.crime?.('car', h.at);
+    for (const [f, m] of men) {
+      const was = f.down;
+      guns.wound(f, g.dmg * m.n, m.q.dir, m.head && N < 2, true, (g.push || 0) * Math.min(1, (m.n / N) * 1.6));
+      audio.hit('flesh', m.q.at);
+      hitMark(!was && !!f.down);
+    }
+    if (car) {
+      autos.api.hurt(car.o, (g.car ?? (g.auto ? 1.8 : 3)) * cars);
+      if (g.back) audio.hit('crash', car.at, 8);
+      api.crime?.('car', car.at);
     }
     if (t0 > crimeT) {
       crimeT = t0 + 1.4;
@@ -1043,7 +1094,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       api.zoo?.()?.scare(from.x, from.z, 30);
       api.birds?.()?.scare(from.x, from.z, 45);
     }
-    if (!g.auto || shots % 2) {
+    if (!g.auto || (g.cd > 0.08 ? shots % 2 : !(shots % 3))) {
       const b = h.at;
       api.event([9, mode, from.x, from.y - 0.12, from.z, b.x, b.y, b.z, pend ? pend.n : 0, pend ? pend.o.j % 1e6 : 0]);
       pend = null;
@@ -1070,7 +1121,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     }
     api.hero().gunO = hm;
     hm.visible = !first;
-    vm.visible = first;
+    vm.visible = first && !(GUN[k].scope && zoom > 0.6);
   };
   const hG = V(),
     hA = V(),
@@ -1083,7 +1134,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     };
   const gunArms = (t) => {
     if (!vm) return;
-    const L = mode === 8,
+    const L = !!GUN[mode].long,
       z = zoom,
       dn = loadT > 0 ? Math.sin(Math.min(1, (1 - loadT / GUN[mode].load) * 1.02) * Math.PI) : 0,
       sway = Math.sin(t * 1.7) * 0.003 * (1 - z),
@@ -1092,21 +1143,21 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     const q = gunArms.r * (1 - z);
     vm.position.set(
       (L ? 0.12 : 0.125) * (1 - z),
-      (L ? -0.135 : -0.115) * (1 - z) - (L ? 0.099 : 0.0635) * z + sway - dn * 0.09 - q * 0.04,
+      (L ? -0.135 : -0.115) * (1 - z) - GUN[mode].eye * z + sway - dn * 0.09 - q * 0.04,
       (L ? -0.34 : -0.4) + rec * (L ? 0.035 : 0.03),
     );
     vm.rotation.set(rec * (L ? 0.03 : 0.11) - dn * 0.45 - q * 0.35, q * 0.5, dn * 0.5);
     const [a, b] = arms,
       at = (v, x, y, zz) => v.set(x, y, zz).applyQuaternion(vm.quaternion),
       g = (x, y, zz) => at(hG, x, y, zz).add(vm.position);
-    a.visible = b.visible = true;
-    const k1 = mode === 8;
+    a.visible = b.visible = vm.visible;
+    const k1 = L, fo = GUN[mode].fore;
     fpTo(b, 1, g(0, k1 ? -0.018 : -0.012, 0.01), at(hA, -0.16, 0.34, -1), at(hU, 0, 1, 0.45), false);
     if (k1) {
       fpTo(
         a,
         -1,
-        g(-0.004, 0.024 - dn * 0.1, -0.235 + dn * 0.13),
+        g(fo[0], fo[1] - 0.002 - dn * 0.1, fo[2] + 0.01 + dn * 0.13),
         at(hA, 0.66, 0.62, -0.3),
         at(hU, 0, 0.05, -1),
         false,
@@ -1116,6 +1167,30 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   const H0 = () => api.hero().hand;
   let t0 = 0;
   const hands = {
+    // прицел оптический: 0 нет, 1 глаз у окуляра
+    get scope() {
+      return first && mode > 6 && GUN[mode].scope ? clamp((zoom - 0.55) / 0.35, 0, 1) : 0;
+    },
+    get narrow() {
+      return mode > 6 ? GUN[mode].zoom * zoom * (GUN[mode].scope && !first ? 0.5 : 1) : 0;
+    },
+    get slow() {
+      return zoom * (mode > 6 && GUN[mode].scope && first ? 0.84 : 0.45);
+    },
+    buy(k, gun, n) { // из магазина: ствол с полным магазином либо патроны
+      const s = A[k], g = GUN[k];
+      if (gun) {
+        if (!SLOTS.includes(k)) {
+          const e = SLOTS.indexOf(null);
+          if (e >= 0) hands.setSlot(e, k);
+        }
+        s.own = true;
+        s.mag = g.mag;
+      }
+      s.ammo = Math.min(g.max, s.ammo + n);
+      keepArms();
+      show();
+    },
     trig(v) {
       trig = v && mode > 6;
     },
@@ -1124,6 +1199,13 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     },
     get zoom() {
       return zoom;
+    },
+    get aiming() {
+      return zoomOn;
+    },
+    // оптика открывается только от первого лица
+    get optics() {
+      return zoomOn && mode > 6 && !!GUN[mode].scope;
     },
     reload,
     arms: A,
@@ -1140,9 +1222,10 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         n -= s.mag;
       }
       s.ammo = Math.min(g.max, s.ammo + n);
+      if (k === 8 && had && A[11].own) A[11].ammo = Math.min(GUN[11].max, A[11].ammo + (n >> 1));
       audio.hit('take', api.p);
       api.say(had ? `патроны: ${g.name}` : `подобрал ${g.name}`);
-      if (!had && k === 8 && !(mode === 7 && trig)) hands.pick(8);
+      if (!had && k !== 7 && !(mode > 6 && trig)) hands.pick(k);
       show();
       return true;
     },
@@ -1239,7 +1322,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     dress: buildArms,
     pick(i) {
       if (i > 6 && !A[i].own) {
-        api.say(i === 7 ? 'пистолета нет: ты его выкинул' : 'автомата нет: забери у мусоров или в их УАЗе');
+        api.say(`${GUN[i].name}: ${i === 8 ? 'забери у мусоров или купи' : 'купи'} в оружейном за гаражами`);
         return;
       }
       trig = zoomOn = false;
@@ -1342,8 +1425,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     },
     next(d = 1) {
       let k = SLOTS.indexOf(mode);
-      for (let i = 0; i < 9; i++) {
-        k = (k + d + 9) % 9;
+      for (let i = 0; i < SLOTS.length; i++) {
+        k = (k + d + SLOTS.length) % SLOTS.length;
         const m = SLOTS[k];
         if (
           typeof m !== 'number' || (m === 1 && !have1()) || (m === 3 && !bag.petard && !bag.bomb) ||
@@ -1382,13 +1465,13 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     // событие от другого игрока
     remote(e, o) {
       if (e[0] === 9) {
-        const k = e[1] === 8 ? 8 : 7, q = o.hero;
+        const k = GUN[e[1]] ? e[1] : 7, q = o.hero;
         if (e.length < 8 || !e.slice(2, 8).every(Number.isFinite)) return;
         guns?.remote(
           k,
           V(e[2], e[3], e[4]),
           V(e[5], e[6], e[7]),
-          e[9] && e[9] === api.tag() ? clamp(+e[8] || 0, 0, 4) : 0,
+          e[9] && e[9] === api.tag() ? clamp(+e[8] || 0, 0, GUN[k].pel ? 10 : 4) : 0,
           o,
         );
         q.gun = k;
@@ -1479,6 +1562,10 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         if (!GUN[mode].auto) trig = false;
       }
       cool -= dt;
+      if (t > armsT) {
+        armsT = t + 3;
+        keepArms();
+      }
       spitCd -= dt;
       if (!seeded && on) {
         seeded = true;

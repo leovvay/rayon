@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { asset } from '../core/assets.js';
 import { canvas, clamp, tex } from '../core/utils.js';
+import { ARMS, GUN } from './arsenal.js';
 
 // Карманы: что лежит, что с этим сделать, что из этого собрать. Плюс малая нужда, как в девяностых за гаражами.
 const I = (s) => `<svg viewBox="0 0 48 48" aria-hidden="true">${s}</svg>`,
@@ -276,7 +277,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     done();
   };
   // ── ячейки: число это оружие по номеру, строка это вещь из кармана ──
-  const NM = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', 'пистолет', 'автомат'],
+  const NM = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', ...ARMS.map((k) => GUN[k].name)],
     PUT = { bottle: 1, molotov: 4, petard: 3, bomb: 3, nbat: 5 },
     pics = new Map(),
     isW = (id) => typeof id === 'number';
@@ -430,7 +431,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
   function draw() {
     if (drag) endDrag();
     const S = hands.slots;
-    const guns = [0, 5, 6, 7, 8, 1, 4, 3, 2].filter((m) => m && !S.includes(m) && have(m)),
+    const guns = [0, 5, 6, ...ARMS, 1, 4, 3, 2].filter((m) => m && !S.includes(m) && have(m)),
       items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
     if (sel === null || (!isW(sel) && !have(sel))) sel = hands.mode || items[0] || 5;
     const wear = el('div', 'wear'), hand = el('div', 'hand');
@@ -692,7 +693,12 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     make,
     use,
     move,
-    face: (v) => ({ html: pic(v), name: name(v), count: count(v), have: have(v) }),
+    face: (v) => ({
+      html: v > 6 ? `<img class="long" alt="" src="${asset(`items/g${v}.webp`)}">` : pic(v),
+      name: name(v),
+      count: count(v),
+      have: have(v),
+    }),
     quick(k) {
       if (num(k) < 1) {
         api.say(`${THINGS[k][0]}: кончились`);

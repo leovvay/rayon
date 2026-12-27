@@ -1,97 +1,18 @@
 import { holdGun } from '../characters/grip.js';
 import * as THREE from 'three';
 import { rigid } from '../world/terrain.js';
-import { box, canvas, clamp, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { canvas, clamp, rng, tex } from '../core/utils.js';
+import { GEO, GUN, gunMaterial } from './arsenal.js';
 
-// Стволы: ПМ и укороченный калаш. Пуля летит сразу до первого препятствия: стены, деревья, машины, люди, земля.
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
-  INK = '#1b1d1f',
-  INK2 = '#26292c',
-  WOOD = '#5b2f1a',
-  BAK = '#3a1c12';
-// модели: ствол смотрит в -z, верх в +y, начало координат в рукоятке
-const pistolGeo = () =>
-  merge([
-    box(0.021, 0.024, 0.155, 0, 0.044, -0.05, INK2),
-    box(0.0225, 0.012, 0.05, 0, 0.048, 0.0, '#1f2224'),
-    box(0.019, 0.016, 0.12, 0, 0.026, -0.038, INK),
-    paint(
-      new THREE.CylinderGeometry(0.0062, 0.0062, 0.02, 14).rotateX(Math.PI / 2).translate(0, 0.043, -0.133),
-      '#3b3f42',
-    ),
-    paint(
-      new THREE.CylinderGeometry(0.0042, 0.0042, 0.0206, 12).rotateX(Math.PI / 2).translate(0, 0.043, -0.1335),
-      '#050505',
-    ),
-    box(0.022, 0.088, 0.036, 0, -0.018, 0.012, BAK, 0.2),
-    box(0.0235, 0.07, 0.024, 0, -0.018, 0.012, '#4a2417', 0.2),
-    box(0.02, 0.006, 0.04, 0, -0.063, 0.021, INK, 0.2),
-    rod([0, 0.018, -0.042], [0, -0.006, -0.036], 0.0024, INK),
-    rod([0, -0.006, -0.036], [0, -0.008, -0.008], 0.0024, INK),
-    box(0.004, 0.02, 0.005, 0, 0.006, -0.018, INK2, -0.25),
-    box(0.003, 0.006, 0.008, 0, 0.059, -0.118, INK),
-    box(0.012, 0.006, 0.006, 0, 0.059, 0.02, INK),
-    box(0.007, 0.012, 0.008, 0, 0.046, 0.03, INK, -0.4),
-    ...[0, 1, 2, 3, 4, 5].map((i) => box(0.0216, 0.018, 0.0015, 0, 0.045, 0.004 + i * 0.0035, '#111314')),
-  ]);
-const akGeo = () => {
-  const L = [
-    box(0.032, 0.05, 0.215, 0, 0.034, -0.085, INK2),
-    paint(
-      new THREE.CylinderGeometry(0.0175, 0.0175, 0.2, 14, 1, false).rotateX(Math.PI / 2).translate(0, 0.058, -0.078),
-      INK,
-    ),
-    box(0.036, 0.036, 0.11, 0, 0.03, -0.25, WOOD),
-    paint(new THREE.CapsuleGeometry(0.0165, 0.075, 4, 12).rotateX(Math.PI / 2).translate(0, 0.062, -0.25), '#6a3820'),
-    rod([0, 0.034, -0.29], [0, 0.034, -0.42], 0.0085, INK),
-    rod([0, 0.062, -0.29], [0, 0.062, -0.35], 0.007, INK),
-    box(0.012, 0.05, 0.018, 0, 0.056, -0.352, INK),
-    box(0.004, 0.02, 0.006, 0, 0.085, -0.352, INK),
-    paint(new THREE.CylinderGeometry(0.0155, 0.0125, 0.06, 14).rotateX(Math.PI / 2).translate(0, 0.034, -0.435), INK),
-    paint(
-      new THREE.CylinderGeometry(0.009, 0.009, 0.0606, 12).rotateX(Math.PI / 2).translate(0, 0.034, -0.4353),
-      '#040404',
-    ),
-    box(0.026, 0.084, 0.034, 0, -0.03, 0.012, BAK, 0.32),
-    box(0.014, 0.014, 0.03, 0, 0.08, -0.12, INK),
-    rod([0, 0.01, -0.052], [0, -0.012, -0.046], 0.0026, INK),
-    rod([0, -0.012, -0.046], [0, -0.012, -0.006], 0.0026, INK),
-    box(0.005, 0.024, 0.006, 0, 0.0, -0.022, INK2, -0.2),
-    rod([0.012, 0.04, 0.02], [0.012, 0.03, 0.245], 0.0055, INK),
-    rod([-0.012, 0.04, 0.02], [-0.012, 0.03, 0.245], 0.0055, INK),
-    rod([0, 0.045, 0.245], [0, -0.075, 0.25], 0.0075, INK),
-    rod([0.012, 0.02, 0.03], [0, -0.06, 0.245], 0.0045, INK),
-    box(0.012, 0.006, 0.05, 0.02, 0.046, -0.07, '#8d9296'),
-  ];
-  for (let i = 0; i < 9; i++) {
-    const a = i * 0.075, z = -0.108 - Math.sin(a) * 0.17 * a * 1.1 - i * 0.0012, y = -0.002 - i * 0.0195;
-    L.push(box(0.0245, 0.0225, 0.056, 0, y, z, i % 2 ? '#5e2a16' : '#64301a', -a));
-  }
-  return merge(L);
-};
-// данные: урон, темп, магазин, разброс, отдача
-export const GUN = {
-  7: { name: 'пистолет', snd: 'shot', dmg: 38, cd: 0.17, mag: 8, max: 80, spread: 0.008, kick: 0.028, load: 1.15 },
-  8: {
-    name: 'автомат',
-    snd: 'ak',
-    dmg: 34,
-    cd: 0.1,
-    mag: 30,
-    max: 240,
-    spread: 0.016,
-    kick: 0.019,
-    load: 1.75,
-    auto: true,
-  },
-};
+// Стволы в деле. Пуля летит сразу до первого препятствия: стены, деревья, машины, люди, земля.
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, autos, life, api }) {
   const r = rng(909),
-    M = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35, envMapIntensity: 1.1 }),
-    geo = { 7: pistolGeo(), 8: akGeo() },
+    M = gunMaterial(),
+    geo = {},
     model = (k) => {
-      const m = new THREE.Mesh(geo[k], M);
+      const m = new THREE.Mesh(geo[k] ||= GEO[k](), M);
       m.castShadow = true;
       return m;
     };
@@ -380,7 +301,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     }
   }
   // человека ранило: мент держит несколько пуль, прохожий валится сразу. Убитый остаётся лежать
-  function wound(f, dmg, dir, head, mine = true) {
+  function wound(f, dmg, dir, head, mine = true, push = 0) {
     if (f.sit) {
       life.granny(f);
       return;
@@ -403,7 +324,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       if (!f.o.gear) life.mood(f, 'fear', 9);
       return;
     }
-    const k = head ? 3.2 : 2.3;
+    const k = (head ? 3.2 : 2.3) + push;
     if (!life.knock(f, dir.x * k, dir.z * k, 'punch')) return;
     die(f, p, mine);
   }
@@ -427,7 +348,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
   }
   // упавший ствол: подбирается сам, когда пройдёшь рядом
   const items = [];
-  function drop(p, k, n = k === 8 ? 45 : 16, ttl = 75) {
+  function drop(p, k, n = k === 7 ? 16 : 45, ttl = 75) {
     const m = model(k), g = new THREE.Group();
     m.rotation.set(0, r() * 6, Math.PI / 2);
     m.scale.setScalar(1.15);
@@ -569,10 +490,10 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       const L = d1.length();
       if (L < 0.1) return;
       const dir = d1.clone().divideScalar(L);
-      flash(a, 0.5);
+      flash(a, g.pel || g.back ? 0.95 : 0.5);
       audio.hit(g.snd, a);
       streak(a, dir, L);
-      if (hits) api.shot(g.dmg * 0.4 * hits, dir.x, dir.z, who || true);
+      if (hits) api.shot(Math.min(130, g.dmg * 0.4 * hits), dir.x, dir.z, who || true);
     },
     update(dt, p, cam) {
       for (const o of tr.L) {
