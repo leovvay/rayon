@@ -150,7 +150,7 @@ export function unpack(b) {
 const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : null);
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
-export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, say, boss }) {
+export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onPower, say, boss }) {
   // кого заглушили: по имени помним и после перезагрузки, безымянных только до их выхода
   const hushed = new Set();
   try {
@@ -175,6 +175,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     talk = 0,
     lastKey = '',
     ev = null,
+    pow = null,
     vox = 1,
     evN = Date.now() % 1e6;
   const label = (o) => {
@@ -201,6 +202,23 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     o.tag.scale.set(1.5, 0.28, 1);
     scene.add(o.tag);
   };
+  let auraK = null;
+  const auraM = () => {
+    if (auraK) return auraK;
+    const [c, g] = canvas(128, 128), q = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+    q.addColorStop(0, 'rgba(120,190,255,.5)');
+    q.addColorStop(0.5, 'rgba(90,150,255,.24)');
+    q.addColorStop(1, 'rgba(60,110,255,0)');
+    g.fillStyle = q;
+    g.fillRect(0, 0, 128, 128);
+    return auraK = new THREE.SpriteMaterial({
+      map: tex(c, { repeat: false }),
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+    });
+  };
   const unseat = (o) => {
     const V = o.veh;
     if (!V) return;
@@ -221,6 +239,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
     others.delete(id);
     o.hero.free();
     if (o.tag) o.tag.removeFromParent();
+    o.aura?.removeFromParent();
     unseat(o);
     quiet(o);
   };
@@ -265,11 +284,12 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       num(g[2], -2100, 2100),
       num(g[3], -1e4, 1e4),
       num(g[4], 0, 255),
-      num(g[5], -1, 399),
+      num(g[5], -1, 4999),
       num(g[6], -2, 2),
     ];
     if (v.includes(null)) return;
     if (P.w) boss?.read(P.w);
+    if (P.m) onPower?.(P.m);
     const raw = String(P.l), same = o?.rawLook === raw, L = same ? null : cleanLook(P.l), key = same ? o.key : L.join();
     if (!o && others.size > 23) return;
     if ((!o || o.key !== key) && !ready(q, key, L) && !o) return;
@@ -519,7 +539,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
         +m.y.toFixed(2),
         +m.z.toFixed(2),
         +m.a.toFixed(2),
-        (m.low > 0.5 ? 1 : 0) | (m.air ? 2 : 0) | (m.fly ? 4 : 0) | (m.down ? 8 : 0),
+        (m.low > 0.5 ? 1 : 0) | (m.air ? 2 : 0) | (m.fly ? 4 : 0) | (m.down ? 8 : 0) | (m.held ? 16 : 0),
         m.ride,
         +m.st.toFixed(2),
       ],
@@ -533,8 +553,9 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       j: born,
       n: nick(m.name),
       ...(ev ? { e: ev } : {}),
+      ...(pow && performance.now() < pow.end ? { m: pow.w } : {}),
       ...(voice ? { a: [seq, ...frames] } : {}),
-      w: voice ? null : boss?.order || null,
+      ...(voice ? {} : { w: boss?.order || null }), // с голосом приказ не трогаем: он остаётся в посылке
     }).catch((e) => {
       net.err = e?.code || String(e);
     });
@@ -549,6 +570,14 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       for (const o of others.values()) if (o.vol) o.vol.gain.value = 1.25 * v * (o.k || 1);
     },
     poke() {
+      lastKey = '';
+      push(false);
+    },
+    born,
+    // команда главного: держим её в посылках секунду с лишним, чтобы точно дошла
+    power(w, T) {
+      if (!w || T < (pow?.T || 0)) return;
+      pow = { w, T, end: performance.now() + 1300 };
       lastKey = '';
       push(false);
     },
@@ -609,9 +638,21 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
       if (room && performance.now() - sent > 80) push(false);
       trim(cam);
       for (const o of others.values()) {
-        const [x, y, z, a, f, r, st] = past(o),
+        const V = past(o), [, , , a, f, r, st] = V, h = o.held;
+        if (h) { // держу его силой: рисую сразу там, куда смотрю
+          if (h.v) {
+            h.x += h.v[0] * dt;
+            h.y += h.v[1] * dt;
+            h.z += h.v[2] * dt;
+            h.v[1] -= 15 * dt;
+          }
+          if ((h.t -= dt) < 0) o.held = null;
+        }
+        const x = h ? h.x : V[0],
+          y = h ? h.y : V[1],
+          z = h ? h.z : V[2],
           far = Math.hypot(x - o.x, y - o.y, z - o.z) > 9,
-          k = far ? 1 : Math.min(1, dt * 22),
+          k = h ? Math.min(1, dt * 9) : far ? 1 : Math.min(1, dt * 22),
           ox = o.x,
           oz = o.z;
         o.x += (x - o.x) * k;
@@ -623,9 +664,9 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
         o.sp += (sp - o.sp) * Math.min(1, dt * 8);
         o.low += ((f & 1) - o.low) * Math.min(1, dt * 10);
         const no = Math.round(r),
-          seat = no > 99 ? Math.floor(no / 100) : 0,
+          seat = no > 99 && no < 4000 ? Math.floor(no / 100) : 0,
           own = no === 99,
-          veh = own ? (o.deck ||= life.deck()) : life.vehAt(no < 0 ? -1 : no % 100);
+          veh = own ? (o.deck ||= life.deck()) : life.vehAt(no < 0 ? -1 : no < 4000 ? no % 100 : no);
         if (o.deck) o.deck.g.visible = own;
         if (o.veh !== veh || o.seat !== seat) unseat(o);
         o.veh = veh;
@@ -691,6 +732,17 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, sa
           }
         }
         if (!seat && !o.rag && !back) o.hero.update(dt, veh ? 0 : o.sp, t, o.low, !!(f & 6), veh);
+        const glow = !!(f & 16) || !!h;
+        if (glow && !o.aura) {
+          o.aura = new THREE.Sprite(auraM());
+          scene.add(o.aura);
+        }
+        if (o.aura) {
+          o.aura.visible = glow && H.visible;
+          const q = 2.5 + Math.sin(t * 7) * 0.18;
+          o.aura.position.set(o.x, o.y + 0.95, o.z);
+          o.aura.scale.set(q * 0.8, q, 1);
+        }
         o.loud *= Math.exp(-dt * 5);
         if (o.tag) {
           o.tag.position.set(o.x, o.y + 2.12 - o.low * 0.4, o.z);

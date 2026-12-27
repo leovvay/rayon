@@ -19,6 +19,8 @@ const get = (k) => {
       localStorage.setItem(k, v);
     } catch { /* хранилища нет */ }
   };
+const enc = (tag, w) => new TextEncoder().encode(tag + '|' + w.join('|'));
+const unb = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const text = (w) => new TextEncoder().encode('rayon|' + w.slice(0, 7).join('|'));
 // приказ: [время года, номер дела, что сделать, x, y, z, когда, подпись]
 export function makeBoss({ seasons, act, changed }) {
@@ -27,7 +29,7 @@ export function makeBoss({ seasons, act, changed }) {
   const good = (w) =>
     Array.isArray(w) && w.length === 8 && Number.isInteger(w[0]) && w[0] >= 0 && w[0] < seasons.length &&
     num(w[1], 1e14) && num(w[2], 9) && num(w[3], 2100) && num(w[4], 200) && num(w[5], 2100) && num(w[6], 1e14) &&
-    w[6] < Date.now() + 36e5 && typeof w[7] === 'string' && w[7].length < 100;
+    w[6] < Date.now() + 864e5 && typeof w[7] === 'string' && w[7].length < 100;
   const sess = () => {
       try {
         return +(sessionStorage.getItem('rayon.act') || 0);
@@ -86,6 +88,20 @@ export function makeBoss({ seasons, act, changed }) {
         } catch { /* старого приказа нет */ }
         changed();
         return true;
+      } catch {
+        return false;
+      }
+    },
+    // подпись под командой силы и её проверка
+    async seal(w) {
+      if (!key) return null;
+      const s = await crypto.subtle.sign(HASH, key, enc('rayon-power', w));
+      return [...w, btoa(String.fromCharCode(...new Uint8Array(s)))];
+    },
+    async proof(w) {
+      try {
+        pub ||= await crypto.subtle.importKey('jwk', PUB, ALG, false, ['verify']);
+        return await crypto.subtle.verify(HASH, pub, unb(w.at(-1)), enc('rayon-power', w.slice(0, -1)));
       } catch {
         return false;
       }
