@@ -7,7 +7,8 @@ import { tint } from '../characters/heads.js';
 import { S as Se } from '../core/seasons.js';
 import { PEOPLE } from '../characters/residents.js';
 import { makePerson } from '../characters/figure.js';
-import { makeHero } from '../characters/hero.js';
+import { makeHero, warmHero } from '../characters/hero.js';
+import { later } from '../core/bits.js';
 import { makeRagdoll } from '../characters/ragdoll.js';
 import { kindOf, tough } from './talk.js';
 
@@ -818,9 +819,11 @@ export function makeLife(
   const dress = setInterval(() => {
     const f = late.shift();
     if (!f) return clearInterval(dress);
-    f.ready = true;
-    f.gone = false;
-    suit(f);
+    later(warmHero(f.o.look), () => {
+      f.ready = true;
+      f.gone = false;
+      suit(f);
+    });
   }, 1700);
   const FAR = lite ? 60 : 95;
   for (const f of all) {
@@ -878,7 +881,7 @@ export function makeLife(
       const q = f.g.position, d = Math.hypot(api.cam.x - q.x, api.cam.z - q.z), far = d > (f.far ? 19 : 22);
       if (far === !!f.far && f.trim === f.body) continue;
       f.far = far;
-      if (detail(f.g, far)) f.trim = f.body;
+      if (detail(f.g, far ? 2 : 0)) f.trim = f.body;
       else f.trim = null;
     }
   }
