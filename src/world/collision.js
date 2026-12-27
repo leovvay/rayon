@@ -55,7 +55,7 @@ export class World {
       let walls = this.wallGrid.near(this.segs, p, r, wheels);
       for (let i = 0; i < walls.length;) {
         const index = walls[i++], s = this.segs[index];
-        if (p.y < s.y0 || p.y > s.y1 || (wheels && s.car)) continue;
+        if (p.y < s.y0 || p.y > s.y1 - (s.low || 0) || (wheels && s.car)) continue;
         const dx = s.bx - s.ax, dz = s.bz - s.az, L = dx * dx + dz * dz;
         let t = ((p.x - s.ax) * dx + (p.z - s.az) * dz) / L;
         t = t < 0 ? 0 : t > 1 ? 1 : t;

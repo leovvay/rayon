@@ -1,3 +1,4 @@
+import { relief } from './terrain.js';
 import * as THREE from 'three';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
 
@@ -176,6 +177,227 @@ function brick() {
   spots(g, r, 60, 256, 256, ['#3c3526', '#5b523c'], 0.03, 0.14, 4, 26);
   return tex(c);
 }
+// железный гараж с краю: мастерская и скупка. Заезжаешь носом внутрь. x от A до B, z от улицы Z0 до задней стенки Z1
+const A = -1.62, B = 3.78, Z0 = 0.3, Z1 = -6.5, HB = 2.95, DA = -1.1, DB = 3.26, DH = 2.62;
+const board = () => {
+  const [c, g] = canvas(1024, 176), r = rng(31);
+  g.fillStyle = '#16181b';
+  g.fillRect(0, 0, 1024, 176);
+  g.strokeStyle = '#d8a43a';
+  g.lineWidth = 7;
+  g.strokeRect(12, 12, 1000, 152);
+  g.fillStyle = '#e9e6dc';
+  g.font = '900 104px "Arial Black", Impact, sans-serif';
+  g.textBaseline = 'middle';
+  g.fillText('ТЮНИНГ', 44, 94, 530);
+  g.fillStyle = '#d8a43a';
+  g.font = '800 46px Arial, sans-serif';
+  g.fillText('СКУПКА АВТО', 612, 62, 370);
+  g.fillStyle = '#b9bdbf';
+  g.font = '700 36px Arial, sans-serif';
+  g.fillText('без лишних вопросов', 612, 118, 370);
+  spots(g, r, 160, 1024, 176, ['#000000', '#5b3a22'], 0.03, 0.14, 1, 9);
+  drips(g, r, 30, 1024, 0, 176, '#3a2a1c');
+  return tex(c, { repeat: false });
+};
+const ribs = (base, low) => { // профлист изнутри: понизу крашеная полоса
+  const [c, g] = canvas(512, 256), r = rng(77);
+  g.fillStyle = base;
+  g.fillRect(0, 0, 512, 256);
+  g.fillStyle = low;
+  g.fillRect(0, 158, 512, 98);
+  g.fillStyle = '#d8a43a';
+  g.fillRect(0, 150, 512, 8);
+  for (let x = 0; x < 512; x += 32) {
+    g.fillStyle = 'rgba(0,0,0,.2)';
+    g.fillRect(x, 0, 5, 256);
+    g.fillStyle = 'rgba(255,255,255,.12)';
+    g.fillRect(x + 6, 0, 4, 256);
+  }
+  spots(g, r, 130, 512, 256, ['#000000', '#5b3a22'], 0.02, 0.1, 1, 12);
+  drips(g, r, 16, 512, 0, 200, '#3a2a1c');
+  return tex(c, { repeat: false });
+};
+const slab = () => { // наливной пол: пятна масла, следы шин, разметка
+  const [c, g] = canvas(512, 640), r = rng(12);
+  g.fillStyle = '#77797a';
+  g.fillRect(0, 0, 512, 640);
+  spots(g, r, 300, 512, 640, ['#ffffff', '#000000'], 0.01, 0.05, 4, 46);
+  spots(g, r, 26, 512, 640, '#0b0b0b', 0.12, 0.4, 5, 34);
+  g.strokeStyle = 'rgba(10,10,10,.32)';
+  for (const x of [172, 330]) {
+    g.lineWidth = 19;
+    g.beginPath();
+    g.moveTo(x, 640);
+    g.bezierCurveTo(x + 6, 460, x - 8, 300, x, 120);
+    g.stroke();
+  }
+  g.strokeStyle = '#d8a43a';
+  g.lineWidth = 7;
+  g.strokeRect(74, 48, 364, 560);
+  spots(g, r, 120, 512, 640, '#6d6f70', 0.2, 0.6, 1, 8);
+  return tex(c, { repeat: false });
+};
+function bay(g, { G, P, seg, mesh, world, u, n }) {
+  const w = B - A, l = Z0 - Z1, cx = (A + B) / 2, cz = (Z0 + Z1) / 2, k = '#1c1f23', k2 = '#2a2e33', S = [];
+  const wall = (len, X, y, Z, turn, hh) => { // снаружи: лист и рёбра
+    S.push(box(turn ? 0.03 : len, hh, turn ? len : 0.03, X, y, Z, k));
+    const N = Math.max(1, Math.round(len / 0.55));
+    for (let i = 0; i <= N; i++) {
+      const o = -len / 2 + (i * len) / N;
+      S.push(box(0.05, hh, 0.05, turn ? X : X + o, y, turn ? Z + o : Z, k2));
+    }
+  };
+  wall(l, A, HB / 2, cz, 1, HB);
+  wall(l, B, HB / 2, cz, 1, HB);
+  wall(w, cx, HB / 2, Z1, 0, HB);
+  wall(DA - A, (A + DA) / 2, HB / 2, Z0, 0, HB);
+  wall(B - DB, (B + DB) / 2, HB / 2, Z0, 0, HB);
+  wall(DB - DA, (DA + DB) / 2, (HB + DH) / 2, Z0, 0, HB - DH);
+  S.push(
+    box(w + 0.3, 0.06, l + 0.4, cx, HB + 0.05, cz, '#26282a', 0, 0, 0.012),
+    box(DB - DA + 0.2, 0.34, 0.3, (DA + DB) / 2, DH + 0.1, Z0 - 0.2, '#6f7477'), // короб рольставни
+    box(DB - DA, 0.09, 0.05, (DA + DB) / 2, DH - 0.09, Z0 - 0.16, '#d8a43a'),
+    box(w - 0.3, 0.74, 0.05, cx, HB + 0.46, Z0 + 0.06, '#101214'),
+    box(0.06, 0.6, 0.6, A + 0.5, HB + 0.3, Z0 - 0.3, k2, 0.7),
+    box(0.06, 0.6, 0.6, B - 0.5, HB + 0.3, Z0 - 0.3, k2, 0.7),
+  );
+  for (const x of [DA, DB]) S.push(box(0.07, DH, 0.12, x, DH / 2, Z0 - 0.08, '#d8a43a'));
+  const iron = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.15 });
+  const out = mesh(merge(S), iron);
+  const sign = mesh(
+    new THREE.PlaneGeometry(w - 0.36, 0.68).translate(cx, HB + 0.46, Z0 + 0.09),
+    new THREE.MeshStandardMaterial({ map: board(), roughness: 0.8 }),
+    false,
+  );
+  // изнутри: стенки видны только с внутренней стороны, поэтому в мастерской камера смотрит сквозь ближнюю
+  const plate = (len, hh, X, y, Z, ry, m) =>
+      mesh(new THREE.PlaneGeometry(len, hh).rotateY(ry).translate(X, y, Z), m, false),
+    wm = new THREE.MeshStandardMaterial({ map: ribs('#c9c7bd', '#3f5a63'), roughness: 0.75, metalness: 0.1 }),
+    e = 0.03;
+  plate(l, HB, A + e, HB / 2, cz, Math.PI / 2, wm);
+  plate(l, HB, B - e, HB / 2, cz, -Math.PI / 2, wm);
+  plate(w, HB, cx, HB / 2, Z1 + e, 0, wm);
+  mesh(
+    new THREE.PlaneGeometry(w, l).rotateX(Math.PI / 2).translate(cx, HB - e, cz),
+    new THREE.MeshStandardMaterial({ color: '#8d9091', roughness: 0.9 }),
+    false,
+  );
+  mesh(
+    new THREE.PlaneGeometry(w - 0.04, l, 12, 16).rotateX(-Math.PI / 2).translate(cx, 0.105, cz),
+    new THREE.MeshStandardMaterial({ map: slab(), roughness: 0.38, metalness: 0.05 }),
+    false,
+  );
+  G.push(
+    box(DB - DA, 0.02, 0.5, (DA + DB) / 2, 0.055, Z0 + 0.22, '#7b7d7e', 0.16),
+  );
+  // лампы под потолком
+  const L = [];
+  for (const z of [-1.2, -3.2, -5.2]) {
+    for (const x of [cx - 1.35, cx + 1.35]) L.push(box(0.12, 0.05, 1.5, x, HB - 0.09, z, '#ffffff'));
+  }
+  mesh(merge(L), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.52, 1.45) }), false);
+  // вещи у стен: каждая стенка своей группой, чтобы не загораживали машину
+  const tyre = (R, x, y, z, c = '#b4b8bb') => [
+    paint(new THREE.TorusGeometry(R * 0.78, R * 0.24, 10, 28).rotateY(Math.PI / 2).translate(x, y, z), '#131314'),
+    paint(new THREE.CylinderGeometry(R * 0.56, R * 0.56, 0.08, 24).rotateZ(Math.PI / 2).translate(x, y, z), c),
+    paint(new THREE.CylinderGeometry(R * 0.16, R * 0.16, 0.1, 12).rotateZ(Math.PI / 2).translate(x, y, z), '#17181a'),
+  ];
+  const left = [], right = [], rear = [], T = ['#a5120f', '#d8a43a', '#3e5a6a', '#6b6d6e'];
+  for (const [y, zs] of [[1.35, [-1.0, -1.72, -2.44]], [2.15, [-1.0, -1.72, -2.44]]]) {
+    left.push(
+      box(0.05, 0.04, 2.4, A + 0.3, y - 0.36, -1.72, k2),
+      box(0.3, 0.04, 0.04, A + 0.16, y - 0.36, -0.6, k2),
+      box(0.3, 0.04, 0.04, A + 0.16, y - 0.36, -2.84, k2),
+    );
+    zs.forEach((z, i) =>
+      left.push(...tyre(0.33, A + 0.2, y, z, ['#b98a2e', '#b4b8bb', '#1b1c1e', '#e6e8e9'][(i + (y > 2 ? 2 : 0)) % 4]))
+    );
+  }
+  for (let i = 0; i < 4; i++) {
+    left.push(
+      paint(
+        new THREE.TorusGeometry(0.24, 0.09, 10, 24).rotateX(Math.PI / 2).translate(A + 0.42, 0.14 + i * 0.18, -5.6),
+        '#151515',
+      ),
+    );
+  }
+  // компрессор и баллоны
+  right.push(
+    paint(new THREE.CapsuleGeometry(0.2, 0.7, 6, 18).rotateX(Math.PI / 2).translate(B - 0.32, 0.42, -5.3), '#a5120f'),
+    box(0.26, 0.24, 0.32, B - 0.32, 0.72, -5.25, '#1b1c1e'),
+    paint(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 16).translate(B - 0.22, 0.68, -4.35), '#2c5f8a'),
+    paint(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 16).translate(B - 0.22, 0.68, -4.08), '#7a7d80'),
+    box(0.05, 0.95, 2.1, B - 0.07, 1.75, -2.1, '#5b4630'), // щит с ключами
+  );
+  for (let i = 0; i < 11; i++) {
+    const z = -1.18 - i * 0.18, h = 0.2 + ((i * 7) % 5) * 0.05;
+    right.push(
+      box(0.02, h, 0.035, B - 0.11, 1.95 - h / 2 + 0.18, z, '#a9adb0'),
+      box(0.02, 0.05, 0.06, B - 0.11, 2.15, z, i % 3 ? '#a9adb0' : T[i % 4]),
+    );
+  }
+  // задняя стенка: верстак, красный ящик с инструментом, краски
+  rear.push(
+    box(2.4, 0.06, 0.55, A + 1.55, 0.92, Z1 + 0.36, '#6a5236'),
+    box(2.2, 0.05, 0.45, A + 1.55, 0.3, Z1 + 0.36, '#4a3a28'),
+    box(2.6, 0.04, 0.26, A + 1.6, 1.62, Z1 + 0.18, '#5b4630'),
+    box(0.95, 0.95, 0.48, B - 0.85, 0.53, Z1 + 0.34, '#a5120f'),
+    box(0.99, 0.04, 0.52, B - 0.85, 1.02, Z1 + 0.34, '#17181a'),
+    box(0.16, 0.22, 0.2, A + 0.85, 1.06, Z1 + 0.4, '#3e5a6a'),
+    rod([A + 1.3, 0.97, Z1 + 0.3], [A + 1.85, 0.97, Z1 + 0.45], 0.018, '#8d9092'),
+  );
+  for (const x of [A + 0.42, A + 2.68]) {
+    for (const z of [Z1 + 0.14, Z1 + 0.58]) rear.push(box(0.06, 0.9, 0.06, x, 0.46, z, '#3a3d40'));
+  }
+  for (let i = 0; i < 5; i++) rear.push(box(0.9, 0.012, 0.01, B - 0.85, 0.24 + i * 0.16, Z1 + 0.585, '#d5d8da'));
+  for (let i = 0; i < 13; i++) {
+    rear.push(
+      paint(
+        new THREE.CylinderGeometry(0.034, 0.034, 0.2, 14).translate(A + 0.45 + i * 0.18, 1.74, Z1 + 0.18),
+        ['#a5120f', '#143c9c', '#e3ab00', '#e9ebec', '#0f8f8a', '#d6568e', '#17181a'][i % 7],
+      ),
+    );
+    rear.push(
+      paint(
+        new THREE.CylinderGeometry(0.018, 0.03, 0.03, 12).translate(A + 0.45 + i * 0.18, 1.855, Z1 + 0.18),
+        '#d5d8da',
+      ),
+    );
+  }
+  const [mL, mR, mB] = [left, right, rear].map((q) =>
+    mesh(merge(q.map((e) => (e.index ? e.toNonIndexed() : e))), iron)
+  );
+  seg(A, Z0, A, Z1);
+  seg(B, Z0, B, Z1);
+  seg(A, Z1, B, Z1);
+  seg(A, Z0, DA, Z0);
+  seg(DB, Z0, B, Z0);
+  world.surf([P(A, Z1), P(B, Z1), P(B, Z0), P(A, Z0)], HB + 0.09);
+  world.surf([P(A, Z1), P(B, Z1), P(B, Z0 + 0.1), P(A, Z0 + 0.1)], 0.105);
+  // подставка под мастерской: видна только из меню, когда земля перед камерой срезана
+  const base = mesh(box(w + 16, 5, l + 6, cx, -2.56, cz, '#1a1d20'), iron, false);
+  base.visible = false;
+  relief.cut([P(A, Z1), P(B, Z1), P(B, Z0), P(A, Z0)]);
+  const c = P(cx, cz);
+  world.bay = {
+    x: c[0],
+    z: c[1],
+    a: Math.atan2(-n.x, -n.z), // носом внутрь
+    path: [P(cx, Z1 + 0.1), P(cx, Z0 + 1.6)], // под полом асфальт, без травы
+    half: [w / 2, l / 2],
+    // где точка внутри мастерской: вдоль ряда и к улице от середины
+    at: (x, z) => [(x - c[0]) * u.x + (z - c[1]) * u.z, (x - c[0]) * n.x + (z - c[1]) * n.z],
+    // меню открыто: крыша и внешние стены не мешают камере. dx, dz: где камера
+    open(on, dx = 0, dz = 0) {
+      out.visible = sign.visible = !on;
+      base.visible = on;
+      mL.visible = !on || dx > -w / 2;
+      mR.visible = !on || dx < w / 2;
+      mB.visible = !on || dz > -l / 2;
+    },
+  };
+}
 export function buildGarages(scene, ring, M, world) {
   const [b, a] = ring,
     L = Math.hypot(b[0] - a[0], b[1] - a[1]),
@@ -241,52 +463,7 @@ export function buildGarages(scene, ring, M, world) {
       box(q - p + 0.3, 0.08, 0.7, (p + q) / 2, 0.03, 0.2, '#8f8d86'),
     );
   }
-  // железный гараж с краю, открыт: туда можно зайти
-  const k = '#1c1f23',
-    h = 2.3,
-    sheet = (w, X, y, Z, ry, hh = h) => {
-      G.push(box(ry ? 0.03 : w, hh, ry ? w : 0.03, X, y, Z, k));
-      const N = Math.max(1, Math.round(w / 1.1));
-      for (let i = 0; i <= N; i++) {
-        const o = -w / 2 + (i * w) / N;
-        G.push(box(0.05, hh, 0.05, ry ? X : X + o, y, ry ? Z + o : Z, '#2a2e33'));
-      }
-      G.push(box(ry ? 0.045 : w, 0.05, ry ? w : 0.045, X, y - hh * 0.02, Z, '#272b30'));
-    };
-  sheet(4.9, 0, h / 2, -2.15, 1);
-  sheet(3.8, 1.9, h / 2, -4.6, 0);
-  sheet(4.6, 3.78, h / 2, -2.3, 1);
-  sheet(0.45, 0.22, h / 2, 0.3, 0);
-  sheet(1.0, 3.3, h / 2, 0.3, 0);
-  sheet(2.36, 1.63, h - 0.1, 0.3, 0, 0.2);
-  G.push(
-    box(4.1, 0.05, 5.2, 1.9, h + 0.04, -2.15, '#26282a', 0, 0, 0.02),
-    box(0.035, 2.05, 1.16, 0.46, 1.04, 0.9, k),
-    box(0.05, 0.05, 1.16, 0.46, 1.1, 0.9, '#2a2e33'),
-    box(3.7, 0.03, 4.8, 1.9, 0.02, -2.15, '#3b3834'),
-  );
-  G.push(box(2.6, 0.05, 0.55, 2.1, 0.86, -4.25, '#6a5236'));
-  for (const X of [0.9, 3.3]) G.push(box(0.06, 0.86, 0.5, X, 0.43, -4.25, '#4a3a28'));
-  G.push(
-    box(2.8, 0.04, 0.3, 2.1, 1.55, -4.4, '#5b4630'),
-    box(0.4, 0.22, 0.24, 1.3, 1.0, -4.25, '#8a2a20'),
-    box(0.3, 0.3, 0.2, 2.3, 1.72, -4.4, '#3e5a6a'),
-    box(0.2, 0.24, 0.2, 2.75, 1.69, -4.4, '#7a6a3a'),
-    rod([1.8, 0.95, -4.3], [2.4, 0.92, -4.2], 0.018, '#8d9092'),
-  );
-  for (let i = 0; i < 4; i++) {
-    G.push(
-      paint(
-        new THREE.TorusGeometry(0.24, 0.09, 10, 24).rotateX(Math.PI / 2).translate(3.3, 0.12 + i * 0.18, -2.6),
-        '#151515',
-      ),
-    );
-  }
-  for (const X of [0.35, 0.62]) {
-    G.push(
-      paint(new THREE.CylinderGeometry(0.11, 0.11, 0.42, 14).translate(X, 0.24, -3.4), X < 0.5 ? '#45583c' : '#7a2c22'),
-    );
-  }
+  bay(g, { G, P, seg, mesh, world, u, n });
   // за последними воротами: ржавый железный ящик и белая труба
   for (let i = 0; i < 9; i++) {
     G.push(
@@ -309,16 +486,11 @@ export function buildGarages(scene, ring, M, world) {
       A.setXYZ(i, A.getX(i) * 1.5 * f, A.getY(i) * 0.42 * f, A.getZ(i) * 3.1 * f);
     }
     q.computeVertexNormals();
-    mesh(paint(q.translate(-1.9, -0.05, -2.6), '#3a2f26'), M.prop);
+    mesh(paint(q.translate(-3.6, -0.05, -3.4), '#3a2f26'), M.prop);
   }
   seg(L + 0.3, -0.45, L + 2.8, -0.45);
   seg(L + 2.8, -0.45, L + 2.8, -3.2);
-  seg(0, 0.3, 0, -4.6);
-  seg(0, -4.6, L, -4.5);
-  seg(3.78, 0.3, 3.78, -4.6);
-  seg(0, 0.3, 0.45, 0.3);
-  seg(2.8, 0.3, 3.8, 0.3);
+  seg(x0, -4.5, L, -4.5);
   seg(x0, 0, L, 0);
   seg(L, 0, L, -4.5);
-  seg(0.46, 0.35, 0.46, 1.45);
 }

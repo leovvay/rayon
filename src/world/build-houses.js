@@ -16,6 +16,7 @@ import { padRing } from '../vehicles/skateboard.js';
 export async function buildHouses({ D, M, T, breath, scene, world }) {
   M.cloth ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   await breath(14);
+  let yardIn = null;
   const kit = makeKit(M), norm = (r) => simplify(orient(r)), B = new StaticInstances();
   const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const along = (a, b, p) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / len(a, b);
@@ -159,6 +160,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     if (['garages', 'service', 'warehouse', 'roof', 'guardhouse'].includes(b.kind)) {
       if (b.id === EXTRA.garageId) {
         buildGarages(g, b.p, M, world);
+        yardIn = { p: world.bay.path, w: world.bay.half[0] * 2 };
         world.surf(b.p, 2.9);
         continue;
       }
@@ -339,6 +341,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
   }
   D.parking.push(...EXTRA.lots);
   walks.push(...EXTRA.paths);
+  if (yardIn) walks.push(yardIn);
   EXTRA.flat = [padRing];
   walks.push({ p: [[-127, 235.5], [-134, 234.2]], w: 2 }, { p: [[-93, 231], [-88.5, 222], [-86.5, 208]], w: 2 });
   return {

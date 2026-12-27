@@ -309,6 +309,18 @@ export function loadRelief(D) {
     const i = Math.round((x + HALF) * S - 0.5), j = Math.round((z + HALF) * S - 0.5);
     return i < 0 || j < 0 || i >= M || j >= M ? 9 : G[j * M + i];
   };
+  // дыра в земле под полом: внутри контура земля не рисуется
+  relief.cut = (ring) => {
+    each(ring, 1, (k, x, z) => {
+      let d = 9;
+      ring.forEach((p, i) => {
+        d = Math.min(d, distSeg(x, z, p, ring[(i + 1) % ring.length]));
+      });
+      G[k] = Math.min(G[k], inside(x, z, ring) ? -d : d);
+      O[k * 2 + 1] = hf.toHalfFloat(G[k]);
+    });
+    t.needsUpdate = true;
+  };
   Object.assign(relief, {
     on: true,
     tex: uE,
