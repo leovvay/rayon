@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GUN } from '../gameplay/arsenal.js';
 
 // Хват: куда ложится вещь в кулаке и как к ней тянутся плечо с локтем. Одни правила для вида из глаз, со стороны, для ментов.
 // Рамка хвата: начало в середине кулака, +Y вдоль рукоятки к большому пальцу, −Z туда, куда смотрит предплечье.
@@ -134,7 +135,7 @@ const P0 = V(),
   };
 const UP = V(0, 1, 0), FWD = V(0, 0, 1);
 export function holdGun(r, gun, k, w, pit = 0, sway = 0, kick = 0, load = 0) {
-  const L = k === 8, e = w * w * (3 - 2 * w), cp = Math.cos(pit), sp = Math.sin(pit);
+  const g = GUN[k] || GUN[7], L = !!g.long, e = w * w * (3 - 2 * w), cp = Math.cos(pit), sp = Math.sin(pit);
   if (gun.parent !== r.body) r.body.add(gun);
   if (L) {
     P0.set(-0.17, 0.12 + Math.abs(sway) * 0.02, 0.2 + sway * 0.015);
@@ -164,7 +165,7 @@ export function holdGun(r, gun, k, w, pit = 0, sway = 0, kick = 0, load = 0) {
   // левая: под цевьём либо обнимает правую
   if (L) {
     const d = load > 0.05;
-    at(-0.004, d ? -0.09 * load + 0.02 : 0.026, d ? -0.12 : -0.245);
+    at(g.fore[0], d ? -0.09 * load + 0.02 : g.fore[1], d ? -0.12 : g.fore[2]);
     fistTo(r, 1, G, dir(aa, 0.55, 0.62, -0.5), dir(uu, 0.1, 0.2, -1), pp.set(0.7, -0.9, 0.1), true);
   } else if (e > 0.01) {
     at(-0.02, -0.024 - load * 0.09, 0.0);

@@ -1,3 +1,4 @@
+import { GUN } from '../gameplay/arsenal.js';
 import * as THREE from 'three';
 import { box, canvas, clamp, lerp, loft, merge, normalTex, paint, rng, smooth, tex, tileNoise } from '../core/utils.js';
 import { headParts } from './heads.js';
@@ -848,7 +849,7 @@ export function makeHero(T, src = null) {
       head.rotation.set(-run * 0.1 * amt + 0.03, -Math.sin(ph) * 0.05 * amt, 0);
       for (const s of [-1, 1]) {
         const g = this.gun,
-          wd = g === 8 || g === 7 ? s === 1 : s === -1 && (this.hold === 1 || this.hold === 4),
+          wd = g > 6 ? s === 1 : s === -1 && (this.hold === 1 || this.hold === 4),
           l = limb[s],
           aim = this.aimK || 0;
         if (!l.own) {
@@ -858,7 +859,7 @@ export function makeHero(T, src = null) {
         if (s === -1) grab(l.fs, 1, wd);
         else restFist(l.fs, s);
         if (s === -1 && !g && !this.hold) restFist(l.fs, s);
-        const f = (g ? s === -1 || g === 8 || aim > 0.1 : s === -1 && this.hold)
+        const f = (g ? s === -1 || GUN[g]?.long || aim > 0.1 : s === -1 && this.hold)
           ? true
           : this.arm > 0 && s === -this.side;
         limb[s].fs.visible = f;
@@ -871,8 +872,8 @@ export function makeHero(T, src = null) {
         const k = this.pit || 0, e = this.aimK;
         body.rotation.y *= 1 - e;
         body.rotation.x = lerp(body.rotation.x, 0.06 + low * 0.42, e);
-        head.rotation.x = lerp(head.rotation.x, -k * 0.6 + (this.gun === 8 ? 0.1 : 0) - low * 0.3, e);
-        head.rotation.z = this.gun === 8 ? e * -0.12 : 0;
+        head.rotation.x = lerp(head.rotation.x, -k * 0.6 + (GUN[this.gun]?.long ? 0.1 : 0) - low * 0.3, e);
+        head.rotation.z = GUN[this.gun]?.long ? e * -0.12 : 0;
         holdGun(this.hold3, this.gunO, this.gun, e, k + body.rotation.x * e, sw, this.kickK, this.loadK || 0);
       } else head.rotation.z = 0;
       if (this.hold && !this.haul) holdThing(this.hold3, this.hold, this.arm, sw, t);
