@@ -150,7 +150,7 @@ export function unpack(b) {
 const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : null);
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
-export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPower, say, boss }) {
+export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPaint, onPower, say, boss }) {
   // кого заглушили: по имени помним и после перезагрузки, безымянных только до их выхода
   const hushed = new Set();
   try {
@@ -176,6 +176,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
     lastKey = '',
     ev = null,
     pow = null,
+    ink = null,
     vox = 1,
     evN = Date.now() % 1e6;
   const label = (o) => {
@@ -290,6 +291,10 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
     if (v.includes(null)) return;
     if (P.w) boss?.read(P.w);
     if (P.m) onPower?.(P.m);
+    if (P.s && P.s !== o?.ink) {
+      if (o) o.ink = P.s;
+      onPaint?.(P.s, o);
+    }
     const raw = String(P.l), same = o?.rawLook === raw, L = same ? null : cleanLook(P.l), key = same ? o.key : L.join();
     if (!o && others.size > 23) return;
     if ((!o || o.key !== key) && !ready(q, key, L) && !o) return;
@@ -300,7 +305,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
     }
     o.raw = P;
     o.tune = typeof P.t === 'string' ? P.t : undefined;
-    o.item = Number.isInteger(P.h) && P.h > 0 && P.h < 19 ? P.h : 0; // что в руках
+    o.item = Number.isInteger(P.h) && P.h > 0 && P.h < 21 ? P.h : 0; // что в руках
     if (put) {
       o.hero?.free();
       o.key = key;
@@ -533,6 +538,28 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
       ctx.resume();
     } catch { /* без звука */ }
   };
+  const inkQ = [];
+  let inkT = 0;
+  const inkGo = () => {
+    const n = performance.now(),
+      was = ink?.length || 0,
+      L = (ink || []).filter((q) => n < q.end + (n - inkT > 200 ? n - inkT : 0));
+    if (n - inkT > 200) { for (const q of L) q.end += n - inkT; } // игра подвисла: посылки тоже ждали
+    inkT = n;
+    let size = L.reduce((s, q) => s + q.n, 0), more = false;
+    while (inkQ.length && L.length < 24) {
+      const k = JSON.stringify(inkQ[0]).length;
+      if (size && size + k > 2400) break;
+      L.push({ c: inkQ.shift(), n: k, end: n + 1300 });
+      size += k;
+      more = true;
+    }
+    if (!more && L.length === was) return;
+    ink = L;
+    lastKey = '';
+    push(false);
+    if (!L.length) ink = null;
+  };
   const push = (voice) => {
     if (!room) return;
     const m = me(),
@@ -559,6 +586,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
       n: nick(m.name),
       ...(ev ? { e: ev } : {}),
       ...(pow && performance.now() < pow.end ? { m: pow.w } : {}),
+      ...(ink ? { s: ink.length ? ink.map((q) => q.c) : null } : {}),
       ...(voice ? { a: [seq, ...frames] } : {}),
       ...(voice ? {} : { w: boss?.order || null }), // с голосом приказ не трогаем: он остаётся в посылке
     }).catch((e) => {
@@ -585,6 +613,11 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
       pow = { w, T, end: performance.now() + 1300 };
       lastKey = '';
       push(false);
+    },
+    // граффити: каждый кусок линии висит в посылках секунду с лишним, чтобы точно дошёл
+    paint(L) {
+      inkQ.push(...L);
+      inkGo();
     },
     tag: born % 1e6,
     byTag: (k) => [...others.values()].find((o) => (o.j || 0) % 1e6 === k),
@@ -640,6 +673,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
     },
     taken: () => [...others.values()].filter((o) => o.j < born).map((o) => +o.key.split(',')[0]),
     update(dt, t, cam, dir) {
+      if (ink || inkQ.length) inkGo();
       if (room && performance.now() - sent > 80) push(false);
       trim(cam);
       for (const o of others.values()) {
