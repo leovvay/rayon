@@ -144,7 +144,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
         if (!q.face || !q.object.visible || q.object.isSprite) continue;
         const n = q.face.normal.clone().transformDirection(q.object.matrixWorld);
         if (n.dot(dir) > 0) n.negate();
-        take(q.distance, n, 'wall');
+        take(q.distance, n, 'wall', { room: true });
         break;
       }
     }
@@ -161,7 +161,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       if (y < s.y0 || y > s.y1) continue;
       const l = Math.hypot(sx, sz) || 1, n = V(sz / l, 0, -sx / l);
       if (n.dot(dir) > 0) n.negate();
-      take(t * range, n, 'wall');
+      take(t * range, n, 'wall', s);
     }
     const disc = (cx, cz, R) => {
       const ox = cx - from.x, oz = cz - from.z, b = (ox * dir.x + oz * dir.z) / h, c = ox * ox + oz * oz - b * b;

@@ -278,7 +278,18 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     done();
   };
   // ── ячейки: число это оружие по номеру, строка это вещь из кармана ──
-  const NM = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', ...ARMS.map((k) => GUN[k].name)],
+  const NM = [
+      'кулак',
+      'бутылка',
+      'спички',
+      'петарды',
+      'молотов',
+      'бита',
+      'нож',
+      ...ARMS.map((k) => GUN[k].name),
+      'баллон с краской',
+      'маркер',
+    ],
     PUT = { bottle: 1, molotov: 4, petard: 3, bomb: 3, nbat: 5 },
     pics = new Map(),
     isW = (id) => typeof id === 'number';
@@ -305,7 +316,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       ? (bag.petard | 0) + (bag.bomb | 0) || ''
       : id === 4
       ? bag.molotov || ''
-      : id > 6 && hands.arms[id].own
+      : id > 6 && hands.arms[id]?.own
       ? hands.arms[id].mag + hands.arms[id].ammo
       : '');
   // ── на земле: стволы лежат сами, остальное в пакете ──
@@ -630,7 +641,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     }
     const o = pal(), gk = w ? { 1: 'bottle', 3: bag.bomb ? 'bomb' : 'petard', 4: 'molotov' }[sel] : sel;
     if (o && gk && num(gk)) act.append(btn('отдать: ' + (o.name || 'игрок'), () => give(gk)));
-    if (have(sel) && ![0, 2, 5, 6, 'nbat'].includes(sel)) {
+    if (have(sel) && ![0, 2, 5, 6, 19, 20, 'nbat'].includes(sel)) {
       act.append(btn('выкинуть', () => move(sel, 'bag', 'out')));
       if (gk && num(gk) > 1) act.append(btn('все', () => move(sel, 'bag', 'out', null, true)));
     }
@@ -656,7 +667,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     if (drag) endDrag();
     const S = hands.slots, L = near();
     seenKey = stamp(L);
-    const arms = [5, 6, ...ARMS, 1, 4, 3, 2].filter((m) => !S.includes(m) && have(m)),
+    const arms = [5, 6, ...ARMS, 19, 20, 1, 4, 3, 2].filter((m) => !S.includes(m) && have(m)),
       items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
     if (selO && !L.some((o) => (o.it || o.gun) === (selO.it || selO.gun))) selO = null;
     if (!selO && sel !== null && !have(sel)) sel = null;

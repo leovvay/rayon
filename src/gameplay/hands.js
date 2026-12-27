@@ -6,10 +6,22 @@ import { across, BATGAP, fistQ, jab, SEAT, seat, swingBat } from '../characters/
 import { SWEAR, tough } from '../npc/talk.js';
 import { ARMS, GUN, HURT, part, shoots } from './arsenal.js';
 import { makeCharges } from './charges.js';
+import { CAN, makeGraffiti, paintModel, paints } from './graffiti.js';
 
 // Руки: кулак, бутылки, спички. Всё, что летит, считается честно: стены, потолок, машины, люди.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
-  NAMES = ['кулак', 'бутылка', 'спички', 'петарды', 'молотов', 'бита', 'нож', ...ARMS.map((k) => GUN[k].name)],
+  NAMES = [
+    'кулак',
+    'бутылка',
+    'спички',
+    'петарды',
+    'молотов',
+    'бита',
+    'нож',
+    ...ARMS.map((k) => GUN[k].name),
+    'баллон',
+    'маркер',
+  ],
   SLOTS = [null, null, 7, 5, 4, 6, 1, 3, 2, 0, null, null, null, null, null],
   APPLE = 9; // яблоко летит как бутылка, но с этим номером
 const bottleGeo = () =>
@@ -35,6 +47,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     zoomOn = false,
     vm = null,
     hm = null,
+    graf = null,
+    pk = 0,
     shots = 0,
     crimeT = 0,
     hotT = 0;
@@ -426,6 +440,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     q = new THREE.Quaternion(),
     up = V(0, 1, 0);
   let ap = false;
+  const cans = {}, wideOf = (m) => m === 1 || m === 4 || (m > 15 && m !== 20);
+  let paintD = 2, nodT = 0;
   const have1 = () => (ap ? bag.apple | 0 : n);
   const show = () => {
     el.textContent = (mode === 1 && ap ? 'яблоко' : NAMES[mode]) +
@@ -437,6 +453,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         ? ` ${bag.molotov}`
         : GUN[mode]?.toss
         ? ` ${A[mode].ammo}` + (mode === 17 && charges?.placed ? `, стоит ${charges.placed}` : '')
+        : paints(mode)
+        ? `: ${graf.cap(mode).t}`
         : mode > 6
         ? (loadT > 0 ? ' перезаряжаю' : ` ${A[mode].mag} / ${A[mode].ammo}`)
         : '');
@@ -444,6 +462,12 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     document.documentElement.classList.toggle('gun', shoots(mode));
     document.documentElement.classList.toggle('bomb', !!GUN[mode]?.toss);
     document.documentElement.classList.toggle('c4', mode === 17);
+    document.documentElement.classList.toggle('paint', paints(mode));
+    if (paints(mode)) {
+      const c = graf.hex(mode);
+      el.style.setProperty('--ink', c);
+      if (cans[mode]) cans[mode].userData.tint.color.set(c);
+    }
   };
   show();
   const keepSlots = () => {
@@ -470,6 +494,19 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         }
         L.forEach((v, i) => SLOTS[i] = v);
       }
+    }
+  } catch { /* хранилища нет */ }
+  try {
+    if (localStorage.getItem('rayon.paintslot') !== '2') { // карманы полны: вместо кулаков, они и так всегда с собой
+      localStorage.setItem('rayon.paintslot', '2');
+      for (const k of [19, 20]) {
+        if (SLOTS.includes(k)) continue;
+        let e = SLOTS.indexOf(null, 9);
+        if (e < 0) e = SLOTS.indexOf(null);
+        if (e < 0) e = SLOTS.indexOf(0);
+        if (e >= 0) SLOTS[e] = k;
+      }
+      keepSlots();
     }
   } catch { /* хранилища нет */ }
   const shards = (at, k, v = [0, 0.4, 0]) => {
@@ -973,6 +1010,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     show();
   };
   const reload = () => {
+    if (paints(mode)) return api.palette();
     const g = GUN[mode], s = A[mode];
     if (mode === 17) return press();
     if (g?.toss) return;
@@ -1258,11 +1296,20 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       show();
     },
     trig(v) {
-      trig = v && shoots(mode);
+      trig = v && (shoots(mode) || paints(mode));
     },
     aimOn(v) {
       if (mode === 17) {
         if (v) press();
+        return;
+      }
+      if (paints(mode)) { // другой кэп
+        if (v) {
+          graf.lift();
+          graf.next(mode);
+          audio.hit('tick', api.eye());
+          show();
+        }
         return;
       }
       zoomOn = v && mode > 6;
@@ -1275,7 +1322,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     },
     // оптика открывается только от первого лица
     get optics() {
-      return zoomOn && mode > 6 && !!GUN[mode].scope;
+      return zoomOn && shoots(mode) && !!GUN[mode].scope;
     },
     reload,
     arms: A,
@@ -1325,6 +1372,15 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     },
     link(b, l, g, s) {
       props = s;
+      graf = hands.graf = makeGraffiti({
+        scene,
+        world,
+        cast: g.cast,
+        audio,
+        fx,
+        lite: api.lite,
+        api: { say: api.say, clock: () => t0, ...api.paint },
+      });
       boomer = b;
       loose = l;
       guns = g;
@@ -1423,6 +1479,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         api.say('коктейли кончились: бензин в багажнике чёрной машины');
         return;
       }
+      if (paints(i) && mode !== i) audio.hit(i === CAN ? 'rattle' : 'tick', api.eye());
       mode = i;
       lit = 0;
       show();
@@ -1458,6 +1515,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       ? bag.petard + (bag.bomb | 0) > 0
       : m === 4
       ? bag.molotov > 0
+      : paints(m)
+      ? true
       : m > 6
       ? A[m].own || (m === 17 && !!charges?.placed)
       : true),
@@ -1480,10 +1539,12 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         return q;
       }
       if (m === 6) return M(knifeG, knife.material);
+      if (paints(m)) return paintModel(m);
       return guns.model(m);
     },
     // выкинуть перед собой: ствол падает на землю, его можно поднять
     toss(m) {
+      if (paints(m)) return false;
       if (m > 6) {
         const s = A[m];
         if (!s.own) return false;
@@ -1530,7 +1591,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         return;
       }
       if (api.talk.on) api.talk.close();
-      if (shoots(mode)) {
+      if (shoots(mode) || paints(mode)) {
         trig = true;
         return;
       }
@@ -1695,6 +1756,18 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         fire();
         if (!GUN[mode].auto) trig = false;
       }
+      const inks = paints(mode) && trig && on && cool <= 0;
+      if (inks) {
+        eye.copy(api.eye());
+        api.aim(am, eye);
+        const h = graf.spray(mode, eye, am, dt);
+        paintD = h ? h.t : 2;
+      } else graf?.lift();
+      pk += ((inks ? 1 : 0) - pk) * Math.min(1, dt * 11);
+      if (inks && (nodT -= dt) < 0) {
+        nodT = 0.5;
+        api.event([3, 0]);
+      }
       cool -= dt;
       if (t > armsT) {
         armsT = t + 3;
@@ -1790,11 +1863,12 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         }
       }
       const H = api.hero();
-      H.arm = sw <= 0 ? 0 : mode ? Math.sin(Math.min(1, (1 - sw) * 1.7) * Math.PI) : jab(1 - sw);
+      H.arm = sw <= 0 ? pk * 0.95 : mode ? Math.sin(Math.min(1, (1 - sw) * 1.7) * Math.PI) : jab(1 - sw);
       H.swE = sw > 0 ? 1 - sw : 0;
       H.side = side;
       H.hold = mode && !shoots(mode) && on ? mode : 0;
       H.gun = shoots(mode) && on ? mode : 0;
+      if (pk > 0.3) H.side = 1;
       H.pit = api.pitch();
       if (rec > 0.8) {
         hotT = 1.4;
@@ -1831,6 +1905,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       nails.visible = bag.nbat > 0;
       pet.geometry = bag.bomb ? bigG : petG;
       knife.visible = on && mode === 6;
+      for (const k of [19, 20]) if (cans[k]) cans[k].visible = on && mode === k;
+      if (paints(mode) && !cans[mode]) {
+        cans[mode] = paintModel(mode);
+        cans[mode].userData.tint.color.set(graf.hex(mode));
+      }
       const TS = GUN[mode]?.toss;
       for (const k of [16, 17, 18]) {
         const m = bombs[k];
@@ -1848,8 +1927,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         );
       } else charges?.arc(null);
       charges?.update(dt, t);
-      const parent = first ? arms[1].userData.wide(mode === 1 || mode === 4 || mode > 15) : H.hand;
-      for (const o of [held, match, pet, mol, bat, knife, ...Object.values(bombs)]) {
+      const parent = first ? arms[1].userData.wide(wideOf(mode)) : H.hand;
+      for (const o of [held, match, pet, mol, bat, knife, ...Object.values(bombs), ...Object.values(cans)]) {
         if (o.parent !== parent) parent.add(o);
       }
       if (mode !== lastM) {
@@ -1922,16 +2001,22 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
           hG.set(0.2 - k * 0.12, -0.2 + bob + k * 0.09, -0.42 - k * 0.28);
           hA.set(-0.2, 0.3 + k * 0.25, -0.9);
           hU.set(-0.14, 0.95 - k * 0.15, 0.1 - k * 0.6);
+        } else if (paints(mode)) { // тянусь к стене, палец на кэпе
+          const w = Math.sin(t * 23) * 0.0012 * pk;
+          hG.set(0.2 - pk * 0.055 + w, -0.21 + bob * (1 - pk * 0.7) + pk * 0.055, -0.42 - pk * 0.1);
+          hA.set(-0.16, 0.3, -0.9);
+          if (mode === CAN) hU.set(-0.1, 1, 0.1 + pk * 0.05);
+          else hU.set(-0.25, 0.75 - pk * 0.45, -0.2 - pk * 0.75);
         } else {
           hG.set(0.19 - k * 0.1, -0.2 + bob + k * 0.16, -0.43 - k * 0.2);
           hA.set(-0.2, 0.3 + k * 0.15, -0.9);
           hU.set(-0.1, 1, 0.12 + k * 0.4 - k * k * 0.9);
         }
-        fpTo(a, 1, hG, hA, hU, mode === 1 || mode === 4 || mode > 15);
+        fpTo(a, 1, hG, hA, hU, wideOf(mode));
       }
       if (first) gunArms(t);
       {
-        const o = [null, held, match, pet, mol, bat, knife][mode] || bombs[mode], q = SEAT[mode];
+        const o = [null, held, match, pet, mol, bat, knife][mode] || bombs[mode] || cans[mode], q = SEAT[mode];
         if (o && q) seat(o, ...q);
       }
       for (let i = fly.length - 1; i >= 0; i--) {
