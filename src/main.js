@@ -14,6 +14,7 @@ import { makeEditor } from './ui/character-editor.js';
 import { lateChars, loadChars, saveChars } from './online/character-storage.js';
 import { cleanName } from './characters/appearance.js';
 import { makeNet } from './online/net.js';
+import { makeSport } from './gameplay/sport.js';
 import { makeLoose } from './gameplay/loose-objects.js';
 import { makeBoom } from './gameplay/explosions.js';
 import { makeTraffic } from './vehicles/traffic.js';
@@ -33,6 +34,7 @@ import { makeLife } from './npc/life.js';
 import { makeTalk, SWEAR, tough } from './npc/talk.js';
 import { buildYard } from './world/yard-details.js';
 import { crows, steam, weather } from './world/sky.js';
+import { air as glow, buildNight, dayPart, N, PARTS, tellTime } from './world/daytime.js';
 import { makeAudio } from './audio/sound.js';
 import { makeTunes } from './audio/music.js';
 import { makeJobs } from './gameplay/quests.js';
@@ -594,7 +596,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Tab') e.preventDefault();
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!e.repeat) {
-    if (e.code === 'KeyL') beam();
+    if (e.code === 'KeyL' && !fly) (life.ride === uazCar || life.ride === medCar ? beam : torch)();
     if (e.code === 'KeyK') {
       toEdit(true);
       return;
@@ -676,6 +678,13 @@ const uazCar = autos.cars.find((q) => q.tag === 'uaz'),
     audio.hit('horn', p);
     net.event([16, 0]);
   };
+// фонарик: в руке не занимает места, светит туда, куда смотришь
+let lit = false;
+const torch = () => {
+  lit = !lit;
+  audio.hit('tick', p);
+  say(lit ? (N.n.value > 0.3 ? 'фонарик включён' : 'фонарик включён, но сейчас и так светло') : 'фонарик выключен');
+};
 // легенда кнопок: Tab показать, Tab убрать
 const legendEl = $('legend'), legend = (v = !legendEl.classList.contains('on')) => legendEl.classList.toggle('on', v);
 {
@@ -722,6 +731,7 @@ setInterval(() => {
   H.toggle('board', !!life?.ride?.pose);
 }, 150);
 const dir = new THREE.Vector3(), tmp = new THREE.Vector3();
+let sport = null, viewWas = false;
 let brisk = 1; // во сколько раз быстрее обычного встаёт
 let flop = 0, sled = false, hinted = false;
 // ── реакции тела: толчок раскачивает корпус пружиной, ноги заплетаются, с высоты кувырок ──
@@ -775,6 +785,13 @@ function move(dt) {
     wantJump = false;
     vel.set(0, 0, 0);
     air = false;
+    return;
+  }
+  if (sport?.bar.on) {
+    sport.hang(dt, wantJump, Math.abs(f) + Math.abs(s) > 0.5 || flop > 0);
+    speed = 0;
+    wantJump = false;
+    vel.set(0, 0, 0);
     return;
   }
   if (life.locked) {
@@ -1269,6 +1286,7 @@ life = makeLife({
     return { kind, x, z, a: out + a };
   }),
   api: {
+    dark: () => N.n.value > 0.8,
     p,
     M,
     talk,
@@ -1823,21 +1841,102 @@ const woods = makeForest({
     },
   },
 });
+// всё, что светится само: фары, габариты, мигалки, огонь, фонарик
+const WHITE = [1, 0.93, 0.78],
+  RED = [1, 0.06, 0.03],
+  BLUE = [0.12, 0.3, 1],
+  FLAME = [1, 0.46, 0.13],
+  hd = new THREE.Vector3();
+function shineAll(t) {
+  night.begin();
+  const c = cam.position;
+  if (N.n.value > 0.01) {
+    const car = (x, y, z, a, f, r, w, h, brk, mine = false) => {
+      const fx = Math.sin(a), fz = Math.cos(a), dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, dz) || 1;
+      if (d > 300) return;
+      const k = (dx * fx + dz * fz) / d, on = Math.min(1, N.n.value * 2.4);
+      for (const s of [-1, 1]) {
+        const u = -fz * w * s, v = fx * w * s;
+        if (k > 0) night.dot(x + fx * f + u, y + h, z + fz * f + v, WHITE, 1.3 + k * 1.6, on * (0.25 + k * k));
+        else night.dot(x + fx * r + u, y + h + 0.16, z + fz * r + v, RED, brk ? 1.1 : 0.6, on * (brk ? 1.1 : 0.7));
+      }
+      night.shine(x + fx * (f + 0.1), y + h, z + fz * (f + 0.1), WHITE, (mine ? 5 : 2) * on, [
+        fx * 0.992,
+        -0.12,
+        fz * 0.992,
+      ], 0.8);
+    };
+    for (const o of autos.cars) {
+      if (o.wreck) continue;
+      if (o.flow || o.by || o === life.ride || o.beam) {
+        const big = o.type === 'uaz' || o.type === 'med';
+        car(
+          o.pos.x,
+          o.pos.y,
+          o.pos.z,
+          o.a,
+          o.S.f,
+          o.S.r,
+          o.S.W - 0.26,
+          big ? 0.92 : 0.68,
+          o.v < 0.3 || keys.has('KeyS'),
+          o === life.ride,
+        );
+      }
+    }
+    for (const b of traffic.all) if (b.bus) car(b.x, b.y || 0, b.z, b.a, b.f, b.r, 0.95, 0.75, b.brk || b.stop);
+    for (const o of [uazCar, medCar]) {
+      if (!o.beam || o.wreck) continue;
+      const k = (t * 2.2) % 1, u = (k * 2) % 1;
+      if (u < 0.3 || (u > 0.45 && u < 0.75)) {
+        autos.W(o, 0.4, 2.3, k < 0.5 ? 0.4 : -0.4, hd);
+        night.shine(hd.x, hd.y, hd.z, BLUE, 3.2);
+      }
+    }
+    for (const f of boom.fires) {
+      const k = Math.min(1, f.t * 3) * Math.min(1, (1 - f.t / f.d) * 2.6);
+      night.shine(f.x, f.y + 0.9, f.z, FLAME, (1.4 + f.rad * 1.6) * k * (0.85 + 0.15 * Math.sin(t * 21 + f.s * 9)));
+    }
+    if (flashK > 0.05) night.shine(p.x + dir.x, p.y + 1.5, p.z + dir.z, FLAME, flashK * 5, null, -1, 1);
+    if (lit && playing && !fly) {
+      const cp = Math.cos(pitch), x = -Math.sin(yaw) * cp, z = -Math.cos(yaw) * cp;
+      night.shine(
+        p.x + x * 0.35,
+        eyeY + 1.35,
+        p.z + z * 0.35,
+        [1, 0.96, 0.86],
+        2.4,
+        [x, Math.sin(pitch) - 0.03, z],
+        0.86,
+        1,
+      );
+    }
+  }
+  night.end(c, (TH() * pr * 0.5) / Math.tan((cam.fov * Math.PI) / 360), scene.fog.density);
+}
 const GLOOM = new THREE.Color('#18211f'), gloomed = new THREE.Color();
-let lastDread = 0;
-function spook(dt, t) {
+const night = buildNight({ scene, world, city, D, road: (x, z) => G.roadAt(x, z), lite: weak || touch });
+let airKey = '', inK = 0;
+function spook(dt, t, indoor) {
   woods.update(dt, t);
-  const k = woods.dread;
-  if (!k && !lastDread) return;
-  lastDread = k;
-  gloomed.set(S.q.fog).lerp(GLOOM, k * 0.86);
+  N.t.value = t % 600;
+  inK += ((indoor ? 1 : 0) - inK) * Math.min(1, dt * 2.5);
+  const k = woods.dread * (1 - 0.45 * N.n.value), n = tellTime(S.q, S.k, inK);
+  const key = `${S.k} ${k.toFixed(3)} ${n.toFixed(3)} ${N.dusk.value.toFixed(3)} ${inK.toFixed(2)}`;
+  if (key === airKey) return;
+  airKey = key;
+  audio.night(n);
+  gloomed.copy(glow.fog).lerp(GLOOM, k * 0.86 * (1 - 0.5 * n));
   scene.fog.color.copy(gloomed);
   scene.fog.density = S.q.dens * (touch ? 0.9 : 0.74) * (1 + 2.6 * k);
   sky.uniforms.uF.value.copy(gloomed);
-  sky.uniforms.uTop.value.set(S.q.top).lerp(GLOOM, k * 0.8);
+  sky.uniforms.uTop.value.copy(glow.top).lerp(GLOOM, k * 0.8);
   sky.uniforms.uCl.value = S.q.cloud + (1 - S.q.cloud) * k;
-  sun.intensity = S.q.sunI * (1 - 0.72 * k);
-  scene.environmentIntensity = S.q.env * (1 - 0.4 * k);
+  sun.color.copy(glow.sun);
+  sun.intensity = glow.sunI * (1 - 0.72 * k);
+  scene.environmentIntensity = glow.env * (1 - 0.4 * k);
+  autos.dim = 1 - 0.8 * n;
+  for (const g of [M.glass, M.glassFar]) g.uniforms.uSky.value.copy(gloomed);
 }
 {
   const near = () => {
@@ -2080,6 +2179,89 @@ autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
   world.resolve(q0, 0.5);
   ball.position.set(q0.x, G.height(q0.x, q0.z) + 0.115, q0.z);
   loose.add(ball, { h: [0.115, 0.115, 0.115], m: 0.12, round: true, e: 0.62, mu: 0.5, snd: 'punch' });
+  // мяч для футбола на коробке и рыжий для колец во дворе
+  const B = { h: [0.115, 0.115, 0.115], m: 0.12, round: true, e: 0.68, mu: 0.5, snd: 'punch' },
+    foot = ball.clone(),
+    og = new THREE.SphereGeometry(0.122, 20, 14),
+    P = og.attributes.position,
+    oc = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) {
+    u.fromBufferAttribute(P, i).normalize();
+    const seam = Math.min(Math.abs(u.x), Math.abs(u.y), Math.abs(Math.abs(u.z) - 0.5 - u.y * u.y * 0.35)) < 0.05;
+    oc.set(seam ? [0.03, 0.02, 0.015] : [0.55, 0.17, 0.045], i * 3);
+  }
+  og.setAttribute('color', new THREE.BufferAttribute(oc, 3));
+  const hoop = new THREE.Mesh(og, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  hoop.position.set(-38.9, G.height(-38.9, 25.3) + 0.13, 25.3);
+  const lad = (k, coat, leg, face) => ({
+    ...PEOPLE[k],
+    face,
+    k: 'nylon',
+    coat,
+    top: coat,
+    leg,
+    stripe: 1,
+    hat: 'none',
+    shoe: '#d9d7d0',
+    job: '',
+    bag: 0,
+    belly: 0,
+    kind: '',
+    v: 1.4,
+  });
+  for (const o of [foot, hoop]) o.castShadow = true;
+  sport = makeSport({
+    scene,
+    world,
+    G,
+    M,
+    loose,
+    life,
+    audio,
+    talk: () => talk,
+    near,
+    lite: touch,
+    people: [
+      lad(4, '#c9a227', '#17181b', 4),
+      lad(10, '#3c6b45', '#17181b', 8),
+      lad(4, '#8f2a26', '#22252c', 6),
+      lad(10, '#27477f', '#d9d7d0', 0),
+    ].slice(0, touch ? 3 : 4),
+    api: {
+      p,
+      touch,
+      ball: loose.add(foot, B),
+      orange: loose.add(hoop, { ...B, h: [0.122, 0.122, 0.122], e: 0.74 }),
+      dir: () => dir,
+      speed: () => speed,
+      say,
+      dark: () => N.n.value > 0.55,
+      near: (q) => Math.hypot(q.x - p.x, q.z - p.z) < 20,
+      kick: (throwing) => hero[throwing ? 'lob' : 'kick'] = 1,
+      step: (k) => jobs.step(k),
+      best: (v) => {
+        try {
+          if (v) localStorage.setItem('bar', v);
+          return +localStorage.getItem('bar') || 0;
+        } catch {
+          return v || 0;
+        }
+      },
+      grip: (b) => {
+        hero.bar = b;
+        if (b) {
+          viewWas = third;
+          third = true;
+          p.x = b.x;
+          p.z = b.z;
+          // лицом к площадке
+          const s = Math.sign(Math.sin(b.a) * (-38.9 - b.x) + Math.cos(b.a) * (25.3 - b.z)) || 1;
+          face = s > 0 ? b.a : b.a + Math.PI;
+          vel.set(0, 0, 0);
+        } else third = viewWas;
+      },
+    },
+  });
 }
 // канистра: в багажнике чёрной машины и у Audi
 for (const o of autos.cars.filter((c) => c === blackCar || c.tag === 'audi' || c.tag === 'dad')) {
@@ -2147,6 +2329,8 @@ const season = (k, first = false) => {
   const u = new URLSearchParams(location.search).get('season');
   if (SEASONS[u]) k = u;
   if (SEASONS[k]) season(k, true);
+  const h = new URLSearchParams(location.search).get('h');
+  if (h) dayPart.hour = +h;
 }
 const nameEl = $('name');
 nameEl.value = me.name;
@@ -2221,9 +2405,10 @@ const lookCfg = (k) => { // всё, что крутят в «графике», �
 };
 net.live = () => playing;
 let setBack = false;
-const order = (kind) => boss.say(S.k, kind, [p.x, p.y, p.z]);
+const both = (k, d) => k + (d ? '|' + d : ''); // приказ о погоде: время года и, если выбрано, время суток
+const order = (kind) => boss.say(both(S.k, dayPart.now), kind, [p.x, p.y, p.z]);
 const boss = makeBoss({
-  seasons: Object.keys(SEASONS),
+  seasons: PARTS.flatMap((d) => Object.keys(SEASONS).map((k) => both(k, d))),
   changed: () => {
     document.documentElement.classList.toggle('boss', boss.on);
     menu?.refresh();
@@ -2307,6 +2492,7 @@ const jobs = makeJobs({
   hands,
   api: {
     touch,
+    bar: () => sport.bar,
     goal: (s) => {
       const o = $('goal');
       if (o.textContent !== s) o.textContent = s;
@@ -2355,7 +2541,8 @@ const phone = makePhone({
         z: o.z,
         d: Math.round(Math.hypot(o.x - p.x, o.z - p.z)),
       })),
-    hub: (k) => hub.open(k),
+    hub: (k) => (k === 'фонарик' ? torch() : hub.open(k)),
+    hour: () => glow.hour,
     music: (v) => {
       if (v !== undefined) music(v);
       return tunes.on;
@@ -2446,6 +2633,10 @@ const hub = makeHub({
           setSeason(k);
           setTimeout(() => hub.tab === 'игра' && hub.redo(), 50);
         });
+        gamePage.seg('время суток', PARTS.map((d) => [d, d || 'идёт само']), dayPart.now, (d) => {
+          setSeason(S.k, d);
+          setTimeout(() => hub.tab === 'игра' && hub.redo(), 50);
+        });
         gamePage.seg('камера', [[0, 'от первого лица'], [1, 'от третьего лица']], third ? 1 : 0, (v) => {
           third = !!v;
           hub.redo();
@@ -2518,16 +2709,20 @@ boss.ready.then((ok) => {
   if (ok && boss.fresh) say('теперь ты главный');
 });
 // погода общая: ставит главный, остальные видят то же самое
-const setSeason = (k) => {
-  if (boss.on) boss.say(k);
+const setSeason = (k, d = dayPart.now) => {
+  if (boss.on) boss.say(both(k, d));
   else if (boss.season && net.others.size) {
     say('погоду ставит главный');
     return;
   }
-  season(k);
+  dayPart.now = d;
+  if (k !== S.k) season(k);
 };
 setInterval(() => {
-  if (ready && boss.season && S.k !== boss.season && (boss.on || net.others.size)) season(boss.season);
+  if (!ready || !boss.season || !(boss.on || net.others.size)) return;
+  const [k, d = ''] = boss.season.split('|');
+  dayPart.now = d;
+  if (S.k !== k) season(k);
 }, 1000);
 const giveUp = () => {
   if (!playing || !boss.on) return;
@@ -2648,11 +2843,12 @@ function frame(dt) {
   autos.update(dt, cam.position);
   fx.update(dt);
   loose.update(dt, p, speed, cam.position);
+  sport.update(dt);
   skate.update(dt);
   breakable.update(dt, p);
   smash.update(dt, p);
   orchard.update(dt);
-  boom.update(dt, cam.position, scene.fog, S.q.win ? 1 : 1.15);
+  boom.update(dt, cam.position, scene.fog, (S.q.win ? 1 : 1.15) * (1 - 0.9 * N.n.value));
   {
     const o = blackCar;
     autos.W(o, o.S.r - 0.16, o.wreck ? -40 : 0.27, -0.5, ex);
@@ -2904,7 +3100,7 @@ function frame(dt) {
   loaded();
   crew.update(dt, t);
   zoo.update(dt, t);
-  spook(dt, t);
+  spook(dt, t, ins && !inBus);
   traffic.update(dt, t);
   busRide.carry(dt, cam.position, hero.obj.position);
   phone.update(dt);
@@ -2912,10 +3108,11 @@ function frame(dt) {
   audio.update(cam.position, dir, ins, birds.takeoff, engine(ride));
   audio.duck(net.talking > 0.15 ? 1 : 0);
   for (const b of beacons) b(t);
+  shineAll(t);
   [uazCar, medCar].forEach((o, i) => audio.siren(o.beam === 2 && !o.wreck, o.pos, t, i));
   flashK *= Math.exp(-dt * 6);
   const e = post.uniforms.uE;
-  e.value += (S.q.exposure * (ins && !inBus ? (S.q.win ? 1.55 : 1.4) : 1) * (1 - 0.42 * woods.dread) - e.value) *
+  e.value += (glow.exposure * (ins && !inBus ? (S.q.win ? 1.55 : 1.4) : 1) * (1 - 0.42 * woods.dread) - e.value) *
       Math.min(1, dt * 1.6) +
     flashK * dt * 14;
   post.uniforms.uT.value = Math.floor(t * 24) / 24;
@@ -3108,6 +3305,11 @@ window.district = {
   boss,
   giveUp,
   setSeason,
+  sport,
+  dayPart,
+  night,
+  N,
+  torch: () => torch(),
   sun,
   pack,
   skate,
