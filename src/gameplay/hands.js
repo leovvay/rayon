@@ -495,7 +495,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     const take = (t, nr, kind, o) => {
       if (t <= l && (!best || t < best.t)) best = { t, n: nr, kind, o, at: a.clone().addScaledVector(d, t) };
     };
-    const near = Math.hypot(...stair.local(a.x, a.z)) < 14, rooms = shops.near(a);
+    const near = Math.hypot(...stair.local(a.x, a.z)) < 14 || api.den(a), rooms = shops.near(a);
     if (near || rooms.length) {
       ray.set(a, d);
       ray.far = l;
@@ -801,7 +801,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   const mateRay = (a, v, max) => {
     let b = null;
     for (const o of api.mates()) {
-      if (o.rag) continue;
+      if (o.rag || (o.veh?.car && o.veh === life.ride)) continue;
       const lift = api.lift(o.x, o.z),
         dx = o.x - a.x,
         dz = o.z - a.z,
@@ -989,11 +989,14 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     show();
     eye.copy(api.eye());
     api.aim(am, eye);
-    const v = api.speed(), sp = g.spread * (1 + heat * 1.6) * (v > 3.6 ? 3 : v > 0.5 ? 1.6 : 1) * (1 - zoom * 0.55);
+    const seat = api.seat(),
+      v = seat ? Math.min(3, api.speed()) : api.speed(),
+      sp = g.spread * (1 + heat * 1.6) * (v > 3.6 ? 3 : v > 0.5 ? 1.6 : 1) * (1 - zoom * 0.55);
     am.x += r.range(-sp, sp);
     am.y += r.range(-sp, sp);
     am.z += r.range(-sp, sp);
     am.normalize();
+    if (seat === 2) api.pane(am);
     const from = eye.clone(), base = am.clone(), far = g.range || 140, N = g.pel || 1, H1 = [];
     let mates = 0;
     for (let i = 0; i < N; i++) {
@@ -1121,7 +1124,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       hm = guns.model(k);
     }
     api.hero().gunO = hm;
-    hm.visible = !first;
+    hm.visible = !first && (!api.seat() || (api.hero().aimK || 0) > 0.05);
     vm.visible = first && !(GUN[k].scope && zoom > 0.6);
   };
   const hG = V(),
@@ -1139,7 +1142,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       z = zoom,
       dn = loadT > 0 ? Math.sin(Math.min(1, (1 - loadT / GUN[mode].load) * 1.02) * Math.PI) : 0,
       sway = Math.sin(t * 1.7) * 0.003 * (1 - z),
-      run = api.speed() > 3.6 && !trig && rec <= 0 ? 1 : 0;
+      run = api.speed() > 3.6 && !trig && rec <= 0 && !api.seat() ? 1 : 0;
     gunArms.r = (gunArms.r || 0) + (run - (gunArms.r || 0)) * 0.12;
     const q = gunArms.r * (1 - z);
     vm.position.set(
@@ -1151,7 +1154,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     const [a, b] = arms,
       at = (v, x, y, zz) => v.set(x, y, zz).applyQuaternion(vm.quaternion),
       g = (x, y, zz) => at(hG, x, y, zz).add(vm.position);
-    a.visible = b.visible = vm.visible;
+    b.visible = vm.visible;
+    a.visible = vm.visible && (L || api.seat() < 2 || dn > 0.05); // за рулём вторая рука остаётся на руле
     const k1 = L, fo = GUN[mode].fore;
     fpTo(b, 1, g(0, k1 ? -0.018 : -0.012, 0.01), at(hA, -0.16, 0.34, -1), at(hU, 0, 1, 0.45), false);
     if (k1) {
@@ -1439,7 +1443,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
     },
     use() {
-      if (cool > 0 || life.ride || life.locked) return;
+      if (cool > 0 || (life.ride && !(mode > 6 && api.seat())) || life.locked) return;
       if (life.load) {
         life.toss(9.5);
         cool = 0.4;
@@ -1478,6 +1482,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         );
         q.gun = k;
         q.aim = true;
+        q.aimA = Math.atan2(e[5] - e[2], e[7] - e[4]);
         q.kickK = 1;
         q.pit = Math.asin(
           clamp((e[6] - e[3]) / Math.max(0.5, Math.hypot(e[5] - e[2], e[6] - e[3], e[7] - e[4])), -0.9, 0.9),
@@ -1656,7 +1661,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       rig.visible = first;
       rest = sw > 0 || lit > 0 ? 0 : rest + dt;
       gait += dt * api.speed() * 2.1;
-      gunView(on, t);
+      const inCar = api.seat() === 2;
+      H.aimA = api.yaw() + Math.PI;
+      H.bare = !api.seat() ? 0 : inCar && !H.aim ? 0 : inCar && !GUN[mode]?.long && loadT <= 0 ? 1 : 2;
+      gunView(on && (!inCar || H.aim || loadT > 0), t);
+      if (first && inCar && !vm?.visible) rig.visible = false;
       held.geometry = ap ? appleG : geo;
       held.material = ap ? appleM : glass[hands.k || 0];
       held.children[0].visible = !ap;

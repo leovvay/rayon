@@ -147,7 +147,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     const take = (t, n, kind, o) => {
       if (t > 0.05 && t < best.t) best = { t, n, kind, o };
     };
-    const near = Math.hypot(...stair.local(from.x, from.z)) < 14, rooms = shops.near(from);
+    const near = Math.hypot(...stair.local(from.x, from.z)) < 14 || api.den(from), rooms = shops.near(from);
     if (near || rooms.length) {
       ray.set(from, dir);
       ray.near = 0;
@@ -231,6 +231,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     if (cars) {
       let C = null;
       for (const o of autos.cars) {
+        if (folk && o === life.ride) continue; // из своей машины стреляем наружу
         const t = disc(o.pos.x, o.pos.z, 2.6),
           i = t < 0 && Math.hypot(o.pos.x - from.x, o.pos.z - from.z) < 2.6 ? 0 : t;
         if (i >= 0 && i < best.t && Math.abs(Y(i + 1) - o.pos.y - 0.8) < 2.4) (C ||= []).push([i, o]);
