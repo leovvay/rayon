@@ -185,6 +185,7 @@ export function makeLife(
     G,
     stair,
     flat,
+    flat2,
     hero,
     paths,
     rides,
@@ -405,7 +406,7 @@ export function makeLife(
 
   for (const q of shops.portals) {
     at(q.a[0], q.a[2], () => q.a[1], 1.3, () => q.in, () => {
-      api.tp(...q.b, q.yaw + Math.PI);
+      api.tp(...q.b, q.yawIn ?? q.yaw + Math.PI);
     });
     at(q.b[0], q.b[2], () => q.b[1], 1.2, () => q.out, () => {
       api.tp(...q.a, q.yaw);
@@ -472,10 +473,19 @@ export function makeLife(
       },
       y: () => o.pos.y,
       rad: 1.25,
-      label:
-        () => (!o.open ? 'разбить стекло' : o.name ? 'сесть в ' + o.name : o.broken.size ? 'угнать' : 'сесть за руль'),
-      test: () => !life.ride && !o.by && !o.wreck,
+      label: () => (o.flow
+        ? 'угнать'
+        : !o.open
+        ? 'разбить стекло'
+        : o.name
+        ? 'сесть в ' + o.name
+        : o.broken.size
+        ? 'угнать'
+        : 'сесть за руль'),
+      test: () =>
+        !life.ride && !o.by && !o.wreck && !(o.flow && o.v > 3),
       act: () => {
+        if (o.flow) o.open = true; // водитель внутри, дверь не заперта
         if (!o.open) {
           api.swing?.();
           autos.smash(o, 'fl');
@@ -1453,13 +1463,19 @@ export function makeLife(
     spots,
     vehAt: (
       i,
-    ) => (i < 0 ? null : veh[i] || autos.cars[i - veh.length] || boards[i - veh.length - autos.cars.length] || null),
+    ) => (i < 0
+      ? null
+      : i >= 4000
+      ? life.bus?.big(i - 4000)
+      : veh[i] || autos.cars[i - veh.length] || boards[i - veh.length - autos.cars.length] || null),
     mount,
     rideNo:
       () => (!life.ride || life.ride.bus
         ? -1
         : life.ride.own
         ? 99
+        : life.ride.big
+        ? 4000 + life.ride.big.n
         : life.ride.car
         ? veh.length + life.ride.id + (life.seat || 0) * 100
         : life.ride.drive
@@ -1473,7 +1489,8 @@ export function makeLife(
     load: null,
     busy: () => false,
     inside: (x, z, y) =>
-      lift.on || shops.inside(x, z, y) || (flat && flat.inside(x, z, y)) || world.insideStairs(x, z, y),
+      lift.on || shops.inside(x, z, y) || (flat && flat.inside(x, z, y)) ||
+      flat2?.inside(x, z, y) || world.insideStairs(x, z, y),
     // F: сесть в ближнюю машину или выйти
     getIn() {
       if (life.load || api.talk?.on || life.locked) return;
@@ -1506,6 +1523,7 @@ export function makeLife(
       }
       if (api.talk?.on) api.talk.close();
       else if (life.ride) {
+        if (life.ride.bus && life.bus.jack()) return;
         if (!life.ride.bus || life.bus.canLeave()) dismount();
       } else if (cur) cur.act();
     },
@@ -1540,7 +1558,10 @@ export function makeLife(
           }
         }
       }
-      const txt = playing && life.ride
+      const cab = playing && !!life.ride?.bus && life.bus.cab;
+      const txt = cab
+        ? 'выкинуть водителя'
+        : playing && life.ride
         ? (life.ride.car || (life.ride.bus && life.ride.c.open > 0.5)
           ? 'выйти'
           : life.ride.bus
@@ -1553,7 +1574,7 @@ export function makeLife(
         : '';
       if (actEl.dataset.t !== txt) {
         actEl.dataset.t = txt;
-        actEl.firstElementChild.textContent = life.ride || VEH.test(txt) ? 'F' : 'E';
+        actEl.firstElementChild.textContent = !cab && (life.ride || VEH.test(txt)) ? 'F' : 'E';
         actEl.lastElementChild.textContent = txt;
         actEl.classList.toggle('on', !!txt);
       }

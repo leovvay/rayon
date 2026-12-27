@@ -13,6 +13,7 @@ const HEAT = {
     cop: 1.75,
     call: 1,
     steal: 0.6,
+    jack: 0.9,
     rob: 0.9,
     till: 1.9,
     pee: 0.75,
