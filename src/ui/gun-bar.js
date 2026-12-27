@@ -6,12 +6,16 @@ const el = (t, c) => {
   return o;
 };
 
-export function makeGunBar({ box, hands, pack, wheel, health, playing }) {
+export function makeGunBar({ paint, box, hands, pack, wheel, health, playing }) {
   const pair = [7, 5], used = [2, 1];
   let key = '', n = 2, timer = 0, was = 0;
-  const A = el('button', 'gun'), B = el('button', 'gun'), G = el('button', 'side'), M = el('button', 'side heal');
+  const A = el('button', 'gun'),
+    B = el('button', 'gun'),
+    G = el('button', 'side'),
+    P = el('button', 'side ink'),
+    M = el('button', 'side heal');
   M.setAttribute('aria-label', 'перевязаться');
-  box.append(A, B, G, M);
+  box.append(A, B, G, P, M);
   const press = (o, f) => {
     let held = false;
     o.addEventListener('pointerdown', (e) => {
@@ -34,6 +38,7 @@ export function makeGunBar({ box, hands, pack, wheel, health, playing }) {
   press(A, () => take(pair[0]));
   press(B, () => take(pair[1]));
   press(G, () => (hands.mode === bang() ? hands.pick(was || 0) : take(bang())));
+  press(P, () => (hands.mode === 20 ? hands.pick(was || 0) : paint(hands.mode === 19 ? 20 : 19)));
   press(M, () => pack.quick('bint'));
   const face = (o, k, on) => {
     const f = pack.face(k), a = k > 6 ? hands.arms[k] : null;
@@ -52,7 +57,7 @@ export function makeGunBar({ box, hands, pack, wheel, health, playing }) {
   };
   return () => {
     const m = hands.mode;
-    if (m > 4 || m === 1) {
+    if ((m > 4 && m < 19) || m === 1) {
       let i = pair.indexOf(m);
       if (i < 0) pair[i = used[0] < used[1] ? 0 : 1] = m;
       if (was !== m) used[i] = ++n;
@@ -78,6 +83,7 @@ export function makeGunBar({ box, hands, pack, wheel, health, playing }) {
     face(A, pair[0], m === pair[0]);
     face(B, pair[1], m === pair[1]);
     face(G, g, m === g);
+    face(P, m === 20 ? 20 : 19, m > 18);
     G.hidden = !pack.face(g).have;
     M.hidden = !low;
     if (low) face(M, 'bint', false);
