@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { sportParts, SPORTS } from './sports-cars.js';
+import { ARMY, armyGeometry, letters } from './army-cars.js';
 import { uazGeometry } from './uaz.js';
 import { box, clamp, lerp, merge, paint, rod, smooth } from '../core/utils.js';
 
@@ -139,7 +140,7 @@ export const SPECS = {
     gh: [[-2.15, 1.03], [-2.03, 1.58], [-1.86, 1.71], [-0.4, 1.77], [0.2, 1.74], [0.5, 1.66], [1.5, 1.04]],
   },
 };
-// милицейский УАЗ «Хантер»: коробка на высоких колёсах, синяя полоса, маячок, запаска сзади
+// УАЗ патруля: коробка на высоких колёсах, оранжевая полоса, маячок, запаска сзади
 SPECS.uaz = {
   r: -2.12,
   f: 2.08,
@@ -152,6 +153,8 @@ SPECS.uaz = {
   C: -1.85,
   D: -0.95,
   face: 'uaz',
+  wb: 1,
+  lamp: [0.3, 2.08, 0.4],
   max: 17,
   fast: 23,
 };
@@ -174,6 +177,8 @@ SPECS.med = {
   fast: 27,
   ey: 1.5,
   med: 1,
+  wb: 1,
+  lamp: [0.5, 2.5, 0.42],
   top: [[-2.62, 1.14], [-2.57, 1.17], [1.6, 1.21], [1.98, 1.185], [2.32, 1.03], [2.5, 0.78]],
   gh: [[-2.6, 1.17], [-2.57, 1.95], [-2.45, 2.06], [0.7, 2.08], [1.02, 2.0], [1.95, 1.18]],
 };
@@ -202,7 +207,59 @@ SPECS.octavia = {
   gh: [[-2.16, 1.06], [-1.62, 1.29], [-1.2, 1.4], [-0.75, 1.455], [-0.2, 1.47], [0.2, 1.46], [0.5, 1.415], [1.42, 1.0]],
 };
 Object.assign(SPECS, SPORTS);
-SPECS.taxi = { ...SPECS.sedan, taxi: 1 };
+Object.assign(SPECS, ARMY);
+SPECS.taxi = { ...SPECS.sedan, grille: 'geely', taxi: 1 };
+// Geely: паркетник с решёткой «водопадом»
+SPECS.geely = {
+  r: -2.16,
+  f: 2.18,
+  W: 0.9,
+  wx: [-1.28, 1.3],
+  R: 0.35,
+  belt: 1.06,
+  wr: 0.645,
+  B: -0.1,
+  C: -1.42,
+  ws: [0.4, 1.14],
+  rs: [-2.0, -1.52],
+  face: 'modern',
+  grille: 'geely',
+  tail: 1,
+  round: 0.1,
+  max: 22,
+  fast: 31,
+  top: [[-2.16, 0.98], [-2.1, 1.08], [0.95, 1.07], [1.6, 1.0], [2.05, 0.87], [2.18, 0.72]],
+  gh: [[-2.08, 1.08], [-1.66, 1.42], [-1.3, 1.53], [-0.5, 1.6], [0, 1.59], [0.4, 1.52], [1.22, 1.06]],
+};
+// пикап: кабина на четверых и открытый кузов
+SPECS.pickup = {
+  r: -2.6,
+  f: 2.4,
+  W: 0.93,
+  wx: [-1.58, 1.5],
+  R: 0.38,
+  belt: 1.12,
+  wr: 0.7,
+  B: 0.12,
+  C: -0.72,
+  ws: [0.66, 1.3],
+  rs: [-0.9, -0.76],
+  face: 'modern',
+  grille: 'tall',
+  round: 0.07,
+  up: 0.05,
+  bed: [-2.5, -1.02],
+  base: 3,
+  max: 21,
+  fast: 29,
+  top: [[-2.6, 1.06], [-2.54, 1.13], [1.2, 1.13], [1.8, 1.07], [2.28, 0.93], [2.4, 0.78]],
+  gh: [[-0.98, 1.12], [-0.8, 1.56], [-0.5, 1.67], [0.2, 1.7], [0.45, 1.68], [0.66, 1.61], [1.38, 1.12]],
+};
+// грузовой фургон: кузов как у скорой, без креста и полос
+SPECS.cargo = { ...SPECS.med, wb: 0, lamp: null, cargo: 1 };
+SPECS.buhg = { ...ARMY.buh, wb: 0, lamp: null, civ: 1 };
+SPECS.uazik = { ...SPECS.uaz, wb: 0, lamp: null, civ: 1 };
+SPECS.gelik = { ...ARMY.tigr, khaki: 0, civ: 1, R: 0.42, max: 24, fast: 35, acc: 1.25 };
 SPECS.tractor = {
   r: -1.95,
   f: 2.12,
@@ -216,7 +273,14 @@ SPECS.tractor = {
   fast: 12,
   tractor: 1,
 };
-function interp(tab, x) {
+// высота кузова сверху в точке u: капот, крыша, багажник. По ней ходят ногами
+export function deck(S, u) {
+  if (S.tractor) return u > 0.1 ? 1.5 : 2.45;
+  if (!S.top) return u > 0.75 ? 1.12 : 1.9;
+  const y = interp(S.top, u);
+  return S.gh && u > S.gh[0][0] && u < S.gh.at(-1)[0] ? Math.max(y, interp(S.gh, u)) : y;
+}
+export function interp(tab, x) {
   if (x <= tab[0][0]) return tab[0][1];
   for (let i = 1; i < tab.length; i++) {
     if (x <= tab[i][0]) return lerp(tab[i - 1][1], tab[i][1], (x - tab[i - 1][0]) / (tab[i][0] - tab[i - 1][0]));
@@ -481,6 +545,7 @@ function tractor(o) {
 export function carGeometry(o) {
   if (o.tractor) return tractor(o);
   if (o.face === 'uaz') return uazGeometry(o);
+  if (o.face === 'buh' || o.face === 'tigr') return armyGeometry(o);
   const { r, f, W, wx, R, belt, wr, B, C, D: DD, ws, rs, top, gh, face } = o,
     okt = face === 'octavia',
     race = face === 'sport',
@@ -861,6 +926,7 @@ export function carGeometry(o) {
       gl = '#0d0e10',
       H = hw(X),
       tall = o.grille === 'tall',
+      gee = o.grille === 'geely',
       wide = o.grille === 'wide',
       yF = T1 - 0.075,
       rz = hw(r),
@@ -910,7 +976,25 @@ export function carGeometry(o) {
       );
     }
     const gw = 2 * (H - (wide ? 0.27 : 0.31));
-    if (tall) { // внедорожник: высокая решётка в хромированной рамке и светлая защита снизу
+    if (gee) { // «водопад»: высокий чёрный щит с частыми светлыми рёбрами
+      const h = T1 - 0.43, y = 0.43 + h / 2 - 0.02;
+      D.push(
+        box(0.03, h, gw * 0.98, X + 0.006, y, 0, gl),
+        box(0.042, 0.012, gw, X + 0.014, y + h / 2, 0, cm),
+      );
+      for (let i = -10; i <= 10; i++) {
+        const u = i / 10, q = h * (1 - 0.35 * u * u);
+        D.push(box(0.04, q, 0.011, X + 0.012, y + (h - q) / 2 - 0.01, u * gw * 0.46, '#8d9296'));
+      }
+      D.push(
+        box(0.05, 0.075, 0.13, X + 0.018, y + 0.03, 0, '#1b1d20'),
+        box(0.054, 0.055, 0.1, X + 0.019, y + 0.03, 0, cm),
+      );
+      D.push(
+        box(0.056, 0.04, 0.036, X + 0.02, y + 0.03, 0.025, '#27466f'),
+        box(0.056, 0.04, 0.036, X + 0.02, y + 0.03, -0.025, '#27466f'),
+      );
+    } else if (tall) { // внедорожник: высокая решётка в хромированной рамке и светлая защита снизу
       D.push(
         box(0.03, 0.2, gw, X + 0.006, T1 - 0.125, 0, gl),
         box(0.045, 0.018, gw + 0.03, X + 0.014, T1 - 0.026, 0, cm),
@@ -931,14 +1015,14 @@ export function carGeometry(o) {
     }
     D.push(
       // эмблема без марки, нижний воздухозаборник с сеткой, губа
-      paint(
+      ...(gee ? [] : [paint(
         new THREE.CylinderGeometry(0.042, 0.042, 0.014, 20).rotateZ(Math.PI / 2).translate(
           X + 0.03,
           tall ? T1 - 0.11 : yF + 0.004,
           0,
         ),
         cm,
-      ),
+      )]),
       box(0.03, tall ? 0.07 : 0.11, W * 0.98, X + 0.004, tall ? 0.42 : 0.42, 0, gl),
       box(0.12, 0.05, W * 1.62, X - 0.04, 0.325 + up0 * 0.5, 0, '#17181a'),
     );
@@ -1063,17 +1147,38 @@ export function carGeometry(o) {
   );
   if (old) D.push(rod([0.55, 0.95, 0.76], [0.35, 1.9, 0.8], 0.004, '#333'));
 
-  if (o.taxi) {
-    D.push(box(0.16, 0.11, 0.5, -0.1, 1.52, 0, '#d8a413'), box(0.17, 0.05, 0.3, -0.1, 1.52, 0, '#1a1a1a'));
+  if (o.bed) { // кузов: дно, борта изнутри, поручни и дуга за кабиной
+    const [a, b] = o.bed, m = (a + b) / 2, l = b - a, q = '#141517', y = belt + 0.01;
+    D.push(box(l, 0.03, W * 1.62, m, 0.74, 0, '#1d1f21'));
+    for (let i = 0; i < 9; i++) D.push(box(l, 0.014, 0.05, m, 0.76, -0.6 + i * 0.15, '#26282b'));
     for (const z of [1, -1]) {
-      D.push(box(2.3, 0.13, 0.012, 0.0, 0.72, z * (W + 0.002), '#d8a413'));
+      D.push(
+        box(l, y - 0.74, 0.03, m, (y + 0.74) / 2, z * (W - 0.12), q),
+        box(l + 0.06, 0.035, 0.09, m, y + 0.012, z * (W - 0.09), q),
+        box(0.62, 0.3, 0.2, wx[0], 0.88, z * (W - 0.22), '#191b1d'),
+        rod([b - 0.06, y, z * 0.72], [b - 0.02, 1.6, z * 0.6], 0.03, '#1b1c1e'),
+        rod([b - 0.02, 1.58, z * 0.6], [a + 0.75, y + 0.03, z * 0.78], 0.024, '#1b1c1e'),
+      );
+    }
+    D.push(
+      box(0.03, y - 0.74, W * 1.6, a + 0.02, (y + 0.74) / 2, 0, q),
+      box(0.03, y - 0.74, W * 1.6, b - 0.02, (y + 0.74) / 2, 0, q),
+      rod([b - 0.02, 1.59, -0.61], [b - 0.02, 1.59, 0.61], 0.03, '#1b1c1e'),
+      box(0.4, 0.26, 0.3, b - 0.35, 0.9, 0.35, '#5b4630'),
+      box(0.3, 0.2, 0.36, b - 0.3, 0.87, -0.3, '#3e5a6a'),
+    );
+  }
+  if (o.taxi) {
+    D.push(box(0.2, 0.13, 0.56, -0.1, 1.53, 0, '#f4c21a'), box(0.205, 0.06, 0.34, -0.1, 1.53, 0, '#1a1a1a'));
+    letters('ТАКСИ', 0.2, 0.12, 0.72, 0.006, '#161616', D, (x, y) => hw(x) * (1 - 0.05 * smooth(0.72, belt + 0.03, y)));
+    for (const z of [1, -1]) {
       for (let i = 0; i < 22; i++) {
-        D.push(box(0.05, 0.05, 0.016, -1.1 + i * 0.105, 0.72 + (i % 2 ? 0.03 : -0.03), z * (W + 0.003), '#141414'));
+        D.push(box(0.05, 0.05, 0.016, -1.1 + i * 0.105, 0.5 + (i % 2 ? 0.025 : -0.025), z * (W + 0.001), '#141414'));
       }
     }
   }
 
-  if (o.med) {
+  if (o.med && !o.cargo) {
     const RD = '#c3201c',
       S7 = { 1: 'bc', 0: 'abcdef', 3: 'abgcd' },
       seg = {
@@ -1126,7 +1231,7 @@ export function carGeometry(o) {
 
   const shell = merge([
     ...hat,
-    body((x, k) => !((k >= 9 && k <= 14) && x > xi0 && x < xi1)),
+    body((x, k) => !((k >= 9 && k <= 14) && ((x > xi0 && x < xi1) || (o.bed && x > o.bed[0] && x < o.bed[1])))),
     cabin((x, k) => !pane(x, k)),
   ]);
 

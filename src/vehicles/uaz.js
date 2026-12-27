@@ -4,7 +4,7 @@ import { box, clamp, lerp, merge, paint, rod, smooth } from '../core/utils.js';
 
 // УАЗ Hunter по фото: белый, чёрные рамки дверей, окна с круглыми углами, штампованные диски, запаска на задней двери.
 // Панели вырезаны по чертежу и мелко разбиты, чтобы железо мялось. x вперёд, y вверх, +z направо.
-const V2 = THREE.Vector2, BELT = 1.27, RAD = 0.375, WX = [-1.2, 1.18], BK = '#141516', WH = '#eef1f3', BLUE = '#2338b8';
+const V2 = THREE.Vector2, BELT = 1.27, RAD = 0.375, WX = [-1.2, 1.18], BK = '#141516', WH = '#eef1f3', TAPE = '#dd6f1c';
 const line = (T, x) => {
   if (x <= T[0][0]) return T[0][1];
   for (let i = 1; i < T.length; i++) {
@@ -17,7 +17,7 @@ const bodyZ = (x, y) =>
   0.848 - 0.045 * smooth(1.1, 1.95, x) - 0.012 * smooth(1.5, 2, -x) -
   0.03 * Math.pow(clamp((0.8 - y) / 0.25, 0, 1), 2) - Math.max(0, y - BELT + 0.05) * 0.135;
 // многоугольник с круглыми углами: [x, y, радиус]
-const poly = (P, to = new THREE.Shape()) => {
+export const poly = (P, to = new THREE.Shape()) => {
   const n = P.length;
   P.forEach((p, i) => {
     const a = P[(i + n - 1) % n],
@@ -34,13 +34,13 @@ const poly = (P, to = new THREE.Shape()) => {
   to.closePath();
   return to;
 };
-const rect = (a, b, c, d, r) => [[a, c, r], [b, c, r], [b, d, r], [a, d, r]],
-  hole = (s, ...L) => {
-    for (const p of L) s.holes.push(poly(p, new THREE.Path()));
-    return s;
-  };
+export const rect = (a, b, c, d, r) => [[a, c, r], [b, c, r], [b, d, r], [a, d, r]];
+export const hole = (s, ...L) => {
+  for (const p of L) s.holes.push(poly(p, new THREE.Path()));
+  return s;
+};
 // режем длинные рёбра пополам: соседние треугольники режут общее ребро одинаково, щелей нет
-function tess(g, L) {
+export function tess(g, L) {
   const q = g.index ? g.toNonIndexed() : g, A = q.attributes.position.array, out = [], S = [];
   for (let i = 0; i < A.length; i += 9) {
     S.push([[A[i], A[i + 1], A[i + 2]], [A[i + 3], A[i + 4], A[i + 5]], [A[i + 6], A[i + 7], A[i + 8]]]);
@@ -73,7 +73,7 @@ function tess(g, L) {
   return r;
 }
 // гнём: f(x, y, z) → точка кузова
-function bend(g, f, c, crease = 0.7) {
+export function bend(g, f, c, crease = 0.7) {
   const P = g.attributes.position, A = P.array, B = A.slice(), e = 0.004;
   for (let i = 0; i < A.length; i += 3) {
     const v = f(A[i], A[i + 1], A[i + 2]);
@@ -100,7 +100,7 @@ function bend(g, f, c, crease = 0.7) {
   }
   return paint(o, c);
 }
-const slab = (s, depth, b, f, c, L = 0.13) =>
+export const slab = (s, depth, b, f, c, L = 0.13) =>
   bend(
     tess(
       new THREE.ExtrudeGeometry(s, {
@@ -117,7 +117,7 @@ const slab = (s, depth, b, f, c, L = 0.13) =>
     f,
     c,
   );
-const flip = (g) => {
+export const flip = (g) => {
   const o = g.clone();
   for (const n of ['position', 'normal']) {
     const A = o.attributes[n].array;
@@ -133,7 +133,7 @@ const flip = (g) => {
   return o;
 };
 const both = (g) => [g, flip(g)], side = (d) => (x, y, z) => [x, y, bodyZ(x, y) - d + z];
-const rbox = (w, h, d, x, y, z, c, r = 0.02) =>
+export const rbox = (w, h, d, x, y, z, c, r = 0.02) =>
   slab(
     poly(rect(-w / 2, w / 2, -h / 2, h / 2, r)),
     d,
@@ -143,7 +143,7 @@ const rbox = (w, h, d, x, y, z, c, r = 0.02) =>
     9,
   );
 
-export function uazWheel(R = RAD) {
+export function uazWheel(R = RAD, rim = '#bcc0c2') {
   const L = [],
     ring = (P, c, n = 40) =>
       L.push(paint(new THREE.LatheGeometry(P.map((p) => new V2(...p)), n).rotateX(Math.PI / 2), c)),
@@ -184,7 +184,7 @@ export function uazWheel(R = RAD) {
       [0.074 * k, 0.05],
       [0, 0.05],
     ],
-    '#bcc0c2',
+    rim,
     44,
   );
   ring([[0.06, 0.05], [0.058, 0.1], [0.05, 0.118], [0, 0.12]], '#8e9294', 24);
@@ -460,7 +460,7 @@ export function uazGeometry(o) {
       return T;
     });
   const lo = (x) => 1.095 - 0.075 * smooth(0.7, 1.93, x), hi = (x) => 1.215 - 0.105 * smooth(0.7, 1.93, x);
-  D.push(...onSide(band(-1.975, 1.915, lo, hi), BLUE, 0.0035));
+  if (!o.civ) D.push(...onSide(band(-1.975, 1.915, lo, hi), TAPE, 0.0035));
   D.push(
     ...onSide(
       [
@@ -498,15 +498,17 @@ export function uazGeometry(o) {
     }
     return T;
   };
-  for (const s of [1, -1]) {
-    const pick = (T, c, off) => {
-      const q = onSide(T, c, off);
-      D.push(s > 0 ? q[0] : q[1]);
-    };
-    pick(word('МІЛІЦЫЯ', 0.075, -0.44, 1.156, s), '#f4f6f7', 0.0065);
-    pick(word('К601', 0.22, -0.5, 0.95, s), BLUE, 0.005);
+  if (!o.civ) {
+    for (const s of [1, -1]) {
+      const pick = (T, c, off) => {
+        const q = onSide(T, c, off);
+        D.push(s > 0 ? q[0] : q[1]);
+      };
+      pick(word('ПАТРУЛЬ', 0.075, -0.44, 1.156, s), '#f4f6f7', 0.0065);
+      pick(word('П-07', 0.22, -0.5, 0.95, s), TAPE, 0.005);
+    }
+    D.push(flat(word('П-07', 0.085, -0.34, 1.69, 1), (x, y) => [-1.982 - 0.032, y, x], [-1, 0, 0], '#dd6f1c'));
   }
-  D.push(flat(word('К601', 0.085, -0.34, 1.69, 1), (x, y) => [-1.982 - 0.032, y, x], [-1, 0, 0], '#3f58e0'));
   for (const s of [1, -1]) {
     const Z = (x, y, d = 0) => s * (bodyZ(x, y) + d);
     for (const x of [-0.79, 0.0]) {
@@ -575,13 +577,14 @@ export function uazGeometry(o) {
     rbox(0.16, 0.16, 1.7, -2.07, 0.62, 0, '#1b1c1e', 0.03),
     rbox(0.16, 0.16, 1.66, 2.03, 0.62, 0, '#1b1c1e', 0.03),
   );
-  // номер: белая рамка, красное поле
+  // номер: у патруля чёрное поле, у обычного белое
   const plate = (x, z, d) => {
+    const [bg, ink, no] = o.civ ? ['#f1f1ee', '#17181a', '4417'] : ['#17191b', '#f0a24a', '0007'];
     D.push(
-      rbox(0.012, 0.118, 0.45, x, 0.63, z, '#e8e8e6', 0.004),
-      box(0.004, 0.096, 0.43, x + d * 0.008, 0.63, z, '#b8201c'),
+      rbox(0.012, 0.118, 0.45, x, 0.63, z, o.civ ? '#2a2c30' : '#e8e8e6', 0.004),
+      box(0.004, 0.096, 0.43, x + d * 0.008, 0.63, z, bg),
     );
-    D.push(flat(word('0601', 0.07, 0, 0.632, 1), (u, y) => [x + d * 0.012, y, z - d * u], [d, 0, 0], '#f2f2ef'));
+    D.push(flat(word(no, 0.07, 0, 0.632, 1), (u, y) => [x + d * 0.012, y, z - d * u], [d, 0, 0], ink));
   };
   plate(-2.156, -0.08, -1);
   plate(2.116, 0, 1);
@@ -599,28 +602,30 @@ export function uazGeometry(o) {
     rod([-1.7, 0.42, -0.35], [-2.0, 0.4, -0.37], 0.035, '#55585a'),
     rod([-2.0, 0.4, -0.37], [-2.12, 0.34, -0.39], 0.026, '#a9adaf'),
   );
-  // балка: синие плафоны, посередине белый, на ножках
-  const cap = (a, b, c, x = 1) =>
-    paint(
-      new THREE.CapsuleGeometry(0.07, b - a, 6, 20).rotateX(Math.PI / 2).scale(1.5 * x, 0.92 * x, 1).translate(
-        0.3,
-        2.1,
-        (a + b) / 2,
-      ),
-      c,
-    );
-  D.push(
-    cap(-0.56, -0.2, '#1f4fe6'),
-    cap(0.2, 0.56, '#1f4fe6'),
-    cap(-0.15, 0.15, '#dce6f2', 1.01),
-    rbox(0.2, 0.026, 1.2, 0.3, 2.035, 0, '#b9bec1', 0.01),
-  );
-  for (const z of [-0.5, 0.5]) D.push(rbox(0.09, 0.09, 0.05, 0.3, 1.985, z, '#9da2a5', 0.012));
-  for (const [x, z, h, c] of [[-0.42, 0.28, 0.66, '#1a1a1a'], [-0.5, -0.3, 0.72, '#2456d6']]) {
+  if (!o.civ) {
+    // балка: синие плафоны, посередине белый, на ножках
+    const cap = (a, b, c, x = 1) =>
+      paint(
+        new THREE.CapsuleGeometry(0.07, b - a, 6, 20).rotateX(Math.PI / 2).scale(1.5 * x, 0.92 * x, 1).translate(
+          0.3,
+          2.1,
+          (a + b) / 2,
+        ),
+        c,
+      );
     D.push(
-      rod([x, 1.95, z], [x - 0.05, 1.96 + h, z], 0.0055, c),
-      paint(new THREE.CylinderGeometry(0.022, 0.034, 0.05, 14).translate(x, 1.975, z), BK),
+      cap(-0.56, -0.2, '#1f4fe6'),
+      cap(0.2, 0.56, '#1f4fe6'),
+      cap(-0.15, 0.15, '#dce6f2', 1.01),
+      rbox(0.2, 0.026, 1.2, 0.3, 2.035, 0, '#b9bec1', 0.01),
     );
+    for (const z of [-0.5, 0.5]) D.push(rbox(0.09, 0.09, 0.05, 0.3, 1.985, z, '#9da2a5', 0.012));
+    for (const [x, z, h, c] of [[-0.42, 0.28, 0.66, '#1a1a1a'], [-0.5, -0.3, 0.72, '#2456d6']]) {
+      D.push(
+        rod([x, 1.95, z], [x - 0.05, 1.96 + h, z], 0.0055, c),
+        paint(new THREE.CylinderGeometry(0.022, 0.034, 0.05, 14).translate(x, 1.975, z), BK),
+      );
+    }
   }
   // дворники, замки капота
   for (const z of [0.1, -0.5]) D.push(rod([0.925, 1.34, z], [0.875, 1.46, z + 0.42], 0.007, BK));

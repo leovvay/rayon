@@ -332,6 +332,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       live: null,
       broken: new Set(),
       lost: new Set(),
+      flat: new Set(),
       segs: c.segs,
       S: { W: BUS.W, f: BUS.f, r: BUS.r, B: 0, B0: BUS.doors[0], belt: 1.2, wr: 1, acc: 0.42, grip: 5, base: 6 },
       K: { name: 'за руль', seat: eye[1] - 1.76, back: eye[0] - 0.13, side: -eye[2], eye, max: 13, fast: 19 },
@@ -420,13 +421,24 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       return true;
     }
     const h = c.o;
-    if (h && (api.mine() === h || h.by || h.wreck || h.burning || h.hp < 60 || Math.abs(h.vx) + Math.abs(h.vz) > 0.6)) {
+    if (
+      h &&
+      (api.mine() === h || h.by || h.wreck || h.burning || h.hp < 60 || h.halt ||
+        (h.flat.size && c.v < 0.4) ||
+        Math.abs(h.vx) + Math.abs(h.vz) > 0.6)
+    ) {
+      if (h.halt) { // водителя убили: машина катится дальше сама и сбавляет ход
+        h.vx = Math.sin(h.a) * c.v;
+        h.vz = Math.cos(h.a) * c.v;
+        h.w = (Math.random() - 0.5) * 0.5;
+      }
       h.flow = false;
+      h.halt = false;
       leave(c);
       return false;
     }
     // что впереди
-    let room = 1e9, me = false;
+    let room = h?.flat.size ? 0 : 1e9, me = false; // с пробитым колесом тормозит
     for (const q of all) {
       if (q === c || q.own || q.dir !== c.dir || Math.abs(q.off - c.off) > 2.4) continue;
       const g = (q.s - c.s) * c.dir;
@@ -516,6 +528,13 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
   return {
     all,
     riders,
+    // за рулём никого не осталось
+    lost(o, who, k) {
+      const c = all.find((q) => q.o === o);
+      if (!c) return;
+      c.men = c.men.filter((m) => m !== who);
+      if (!k) o.halt = true; // пассажира не стало, а водитель едет дальше
+    },
     seize,
     jack,
     halts,

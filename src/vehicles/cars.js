@@ -3,6 +3,7 @@ import { canvas, clamp, lerp, tex } from '../core/utils.js';
 import { coarse } from '../render/lod.js';
 import { relief } from '../world/terrain.js';
 import { carGeometry, carPaint, SPECS } from './car-models.js';
+import { bodyKit, CAMB, hold, HUE, NEON, POWER, read, RISE, tunedWheel, write } from './tuning.js';
 
 // Все машины двора. Далёкие рисуются пачкой, ближние становятся настоящими: салон, стёкла, колёса, вмятины, езда.
 const V3 = THREE.Vector3;
@@ -55,6 +56,9 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   clear.envMapIntensity = 0.5;
   const thin = glass.clone(); // в машине люди: стекло светлее, чтобы их было видно
   thin.opacity = 0.17;
+  const dark = glass.clone(); // тонировка в круг, лобовое полегче
+  dark.opacity = 0.86;
+  const pane = (o, id, on) => (o.tint && (id !== 'ws' || o.tint > 1) ? dark : on ? thin : glass);
   let dimK = 1;
   let seen = null; // изнутри стекло почти не видно
   const charD = new THREE.MeshStandardMaterial({
@@ -80,6 +84,11 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         open: !!c.open,
         flow: !!c.flow, // едет сама, ведёт её vehicles/traffic.js
         tag: c.tag || '',
+        kit: c.kit || '', // чья машина в погоне
+        color0: c.color,
+        tint: +(c.kit === 'sev' || c.kit === 'quiet'), // тонировка: 1 в круг, 2 с лобовым
+        tint0: +(c.kit === 'sev' || c.kit === 'quiet'),
+        tune: null, // что поставили в мастерской, см. tuning.js
         dirt: c.dirt ?? 0.75,
         snow: c.snow ?? 0.75,
         S,
@@ -99,11 +108,12 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         used: false,
         hp: 100,
         lost: new Set(),
+        flat: new Set(), // пробитые колёса
         K: null,
         segs: [],
       };
     for (let i = 0; i < 4; i++) {
-      const s = { ax: 0, az: 0, bx: 0, bz: 0, y0: -5, y1: 0, cam: false, car: o };
+      const s = { ax: 0, az: 0, bx: 0, bz: 0, y0: -5, y1: 0, cam: false, car: o, low: 0.55 };
       o.segs.push(s);
       world.segs.push(s);
     }
@@ -146,7 +156,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     const mine = cars.filter((o) => o.type === t),
       g = G(t),
       mats = [
-        carPaint('#fff', t === 'uaz' || t === 'med' ? { dirt: 0.1, snow: 0.35, wb: 1 } : { dirt: 0.75, snow: 0.75 }),
+        carPaint('#fff', SPECS[t].wb ? { dirt: 0.1, snow: 0.35, wb: 1 } : { dirt: 0.75, snow: 0.75 }),
         glassFar,
         det,
         lamp.off,
@@ -271,7 +281,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       mat = o.mat ||= carPaint(o.color, {
         dirt: o.dirt,
         snow: o.snow,
-        ...(o.tag === 'black' ? { roughness: 0.16 } : o.type === 'uaz' || o.type === 'med' ? { wb: 1 } : {}),
+        ...(o.tag === 'black' ? { roughness: 0.16 } : o.S.wb ? { wb: 1 } : {}),
       });
     if (env.value) {
       mat.envMap = env.value;
@@ -297,7 +307,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     if (o.dent) l.salon.scale.z = 0.9;
     l.lights = add(g.lights, o.wreck ? charI : o.tag === 'black' ? lamp.on : lamp.off);
     for (const q of g.panes) {
-      const e = add(q.geo, glass);
+      const e = add(q.geo, pane(o, q.id));
       e.renderOrder = 2;
       e.visible = !o.broken.has(q.id);
       l.panes[q.id] = e;
@@ -313,7 +323,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       e.scale.setScalar(big);
       h.position.set(x, y, z);
       if (s < 0) e.rotation.y = Math.PI;
-      h.userData = { front: x > 0, s, e, R: o.S.R * big };
+      h.userData = { front: x > 0, s, e, y, z, R: o.S.R * big };
       root.add(h);
       return h;
     });
@@ -325,7 +335,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     }
     l.paint.castShadow = true;
     o.live = l;
-    o.K ||= {
+    o.K0 ||= {
       name: 'за руль',
       seat: g.eye[1] - 1.76,
       back: g.eye[0] - 0.13,
@@ -334,9 +344,75 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       max: o.S.max || (o.type === 'lada' || o.type === 'wagon' ? 17 : 21),
       fast: o.S.fast || (o.type === 'audi' ? 29 : 25),
     };
+    o.K ||= { ...o.K0 };
+    if (o.tune) dress(o);
     place(o, true);
     pose(o, 1);
     scene.add(root);
+  }
+  // ── что поставили в мастерской ──
+  const glowT = (() => {
+    const [c, g] = canvas(128, 128), q = g.createRadialGradient(64, 64, 14, 64, 64, 64);
+    q.addColorStop(0, 'rgba(255,255,255,1)');
+    q.addColorStop(0.55, 'rgba(255,255,255,.55)');
+    q.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = q;
+    g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const kits = new Map();
+  function dress(o) {
+    const t = o.tune || read(''), l = o.live, S = o.S, dm = o.wreck ? charD : det;
+    o.color = t[0] ? HUE[t[0] - 1][1] : o.color0;
+    o.sus = RISE[t[2]];
+    o.camb = CAMB[t[7]];
+    o.tint = t[13] || o.tint0;
+    [o.boost] = POWER[t[15]];
+    o.hold = hold(t);
+    if (!o.wreck) paint(o, o.color);
+    if (!l) return;
+    o.K.max = o.K0.max * POWER[t[15]][1];
+    o.K.fast = o.K0.fast * POWER[t[15]][1];
+    if (!o.wreck) o.mat.color.set(o.color);
+    o.mat.roughness = [o.tag === 'black' ? 0.16 : 0.24, 0.82, 0.3, 0.04][t[1]];
+    o.mat.metalness = [0.1, 0.05, 0.72, 1][t[1]];
+    if (t[1] === 3 || (t[1] && !o.mat.userData.clean)) o.mat.userData.u.uDirt.value = Math.min(o.dirt, 0.12);
+    for (const m of l.kit || []) m.removeFromParent();
+    l.kit = [];
+    const put = (g, m, p = l.body) => {
+      const e = new THREE.Mesh(g, m);
+      p.add(e);
+      l.kit.push(e);
+      return e;
+    };
+    const kk = [o.type, ...t.slice(8, 13)].join();
+    if (!kits.has(kk)) kits.set(kk, bodyKit(S, t));
+    const kit = kits.get(kk);
+    if (kit.body) put(kit.body, o.mat).castShadow = true;
+    if (kit.detail) put(kit.detail, dm).castShadow = true;
+    if (t[14] && !o.wreck) { // неон под днищем
+      const m = new THREE.MeshBasicMaterial({
+          map: glowT,
+          color: NEON[t[14] - 1],
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+        }),
+        e = put(shadeG, m, l.root);
+      e.scale.set((S.f - S.r) * 1.3, 1, S.W * 3.6);
+      e.position.set((S.f + S.r) / 2, 0.045, 0);
+      e.renderOrder = 2;
+      l.neon = m;
+      m.opacity = 0.3 + 0.7 * (1 - dimK);
+    } else l.neon = null;
+    const own = t[3] || t[4] || t[5] || t[6];
+    for (const h of l.wheels) {
+      const u = h.userData;
+      u.e.geometry = own ? tunedWheel(S.R, t) : G(o.type).wheel;
+      u.wide = own ? [0, 0, 0.008, 0.02][t[3]] : 0; // широкие стоят чуть наружу
+    }
+    for (const [id, e] of Object.entries(l.panes)) if (seen !== o) e.material = pane(o, id, o.manned);
   }
   function demote(o) {
     if (!o.live || o.used) return;
@@ -380,12 +456,21 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       tz += x > 0 ? -0.045 : 0.045;
       tx += z > 0 ? 0.07 : -0.07;
     }
+    for (const i of o.flat) {
+      if (o.lost.has(i)) continue;
+      const [x, , z] = G(o.type).wheelsAt[i];
+      tz += x > 0 ? -0.018 : 0.018;
+      tx += z > 0 ? 0.028 : -0.028;
+    }
     o.live.body.rotation.set(o.lean + tx, 0, o.dive + tz);
-    o.live.body.position.y = o.lost.size ? -0.05 - o.lost.size * 0.03 : 0;
-    for (const w of o.live.wheels) {
+    o.live.body.position.y = (o.sus || 0) + (o.lost.size ? -0.05 - o.lost.size * 0.03 : 0) - o.flat.size * 0.012;
+    for (const [i, w] of o.live.wheels.entries()) {
       const u = w.userData;
+      w.position.y = u.y - (o.flat.has(i) ? u.R * 0.17 : 0); // сел на обод
       u.e.rotation.z -= ((o.v * dt) / u.R) * (u.s < 0 ? -1 : 1) * (dt < 0.2 ? 1 : 0);
       w.rotation.y = u.front ? -o.st * 0.5 : 0;
+      w.rotation.x = -u.s * (o.camb || 0);
+      w.position.z = u.z + u.s * (u.wide || 0);
     }
     o.live.wheel.rotation.x = o.st * 2.2;
   }
@@ -437,6 +522,46 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     api.hurt(o, 0.5, true);
     api.sound('glass', at);
     return true;
+  }
+  function puncture(o, i) {
+    promote(o);
+    o.flat.add(i);
+    o.used = true;
+    const [x, y, z] = G(o.type).wheelsAt[i], at = W(o, x, y, z * 1.1);
+    fx.burst(at, 12, { color: '#15161a', spread: [0.08, 0.08, 0.08], vel: [0, 0.8, 0], kick: 1.2, size: 0.014 });
+    api.sound('tyre', at);
+    if (o !== api.mine()) pose(o, 0.3);
+  }
+  // мигалку разбили: гаснет, колпаки осыпались, осталась полоса
+  function unlamp(o, dir) {
+    o.lampOut = true;
+    o.used = true;
+    const [lx, ly, lz, solo] = o.lamp, g = G(o.type);
+    if (!o.dent) {
+      o.dent = { paint: g.paint.clone(), detail: g.detail.clone() };
+      o.live.paint.geometry = o.dent.paint;
+      o.live.detail.geometry = o.dent.detail;
+    }
+    if (!solo) {
+      for (const q of [o.dent.paint, o.dent.detail]) {
+        const A = q.attributes.position.array, y0 = ly - 0.07;
+        for (let i = 0; i < A.length; i += 3) {
+          if (A[i + 1] > y0 && Math.abs(A[i] - lx) < 0.22) {
+            A[i + 1] = y0 + (A[i + 1] - y0) * (0.12 + 0.3 * Math.abs(Math.sin(A[i + 2] * 41 + A[i] * 67)));
+          }
+        }
+        q.attributes.position.needsUpdate = true;
+      }
+    }
+    for (const z of solo ? [lz] : [lz, -lz]) {
+      fx.burst(W(o, lx, ly, z), 26, {
+        color: '#3f6cff',
+        spread: [0.08, 0.05, 0.16],
+        vel: [dir.x * 1.6, 1.2, dir.z * 1.6],
+        kick: 1.3,
+      });
+    }
+    api.sound('glass', W(o, lx, ly, 0));
   }
   const api = { plow: () => 1, sound: () => {}, shake: () => {}, mine: () => null, hurt: () => {}, shadows: () => {} };
   function crash(o, u, z, nx, nz, imp) { // удар: местная точка и направление внутрь
@@ -523,6 +648,24 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       }
     }
   }
+  const pull = (o) => { // куда уводит: в сторону пробитого, передние сильнее
+    let k = 0;
+    for (const i of o.flat) {
+      const [x, , z] = G(o.type).wheelsAt[i];
+      k -= Math.sign(z) * (x > 0 ? 0.16 : 0.08);
+    }
+    return k ? k + Math.sin(performance.now() * 0.011) * 0.05 : 0;
+  };
+  const rims = (o) => {
+    const i = [...o.flat][Math.floor(Math.random() * o.flat.size)], [x, , z] = G(o.type).wheelsAt[i];
+    fx.burst(W(o, x, 0.03, z), 4, {
+      color: '#ffce7a',
+      spread: [0.03, 0.01, 0.03],
+      vel: [-o.vx * 0.2, 1.1, -o.vz * 0.2],
+      kick: 1.1,
+      size: 0.008,
+    });
+  };
   function step(o, dt, f, st, run, brake) {
     if (o.hp < 30) f *= 0.55;
     const mine = api.mine() === o || !!o.by?.law, K = o.K, s = Math.sin(o.a), c = Math.cos(o.a);
@@ -533,14 +676,20 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       if (Math.abs(k) > 0.03) vf -= 8 * k * dt;
     }
     if (mine) {
-      const max = run ? K.fast : K.max;
-      if (f > 0) vf += (vf < 0 ? 9 : vf < max ? 6.2 * (o.S.acc || 1) * (1 - 0.6 * (vf / max) ** 2) : -1.5) * f * dt;
-      else if (f < 0) vf = vf > 0.3 ? Math.max(0, vf + 10 * f * dt) : Math.max(-6, vf + 3.4 * f * dt);
+      const n = o.flat.size, max = (run ? K.fast : K.max) * (1 - 0.13 * n);
+      if (n) { // на спущенных тянет вбок и вязнет
+        vf -= Math.sign(vf) * Math.min(Math.abs(vf), 0.55 * n * dt);
+        if (Math.abs(vf) > 9 && Math.random() < dt * 9) rims(o);
+      }
+      if (f > 0) {
+        vf += (vf < 0 ? 9 : vf < max ? 6.2 * (o.S.acc || 1) * (o.boost || 1) * (1 - 0.6 * (vf / max) ** 2) : -1.5) * f *
+          dt;
+      } else if (f < 0) vf = vf > 0.3 ? Math.max(0, vf + 10 * f * dt) : Math.max(-6, vf + 3.4 * f * dt);
       else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.7 + Math.abs(vf) * 0.09) * dt);
       if (brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5.5 * dt);
       o.st += (st - o.st) * Math.min(1, dt * (st ? 4.5 : 7));
       const yaw = (-vf / (o.S.base || 2.5)) * Math.tan(o.st * lerp(0.6, 0.13, clamp(Math.abs(vf) / 24, 0, 1))) *
-        (brake ? 1.35 : 1);
+          (brake ? 1.35 : 1) + pull(o) * clamp(vf / 8, -1, 1);
       o.w += (yaw - o.w) * Math.min(1, dt * 9);
     } else {
       const d = Math.hypot(vf, vl), k = d ? Math.max(0, d - 4.2 * dt) / d : 0;
@@ -549,7 +698,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       o.w *= Math.exp(-dt * 3);
       if (Math.abs(o.w) < 0.02) o.w = 0;
     }
-    vl *= Math.exp(-dt * (mine ? (brake ? 0.8 : o.S.grip || 4.6) : 1.2));
+    vl *= Math.exp(-dt * (mine ? (brake ? 0.8 : (o.S.grip || 4.6) * (o.hold || 1)) : 1.2));
     o.vx = s * vf + c * vl;
     o.vz = c * vf - s * vl;
     const a0 = o.a;
@@ -600,6 +749,31 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         for (const w of o.live.wheels) w.userData.e.material = charD;
       }
     },
+    // t: строка из tuning.js. Машину с тюнингом всегда рисуем настоящей
+    tune(o, s) {
+      const t = read(s), k = write(t);
+      if (o.big || k === (o.tune ? write(o.tune) : '')) return;
+      o.tune = k ? t : null;
+      promote(o);
+      o.used = true;
+      dress(o);
+      pose(o, 1);
+    },
+    tuned: (o) => (o.tune ? write(o.tune) : ''),
+    // починить как новую, на том же месте
+    mend(o) {
+      if (o.live) scene.remove(o.live.root);
+      o.live = null;
+      o.dent = null;
+      o.hp = 100;
+      o.said = 0;
+      o.lost.clear();
+      o.broken.clear();
+      o.flat.clear();
+      o.lampOut = false;
+      if (o.mat) o.mat.userData.u.uChar.value = 0;
+      promote(o);
+    },
     renew(o) {
       if (o.live) {
         scene.remove(o.live.root);
@@ -622,6 +796,9 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       });
       o.lost.clear();
       o.broken.clear();
+      o.flat.clear();
+      o.lampOut = false;
+      o.slump = null;
       if (o.mat) o.mat.userData.u.uChar.value = 0;
       o.pos.copy(o.home);
       o.a = o.a0;
@@ -629,6 +806,10 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       paint(o, o.color);
       place(o);
       seat(o);
+      if (o.tune) {
+        promote(o);
+        o.used = true;
+      }
     },
     rest(o) {
       seat(o);
@@ -637,13 +818,14 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     // ночью отражения гаснут вместе с небом
     set dim(k) {
       dimK = k;
+      for (const o of cars) if (o.live?.neon) o.live.neon.opacity = 0.3 + 0.7 * (1 - k);
       for (const o of cars) if (o.mat) o.mat.envMapIntensity = o.mat.envMap ? k : 1;
       glass.envMapIntensity = thin.envMapIntensity = 1.7 * k;
     },
     set env(e) {
       env.value = e;
       for (const o of cars) if (o.mat) o.mat.envMap = e;
-      glass.envMap = thin.envMap = e;
+      glass.envMap = thin.envMap = dark.envMap = e;
     },
     // руль: возвращает скорость для камеры и звука
     drive(o, dt, f, st, run, p, brake) {
@@ -655,11 +837,15 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       if (!o.live || (o.manned === on && o.mannedAt === o.live)) return;
       o.manned = on;
       o.mannedAt = o.live;
-      if (seen !== o) { for (const e of Object.values(o.live.panes)) e.material = on ? thin : glass; }
+      if (seen !== o) { for (const [id, e] of Object.entries(o.live.panes)) e.material = pane(o, id, on); }
     },
     inside(o) {
       if (seen === o) return;
-      if (seen?.live) { for (const e of Object.values(seen.live.panes)) e.material = seen.manned ? thin : glass; }
+      if (seen?.live) {
+        for (const [id, e] of Object.entries(seen.live.panes)) {
+          e.material = pane(seen, id, seen.manned);
+        }
+      }
       if (o?.live) { for (const e of Object.values(o.live.panes)) e.material = clear; }
       seen = o;
     },
@@ -739,21 +925,36 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       return `${u > o.S.B - 0.1 ? 'f' : 'b'}${w < 0 ? 'l' : 'r'}`;
     },
     // кулак или бутылка: луч из точки, что задело
-    hit(from, dir, len, power = 1) {
+    // pierce: пуля или нож, протыкает шину
+    hit(from, dir, len, power = 1, pierce = false) {
       for (let d = 0.2; d < len; d += 0.07) {
         const x = from.x + dir.x * d, y = from.y + dir.y * d, z = from.z + dir.z * d;
         for (const o of cars) {
           if (Math.abs(o.pos.x - x) > 3 || Math.abs(o.pos.z - z) > 3) continue;
           if (!o.live) promote(o);
           const [u, w] = L(o, x, z), h = y - o.pos.y, S = o.S, g = G(o.type);
+          if (o.lamp && !o.lampOut && Math.abs(u - o.lamp[0]) < 0.2 && Math.abs(h - o.lamp[1]) < 0.17) {
+            if (Math.abs(Math.abs(w) - (o.lamp[3] ? Math.abs(o.lamp[2]) : 0.32)) < (o.lamp[3] ? 0.16 : 0.42)) {
+              unlamp(o, dir);
+              return { o, glass: true, lamp: true, at: new V3(x, y, z) };
+            }
+          }
+          if (pierce && h < S.R * 2.4) {
+            const i = g.wheelsAt.findIndex(([X, Y, Z, , k = 1], j) =>
+              !o.lost.has(j) && !o.flat.has(j) && Math.abs(w - Z) < 0.17 && Math.hypot(u - X, h - Y) < S.R * k * 0.98
+            );
+            if (i >= 0) {
+              puncture(o, i);
+              return { o, tyre: i, at: new V3(x, y, z) };
+            }
+          }
           if (u < S.r - 0.03 || u > S.f + 0.05 || Math.abs(w) > S.W + 0.02 || h < 0.25 || h > g.roof) continue;
           const s = Math.sin(o.a), c = Math.cos(o.a), nu = dir.x * s + dir.z * c, nw = -dir.x * c + dir.z * s;
           if (h > S.belt) {
             const b = g.panes.filter((q) =>
-              !o.broken.has(q.id) && Math.abs(q.c.x - u) < q.s.x / 2 + 0.1 && Math.abs(q.c.z - w) < q.s.z / 2 + 0.16
-            ).sort((p, q) =>
-              Math.hypot(p.c.x - u, p.c.z - w) - Math.hypot(q.c.x - u, q.c.z - w)
-            )[0];
+              Math.abs(q.c.x - u) < q.s.x / 2 + 0.1 && Math.abs(q.c.z - w) < q.s.z / 2 + 0.16
+            ).sort((p, q) => Math.hypot(p.c.x - u, p.c.z - w) - Math.hypot(q.c.x - u, q.c.z - w))[0];
+            if (b && o.broken.has(b.id)) continue; // стекла уже нет, летит дальше
             if (b) {
               smash(o, b.id, [dir.x * 1.5, 0.3, dir.z * 1.5]);
               return { o, glass: true, at: new V3(x, y, z) };
