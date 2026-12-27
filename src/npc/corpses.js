@@ -1,3 +1,4 @@
+import { cfg } from '../ui/settings.js';
 import * as THREE from 'three';
 import { clamp } from '../core/utils.js';
 import { rigid, twin } from '../world/terrain.js';
@@ -208,7 +209,7 @@ export function makeCorpses({ scene, world, life, medics, talk, audio, player, l
       const P = player();
       if ((tick -= dt) <= 0) {
         tick = 0.4;
-        // улёгся: милиция сразу становится телом, остальных ещё может спасти скорая
+        // улёгся: патруль сразу становится телом, остальных ещё может спасти скорая
         for (const f of life.folk.slice()) {
           if (
             f.dead && !f.rot && f.down && f.down.up < 0 && !f.med && !f.task && life.load?.f !== f &&
@@ -228,7 +229,7 @@ export function makeCorpses({ scene, world, life, medics, talk, audio, player, l
           for (const q of c.mats) q.m.color.copy(q.c).multiply(mix(q.flesh ? FRESH : CLOTH, c.rot, tint));
           c.body0.scale.z = c.z0 * (1 - 0.24 * clamp((c.rot - 110) / 170, 0, 1));
           const D = c.down, k = clamp((c.rot - 25) / 200, 0, 1), still = D.calm > 0.4 && k > 0;
-          c.stain.visible = still && c.g.visible;
+          c.stain.visible = still && cfg.gore > 0 && c.g.visible;
           if (still) {
             const x = (D.p[1].x + D.p[3].x + D.p[4].x) / 3, z = (D.p[1].z + D.p[3].z + D.p[4].z) / 3;
             if (Math.hypot(x - c.stain.position.x, z - c.stain.position.z) > 0.3) c.at = c.rot;

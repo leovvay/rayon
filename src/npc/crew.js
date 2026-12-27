@@ -402,7 +402,7 @@ export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
       n = Math.round(sum[0] + Math.random() * (sum[1] - sum[0]));
     const part = (i, ok) => {
         if (!ok) {
-          talk.over(f, 'Милиция! Грабят!');
+          talk.over(f, 'Патруль! Грабят!');
           api.crime('till', at, null);
           return;
         }

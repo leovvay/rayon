@@ -437,7 +437,7 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api }) 
           f,
           pick(
             o.kind === 'cat'
-              ? ['Ты что творишь, живодёр!', 'Кошку-то за что?!', 'Ирод! Я в милицию звоню!']
+              ? ['Ты что творишь, живодёр!', 'Кошку-то за что?!', 'Ирод! Я патруль зову!']
               : ['Живодёр! Собака чем виновата?', 'Не тронь пса, гад!', 'Совсем озверели…'],
           ),
         );
@@ -820,13 +820,7 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api }) 
       for (const o of all) if (o.st !== 'mad' && Math.hypot(o.pos.x - x, o.pos.z - z) < R) flee(o, x, z, 4);
     },
     blood(o) {
-      fx.burst(V(o.pos.x, o.pos.y + o.S.top * 0.5, o.pos.z), 8, {
-        color: '#7d1414',
-        spread: [0.05, 0.05, 0.05],
-        vel: [o.vel.x * 0.4, 0.8, o.vel.z * 0.4],
-        kick: 0.8,
-        size: 0.011,
-      });
+      api.gore(V(o.pos.x, o.pos.y + o.S.top * 0.5, o.pos.z), V(o.vel.x || 0.1, 0, o.vel.z));
     },
     update(dt, t) {
       const car = life.ride?.car && !life.seat ? life.ride : null;

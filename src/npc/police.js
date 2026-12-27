@@ -1,6 +1,6 @@
 import { clamp } from '../core/utils.js';
 
-// Розыск: свидетели звонят в 102, наряд приезжает на машине. Сначала двое, потом трое, четверо, дальше по две машины.
+// Розыск: свидетели зовут патруль, наряд приезжает на машине. Сначала двое, потом трое, четверо, дальше по две машины.
 // Скрылся с глаз и переждал: звёзды гаснут. Из воздуха никто не берётся: сколько село в машину, столько и вылезет.
 const HEAT = {
     gun: 0.8,
@@ -18,14 +18,26 @@ const HEAT = {
     till: 1.9,
     pee: 0.75,
   },
-  PETTY = { pee: 1, hit: 1, car: 1, steal: 1 }, // мелочь: важна, только если увидел мент
-  WAVES = [[2], [3], [4], [3, 3], [4, 4]];
+  PETTY = { pee: 1, hit: 1, car: 1, steal: 1 }, // мелочь: важна, только если увидел патрульный
+  WAVES = [[2], [3], [4], [3, 3], [4, 4]],
+  // кто приезжает: с каждым нарядом на ступень выше, но не выше, чем заработал звёздами
+  RANK = ['uaz', 'buh', 'sev', 'quiet', 'army', 'tigr'],
+  TOP = [0, 0, 1, 2, 3, 5],
+  LOW = [0, 0, 0, 1, 2, 3],
+  UNIT = { sev: 'sev', quiet: 'quiet', army: 'mil', tigr: 'mil' },
+  RAM = {
+    buh: 'буханка тебя сбила',
+    sev: 'семёрка тебя сбила',
+    quiet: 'тебя сбил Отдел тишины',
+    army: 'военные тебя сбили',
+    tigr: 'броневик тебя сбил',
+  };
 export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
   const car = autos.cars.find((o) => o.tag === 'uaz'),
     G = (g) => life.folk.filter((f) => f.o.gear === g),
     cops = G('cop').filter((f) => !f.o.riot && !f.o.wave),
-    riot = G('cop').filter((f) => f.o.riot || f.o.wave),
-    tih = G('tih'),
+    riot = life.folk.filter((f) => f.o.riot || f.o.wave), // все, кого привозят
+    tih = G('tih').filter((f) => !f.o.wave),
     TAG = { law: 1 },
     A = api.p;
   const unit = (car, main = false) => ({
@@ -44,7 +56,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       off: null, // куда уезжать
     }),
     M = unit(car, true),
-    U = [M, ...autos.cars.filter((o) => o.tag === 'ment').map((o) => unit(o))];
+    U = [M, ...autos.cars.filter((o) => o.tag === 'patrol').map((o) => unit(o))];
   M.crew = cops.filter((f) => f.stand && Math.hypot(f.stand.x - car.home.x, f.stand.z - car.home.z) < 8);
   let heat = 0,
     unseen = 0,
@@ -54,7 +66,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
     tick = 0,
     last = { x: 0, z: 0 };
   const calls = [];
-  let waveT = 0, sent = 0, calm = 0, quiet = 0, rung = 0;
+  let rank = 0, waveT = 0, sent = 0, calm = 0, quiet = 0, rung = 0;
   let tour = null, tourT = 45; // патруль: точки объезда и когда выезжать
   const mode = () => api.mode?.() ?? 1,
     MORE = [0, 1, 3, 4, 5, 7]; // сколько нарядов пришлют за столько звёзд
@@ -189,6 +201,9 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
     get state() {
       return M.st;
     },
+    get rank() {
+      return RANK[rank];
+    },
     get wave() {
       return sent;
     },
@@ -197,7 +212,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
     cops,
     riot,
     tih,
-    // преступление: видит милиция, сразу; видят люди, звонят; никто не видел, ничего не было
+    // преступление: видит патруль, сразу; видят люди, звонят; никто не видел, ничего не было
     crime(kind, at, victim = null) {
       if (!api.live() || !mode() || victim?.o?.undead) return;
       if (clock < quiet && kind !== 'cop' && kind !== 'gun' && kind !== 'boom') return;
@@ -237,7 +252,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
         () =>
           !w.down && talk.over(
             w,
-            ['Алло, милиция?', 'Сто два? Тут бандит!', 'Всё, звоню участковому!'][Math.floor(Math.random() * 3)],
+            ['Алло, патруль?', 'Дежурный? Тут бандит!', 'Всё, звоню в патруль!'][Math.floor(Math.random() * 3)],
           ),
         1300,
       );
@@ -257,6 +272,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       calls.length = 0;
       bustT = 0;
       sent = 0;
+      rank = 0;
       calm = 0;
       rung = 0;
     },
@@ -272,6 +288,18 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       law.clear(true);
       for (const u of U) if (!u.main) vanish(u);
       park();
+    },
+    // убили прямо в машине: водитель упал на руль, остальные выскакивают
+    lost(o, who, k) {
+      const u = U.find((q) => q.car === o), f = u?.crew.find((q) => q.gone && q.o === who);
+      if (!f) return false;
+      u.crew = u.crew.filter((q) => q !== f);
+      if (!k || !u.crew.length) {
+        o.vx *= 0.6;
+        o.vz *= 0.6;
+        unload(u);
+      }
+      return true;
     },
     // кто сейчас в машине
     aboard: (o) => {
@@ -342,8 +370,11 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
     },
   };
   // кто может сесть в машину: свободные, а павшие только когда уже стали телом
-  const spare = (rough) =>
-    riot.filter((f) => f.gone && !f.med && life.load?.f !== f && !U.some((u) => u.st !== 'idle' && u.crew.includes(f)))
+  const spare = (rough, unit) =>
+    riot.filter((f) =>
+      f.o.unit === unit && f.gone && !f.med && life.load?.f !== f &&
+      !U.some((u) => u.st !== 'idle' && u.crew.includes(f))
+    )
       .sort((a, b) => ((a.o.riot | 0) - (b.o.riot | 0)) * (rough ? -1 : 1));
   // дорога, откуда выезжать: далеко, из виду
   const road = () => {
@@ -380,9 +411,14 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       return;
     }
     let went = 0;
-    for (const n of plan) {
+    const was = rank;
+    rank = clamp(rank + 1, LOW[stars()], TOP[stars()]);
+    if (was > rank) rank = Math.min(was, TOP[stars()]);
+    for (const [i, n] of plan.entries()) {
+      const kit = RANK[Math.max(0, rank - i)], idle = (u) => u.st === 'idle' && life.ride !== u.car;
       // машина: свободная, а если таких нет, брошенная подальше
-      const u = U.find((u) => u.st === 'idle' && life.ride !== u.car) ||
+      const u = U.find((u) => idle(u) && u.car.kit === kit) || U.find((u) => idle(u) && !UNIT[u.car.kit]) ||
+        U.find(idle) ||
         U.filter((u) =>
           !u.main && u.st === 'foot' && life.ride !== u.car && !on(u).some((f) => !f.down) &&
           dist(u.car.pos, A) > (api.behind(u.car.pos) ? 9 : 45)
@@ -390,16 +426,17 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
       const k = u && road();
       if (!k) break;
       if (u.st !== 'idle') vanish(u);
-      const L = spare(sent > 2).slice(0, n);
+      const own = spare(sent > 2, UNIT[u.car.kit]);
+      const L = (own.length ? own : spare(sent > 2)).slice(0, n);
       if (!L.length) break;
       for (const f of L) hide(f);
       u.crew = L;
       start(u, k);
+      if (!went && kit !== 'uaz' && u.car.kit === kit && kit !== RANK[was]) api.news(kit);
       went++;
     }
     if (!went) return;
     sent++;
-    if (sent === 3) api.news('riot');
     audio.hit('radio', A);
   }
   function clear(a, b) {
@@ -694,7 +731,7 @@ export function makeLaw({ autos, life, world, nav, talk, audio, say, api }) {
         u = dx * s + dz * c,
         k = -dx * c + dz * s;
       if (Math.abs(k) < car.S.W + 0.25 && u > 0 && u < car.S.f + 0.6 && Math.abs(A.y - car.pos.y) < 1.4) {
-        api.floor(s * car.v * 0.9, c * car.v * 0.9, 'К601 тебя сбил');
+        api.floor(s * car.v * 0.9, c * car.v * 0.9, RAM[car.kit] || 'бобик тебя сбил');
       }
     }
   }

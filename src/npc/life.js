@@ -473,6 +473,7 @@ export async function makeLife(
           autos.smash(o, 'fl');
           return;
         }
+        api.emptied?.(o);
         autos.enter(o);
         life.ride = o;
         api.p.copy(o.pos);
@@ -586,6 +587,7 @@ export async function makeLife(
       }
       if (!o.by && f > 0.5 && Math.abs(o.v || 0) < 1) {
         life.seat = 0;
+        api.emptied?.(o);
         autos.enter(o);
         api.say('ты за рулём');
       }
@@ -800,7 +802,7 @@ export async function makeLife(
           gunman: 'смотреть стволы',
           kid: 'поговорить с малым',
           ded: 'поговорить с дедом',
-          cop: 'к милиционеру',
+          cop: 'к патрульному',
           tih: 'к мужику в маске',
           medic: 'подлечиться',
         })[kindOf(f)] || 'поговорить',
@@ -1083,6 +1085,7 @@ export async function makeLife(
     f.down = rag.begin({ g: f.g, head: f.head, arms: f.arms, el: f.el, l: f.l, kn: f.kn }, vx, up, vz, how);
     f.down.hold = 2.4 + Math.min(4, v * 0.28);
     f.hits = (f.hits || 0) + 1;
+    if (fresh && (how === 'boom' || (how === 'car' && v > 5))) life.bleed?.(f, vx, vz);
     if (how === 'boom' ? v > 3.2 : how === 'car' ? v > 7.5 : f.hits % 4 === 0) kill(f);
     f.c[0] = 1e6;
     f.c[2] = 0;
@@ -1104,6 +1107,7 @@ export async function makeLife(
     f.dead = 1;
     f.down.limp = 1;
     life.kill1?.(f);
+    life.bleed?.(f);
     f.down.hold = 1e9;
   }; // сам уже не встанет: мирного может откачать скорая, остальные так и лежат
   function fallen(f, dt) {
