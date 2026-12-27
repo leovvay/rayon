@@ -52,21 +52,24 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       ) return;
       put(x, z, a + (r() < 0.5 ? Math.PI : 0) + r.range(-0.04, 0.04), r.pick(TYPES), r.pick(HUES));
     };
-  if (mainAt && drive.length) { // «Октавия» бати у подъезда, дальше по тому же проезду
-    const t = [
-        mainAt.o.x + mainAt.n.x * 10 + mainAt.u.x * EXTRA.dad,
-        mainAt.o.z + mainAt.n.z * 10 + mainAt.u.z * EXTRA.dad,
-      ],
-      q = drive.slice().sort((a, b) => Math.hypot(a.x - t[0], a.z - t[1]) - Math.hypot(b.x - t[0], b.z - t[1]))[0],
-      k = 1.5 / q.f[0];
-    put(
-      q.x + (q.f[1] - q.x) * k,
-      q.z + (q.f[2] - q.z) * k,
-      q.a + (Math.sin(q.a) > 0 ? Math.PI : 0),
-      'octavia',
-      EXTRA.dadColor,
-      { tag: 'dad', open: true, dirt: 0.25, snow: 0.45 },
-    );
+  const row = D.buildings.find((b) => b.id === EXTRA.garageId)?.p;
+  if (row) { // «Октавия» бати у ворот родительского гаража, рядом Porsche: носом к стоянке
+    const [b, a] = row, l = len(a, b), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], n = [-u[1], u[0]];
+    for (
+      const [at, type, color, o] of [
+        [EXTRA.dad, 'octavia', EXTRA.dadColor, { tag: 'dad', open: true, dirt: 0.25, snow: 0.45 }],
+        [EXTRA.p911, 'p911', '#b3140f', { tag: 'p911', open: true, dirt: 0.08, snow: 0.3 }],
+      ]
+    ) {
+      put(
+        a[0] + u[0] * at[0] + n[0] * at[1],
+        a[1] + u[1] * at[0] + n[1] * at[1],
+        Math.atan2(n[0], n[1]) - Math.PI / 2,
+        type,
+        color,
+        o,
+      );
+    }
   }
   for (const [x, z, a, k, c] of EXTRA.cars) {
     put(
@@ -85,7 +88,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       L.forEach((c, i) => {
         if (!c) return;
         const s = 2.4 + i * 2.75, x = a[0] + u[0] * s + u[1] * 2.7, z = a[1] + u[1] * s - u[0] * 2.7;
-        if (s < l - 1) put(x, z, Math.atan2(u[0], u[1]) + r.range(-0.05, 0.05), c[0], c[1]);
+        if (s < l - 1) put(x, z, Math.atan2(u[0], u[1]) + r.range(-0.05, 0.05), c[0], c[1], c[2]);
       });
     }
   }
@@ -137,20 +140,37 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
     };
     list.push({ x: 5000 + i * 9, z: 5100, a: 0, y: 0, dirt: 0.6, snow: 0.3, flow: true, ...o });
   }
+  // ещё наряды: ждут за картой, пока не позовут
+  for (let i = 0; i < (touch ? 3 : 4); i++) {
+    list.push({
+      x: 5000,
+      z: 5030 + i * 30,
+      a: 0,
+      y: 0,
+      type: 'uaz',
+      color: '#f1f5fb',
+      tag: 'ment',
+      dirt: 0.12,
+      snow: 0.35,
+    });
+  }
   const fx = makeFx(scene, world),
     autos = makeAutos({ scene, world, fx, list, thaw: (...a) => G.thaw(...a), near: touch ? 7 : 12 }),
     blackCar = autos.cars[0];
   autos.cars.forEach((o) => {
     if (o.tag === 'audi') o.name = 'Audi';
     if (o.tag === 'dad') o.name = 'Октавию';
+    if (o.type === 'p911') o.name = 'Porsche 911';
+    if (o.type === 'skyline') o.name = 'Скайлайн';
+    if (o.type === 'rally') o.name = 'раллийную тачку';
     if (o.type === 'tractor') o.name = 'трактор';
     if (o.tag === 'uaz') o.name = 'УАЗ К601';
+    if (o.tag === 'ment') o.name = 'милицейский УАЗ';
     if (o.tag === 'med') o.name = 'скорую';
   });
   // маячки: два синих огня по очереди
-  const beaconOf = (tag, ux, uy, uz) => {
-      const o = autos.cars.find((q) => q.tag === tag),
-        [c, g] = canvas(64),
+  const beaconOf = (o, ux, uy, uz) => {
+      const [c, g] = canvas(64),
         q = g.createRadialGradient(32, 32, 1, 32, 32, 32);
       q.addColorStop(0, 'rgba(190,215,255,1)');
       q.addColorStop(0.18, 'rgba(60,110,255,.85)');
@@ -173,7 +193,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
         scene.add(rigid(s));
         return s;
       });
-      o.beam = tag === 'uaz' ? 1 : 0;
+      o.beam = o.tag === 'uaz' ? 1 : 0;
       return (t) => {
         const far = !o.beam || o.wreck || o.burning ||
             Math.hypot(cam.position.x - o.pos.x, cam.position.z - o.pos.z) > 150,
@@ -185,6 +205,8 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
         }
       };
     },
-    beacons = [beaconOf('uaz', 0.3, 2.08, 0.4), beaconOf('med', 0.5, 2.5, 0.42)];
+    beacons = autos.cars.filter((o) => ['uaz', 'ment', 'med'].includes(o.tag)).map((o) =>
+      o.tag === 'med' ? beaconOf(o, 0.5, 2.5, 0.42) : beaconOf(o, 0.3, 2.08, 0.4)
+    );
   return { autos, beacons, blackCar, carP, fx, lotG, r };
 }

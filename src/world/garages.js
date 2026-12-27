@@ -109,32 +109,53 @@ const door4 = () =>
   leaves('#7b8589', (g, r, W, H) => {
     g.fillStyle = 'rgba(120,136,132,.55)';
     g.fillRect(8, H * 0.52, W - 16, H * 0.46);
-    const x = 52, y = 34, s = 78;
-    g.save();
-    g.translate(x, y);
-    g.rotate(0.03);
-    g.fillStyle = '#c9ccc8';
-    g.fillRect(0, 0, s, s * 1.15);
-    g.strokeStyle = '#3b4146';
-    g.lineWidth = 4;
-    g.strokeRect(8, 8, s - 16, s * 1.15 - 16);
-    g.lineWidth = 3.5;
-    g.beginPath();
-    g.arc(s / 2, 32, 12, 0, 7);
-    g.moveTo(s / 2, 44);
-    g.lineTo(s / 2, 66);
-    g.moveTo(24, 52);
-    g.lineTo(54, 50);
-    g.moveTo(s / 2, 66);
-    g.lineTo(28, 80);
-    g.moveTo(s / 2, 66);
-    g.lineTo(52, 80);
-    g.stroke();
-    g.fillStyle = '#3b4146';
-    g.fillRect(33, 29, 4, 4);
-    g.fillRect(42, 29, 4, 4);
-    g.restore();
   }, 14);
+// три выгоревших листка на воротах родителей, как на панораме; что на них, с дороги не прочесть, текст со слов хозяина
+function notes() {
+  const [c, g] = canvas(640, 300), r = rng(31);
+  const sheet = (x, y, w, h, a, bg, f) => {
+    g.save();
+    g.translate(x + w / 2, y + h / 2);
+    g.rotate(a);
+    g.fillStyle = bg;
+    g.fillRect(-w / 2, -h / 2, w, h);
+    f(w, h);
+    for (let i = 0; i < 40; i++) {
+      g.globalAlpha = r.range(0.05, 0.22);
+      g.fillStyle = r.pick(['#6b5a3c', '#ffffff', '#7a6a52']);
+      g.beginPath();
+      g.ellipse(r.range(-w / 2, w / 2), r.range(-h / 2, h / 2), r.range(1, 9), r.range(1, 14), 0, 0, 7);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    g.restore();
+  };
+  const words = (L, s, col) => {
+    g.fillStyle = col;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `800 ${s}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
+    L.forEach((t, i) => g.fillText(t, 0, (i - (L.length - 1) / 2) * s * 1.12, 190));
+  };
+  sheet(12, 30, 176, 236, 0.03, '#d9d8cd', () => { // «остановка запрещена», распечатка
+    g.lineWidth = 16;
+    g.fillStyle = '#3d5a94';
+    g.strokeStyle = '#a8382f';
+    g.beginPath();
+    g.arc(0, 0, 66, 0, 7);
+    g.fill();
+    g.stroke();
+    for (const s of [1, -1]) {
+      g.beginPath();
+      g.moveTo(-46 * s, -46);
+      g.lineTo(46 * s, 46);
+      g.stroke();
+    }
+  });
+  sheet(216, 22, 208, 240, -0.02, '#e0dccb', () => words(['МАШИНЫ', 'НЕ', 'СТАВИТЬ'], 50, '#8e2a22'));
+  sheet(452, 34, 176, 230, 0.025, '#d5d6cf', () => words(['ВЫЕЗД', 'ИЗ ГАРАЖА'], 38, '#33383c'));
+  return tex(c, { repeat: false });
+}
 function brick() {
   const [c, g] = canvas(256, 256), r = rng(21);
   g.fillStyle = '#4d483c';
@@ -203,6 +224,11 @@ export function buildGarages(scene, ring, M, world) {
       new THREE.MeshStandardMaterial({ map: f(), roughness: 0.6, metalness: 0.25 }),
     );
   }
+  mesh(
+    new THREE.PlaneGeometry(0.75, 0.35).translate(16.35, 1.93, -0.045),
+    new THREE.MeshStandardMaterial({ map: notes(), roughness: 0.9, transparent: true, alphaTest: 0.3 }),
+    false,
+  );
   const G = [
     box(L - x0 + 0.35, 0.16, D + 0.5, (L + x0) / 2, H + 0.08, -D / 2 + 0.02, '#2d2c2b'),
     box(L - x0 + 0.4, 0.05, 0.1, (L + x0) / 2, H + 0.17, 0.24, '#8b8d8e'),
