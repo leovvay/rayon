@@ -3,7 +3,8 @@
 // – фразу, на которую никто не ссылается, может забрать сборщик мусора вместе с событиями;
 // – после блокировки телефона и смены вкладки голос остаётся на паузе, его надо будить касанием.
 const MALE = /yuri|юрий|pavel|павел|dmitr|дмитр|maxim|максим|aleksandr|александр|male\b/i;
-const GAP = 90; // пауза после обрыва, мс
+// пауза после обрыва, мс: телефону нужно больше, иначе новую фразу он глотает
+const GAP = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 220 : 90;
 const WAIT = 2600; // сколько ждём, что фраза зазвучит
 
 export function makeSpeech(allowed) {
@@ -22,10 +23,19 @@ export function makeSpeech(allowed) {
     try {
       find();
       speechSynthesis.resume();
-      if (live || speechSynthesis.speaking) return;
+      if (live?.began) return;
+      // фраза началась без касания, и телефон её не пустил: разрешаем голос сейчас и говорим её заново
+      const lost = queued?.first ? queued : live;
+      live = queued = null;
+      clearTimeout(timer);
+      if (lost || speechSynthesis.speaking) speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(' ');
       u.volume = 0;
       speechSynthesis.speak(u);
+      if (lost && performance.now() - lost.at < 3000) {
+        const q = live = { ...lost, again: false };
+        timer = setTimeout(() => live === q && start(q), GAP);
+      }
     } catch { /* голоса нет */ }
   };
   const arm = () => {
@@ -73,6 +83,7 @@ export function makeSpeech(allowed) {
   const miss = (q) => {
     live = null;
     speechSynthesis.cancel();
+    arm(); // вдруг голос всё ещё заперт: откроем следующим касанием
     // один раз пробуем заново, потом говорим своим голосом; долго не молчим
     if (!q.again && q.first) {
       q.again = true;
