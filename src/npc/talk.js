@@ -11,13 +11,13 @@ export const kindOf = (f) => {
   if (o.med) return 'medic';
   if (o.kind) return o.kind;
   if (f.kiosk) return 'kiosk';
-  if (f.stand?.shop) return 'clerk';
+  if (f.stand?.shop) return f.stand.shop === 'guns' ? 'gunman' : 'clerk';
   if (o.kid) return 'kid';
   const F = FACES[o.face] || {};
   if (F.m === 0) return F.old > 0.6 ? 'baba' : 'woman';
   return F.old > 0.6 ? 'ded' : 'man';
 };
-export const tough = (f) => ['man', 'ded', 'cop', 'tih', 'gop', 'alk'].includes(kindOf(f));
+export const tough = (f) => ['man', 'ded', 'cop', 'tih', 'gop', 'alk', 'gunman'].includes(kindOf(f));
 
 export const SWEAR = [
   'Э, сука, иди сюда!',
@@ -933,6 +933,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     mama: [0, 1.08, 1.08, 215, 1.1, 0.03, 0],
     vosp: [0, 0.96, 1.02, 200, 1.06, 0.05, 0],
     man: [1, 0.95, 1.02, 112, 0.9, 0.12, 0],
+    gunman: [1, 0.7, 0.92, 92, 0.83, 0.45, 0],
     cop: [1, 0.78, 0.98, 98, 0.84, 0.2, 0],
     tih: [1, 0.88, 0.94, 105, 0.87, 0.1, 0],
     medic: [1, 1, 1.05, 118, 0.92, 0.06, 0],

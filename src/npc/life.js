@@ -846,6 +846,7 @@ export function makeLife(
           vosp: 'к воспитательнице',
           baba: 'поговорить с бабкой',
           clerk: 'к прилавку',
+          gunman: 'смотреть стволы',
           kid: 'поговорить с малым',
           ded: 'поговорить с дедом',
           cop: 'к милиционеру',
@@ -853,7 +854,13 @@ export function makeLife(
           medic: 'подлечиться',
         })[kindOf(f)] || 'поговорить',
       test: () => !!api.talk && !f.gone && !f.down && !f.mood && f.g.visible && (!f.task || !!f.o.med),
-      act: () => (life.crew?.canRob(f) ? life.crew.rob(f) : f.o.med ? api.heal?.(f) : api.talk.open(f)),
+      act: () => (life.crew?.canRob(f)
+        ? life.crew.rob(f)
+        : f.o.med
+        ? api.heal?.(f)
+        : f.stand?.shop === 'guns'
+        ? api.armory?.(f)
+        : api.talk.open(f)),
     });
   }
   function gaze(f, dt, dx, dz, D, same) {

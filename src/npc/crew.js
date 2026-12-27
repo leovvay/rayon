@@ -438,7 +438,8 @@ export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
     cash,
     armed,
     tgt,
-    canRob: (f) => armed() && tgt(f) && !f.o.kid && !f.o.gear && !f.o.med && !f.o.pram && !f.task,
+    canRob: (f) =>
+      armed() && tgt(f) && f.stand?.shop !== 'guns' && !f.o.kid && !f.o.gear && !f.o.med && !f.o.pram && !f.task,
     update(dt, t) {
       for (const f of life.folk) {
         if (f.gone || f.down || !f.g.visible) {
