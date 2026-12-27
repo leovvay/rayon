@@ -267,6 +267,24 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
       }
       if (f) stain(f, at, dir, r.range(0.2, 0.29) * (0.7 + 0.3 * k) * M ** 0.4);
     },
+    // толчок из раны вдоль d
+    spurt(at, d, k = 1) {
+      if (!on()) return;
+      fx.burst(at, Math.round(7 * k) + 2, {
+        color: '#6a0a0a',
+        spread: [0.02, 0.02, 0.02],
+        vel: [d.x * 2.4 * k, d.y * 2.4 * k + 0.4, d.z * 2.4 * k],
+        kick: 0.35,
+        size: 0.011,
+      });
+      floor(
+        r() < 0.5 ? DROP : SPOT,
+        at.x + d.x * 0.5 + r.range(-0.2, 0.2),
+        at.y,
+        at.z + d.z * 0.5 + r.range(-0.2, 0.2),
+        r.range(0.1, 0.24),
+      );
+    },
     // капнуло под ноги
     drip(p, s = 1) {
       if (on()) floor(DROP, p.x + r.range(-0.12, 0.12), p.y + 0.3, p.z + r.range(-0.12, 0.12), r.range(0.05, 0.13) * s);

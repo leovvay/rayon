@@ -837,6 +837,7 @@ Object.assign(GUN, {
 export const HURT = { head: 2.6, body: 1, arm: 0.5, leg: 0.6 };
 export const part = (k, side) => (k > 0.835 ? 'head' : k < 0.47 ? 'leg' : side > 0.17 ? 'arm' : 'body');
 // стреляет ли то, что в руке: всё, кроме кулаков, холодного и бросаемого
+export const CHOP = 21; // мачете: не ствол, но в карманах стоит среди оружия
 export const shoots = (m) => m > 6 && !!GUN[m] && !GUN[m].toss;
 export const ARMS = Object.keys(GUN).map(Number);
 // один материал на всё: по цвету вершины отличаем дерево и пластик от стали, царапины и волокна рисует шейдер

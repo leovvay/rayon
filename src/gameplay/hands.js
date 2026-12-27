@@ -4,8 +4,10 @@ import { box, canvas, clamp, loft, merge, paint, rng, rod, tex } from '../core/u
 import { fpArm } from '../characters/hero.js';
 import { across, BATGAP, fistQ, jab, SEAT, seat, swingBat } from '../characters/grip.js';
 import { SWEAR, tough } from '../npc/talk.js';
-import { ARMS, GUN, HURT, part, shoots } from './arsenal.js';
+import { ARMS, CHOP, GUN, HURT, part, shoots } from './arsenal.js';
 import { makeCharges } from './charges.js';
+import { makeHeads } from './heads.js';
+import { makeLimbs } from './limbs.js';
 import { CAN, makeGraffiti, paintModel, paints } from './graffiti.js';
 
 // Руки: кулак, бутылки, спички. Всё, что летит, считается честно: стены, потолок, машины, люди.
@@ -21,8 +23,10 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
     ...ARMS.map((k) => GUN[k].name),
     'баллон',
     'маркер',
+    'мачете',
   ],
-  SLOTS = [null, null, 7, 5, 4, 6, 1, 3, 2, 0, null, null, null, null, null],
+  // 0-14 под рукой, 15-19 в рюкзаке
+  SLOTS = [null, CHOP, 7, 5, 4, 6, 1, 3, 2, 0, null, null, null, null, null, 19, 20, null, null, null],
   APPLE = 9; // яблоко летит как бутылка, но с этим номером
 const bottleGeo = () =>
   new THREE.LatheGeometry(
@@ -35,6 +39,11 @@ const bottleGeo = () =>
 const COL = ['#3f6b3a', '#6b3d18', '#5d7f86', '#6b3d18'];
 
 export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops, api, places }) {
+  let heads = null, limbs = null; // отлетевшие головы, руки и ноги
+  const headless = (q) => {
+    const f = q.o.slump?.find((s) => s.k === q.k);
+    if (f) heads.off(f, q.dir, () => !!f.box.parent);
+  };
   let boomer = null,
     charges = null,
     loose = null,
@@ -258,6 +267,54 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     }
     return merge(L);
   })();
+  // мачете: длинный клинок, к концу шире, лезвие светлее, ручка с тремя заклёпками
+  const chopG = (() => {
+    const q = new THREE.Shape();
+    q.moveTo(-0.016, 0);
+    q.lineTo(-0.017, 0.2);
+    q.quadraticCurveTo(-0.019, 0.33, -0.018, 0.385);
+    q.quadraticCurveTo(-0.004, 0.432, 0.02, 0.424);
+    q.quadraticCurveTo(0.043, 0.4, 0.041, 0.345);
+    q.quadraticCurveTo(0.03, 0.2, 0.02, 0.05);
+    q.lineTo(0.018, 0);
+    q.closePath();
+    const b = new THREE.ExtrudeGeometry(q, {
+      depth: 0.0012,
+      bevelEnabled: true,
+      bevelThickness: 0.0012,
+      bevelSize: 0.006,
+      bevelOffset: -0.006,
+      bevelSegments: 2,
+      curveSegments: 16,
+    }).translate(0, 0.004, -0.0006);
+    paint(b, '#6d7275');
+    const p = b.attributes.position, c = b.attributes.color;
+    for (let i = 0; i < p.count; i++) { // заточка блестит, у обуха ржавые пятна
+      const x = p.getX(i), y = p.getY(i), edge = x > 0.018 + Math.min(1, y / 0.34) * 0.016 ? 1.75 : 1;
+      const rust = Math.sin(y * 61 + x * 90) * Math.sin(y * 23) > 0.55 ? 0.7 : 1;
+      c.setXYZ(i, c.getX(i) * edge, c.getY(i) * edge * rust, c.getZ(i) * edge * rust * rust);
+    }
+    const w = loft(
+        [[-0.128, 0.019, 0.0105], [-0.118, 0.022, 0.012], [-0.098, 0.0165, 0.0115], [-0.05, 0.0175, 0.012], [
+          -0.012,
+          0.0165,
+          0.011,
+        ], [0.004, 0.019, 0.0115]],
+        14,
+        0.4,
+        3,
+      ),
+      L = [b, paint(w, '#23201d')];
+    for (const y of [-0.02, -0.06, -0.1]) {
+      L.push(
+        paint(
+          new THREE.CylinderGeometry(0.0032, 0.0032, 0.0255, 10).rotateX(Math.PI / 2).translate(0, y, 0),
+          '#b8a25c',
+        ),
+      );
+    }
+    return merge(L);
+  })();
   const batG = merge([
     paint(
       new THREE.LatheGeometry(
@@ -365,6 +422,12 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   );
   knife.frustumCulled = false;
   knife.visible = false;
+  const chop = new THREE.Mesh(
+    chopG,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.4, envMapIntensity: 0.8 }),
+  );
+  chop.frustumCulled = false;
+  chop.visible = false;
   mol.traverse((o) => {
     o.frustumCulled = false;
   });
@@ -440,7 +503,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     q = new THREE.Quaternion(),
     up = V(0, 1, 0);
   let ap = false;
-  const cans = {}, wideOf = (m) => m === 1 || m === 4 || (m > 15 && m !== 20);
+  const cans = {}, wideOf = (m) => m === 1 || m === 4 || (m > 15 && m < 20);
   let paintD = 2, nodT = 0;
   const have1 = () => (ap ? bag.apple | 0 : n);
   const show = () => {
@@ -453,6 +516,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         ? ` ${bag.molotov}`
         : GUN[mode]?.toss
         ? ` ${A[mode].ammo}` + (mode === 17 && charges?.placed ? `, стоит ${charges.placed}` : '')
+        : mode === CHOP
+        ? ''
         : paints(mode)
         ? `: ${graf.cap(mode).t}`
         : mode > 6
@@ -487,7 +552,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (q.slice(0, 7).join() === '0,5,6,1,4,2,3') {
         const own = ARMS.filter((k) => k !== 7 && A[k].own).sort((a, b) => !!GUN[b].long - !!GUN[a].long),
           rest = q.slice(7).filter((v) => typeof v === 'string'),
-          L = [null, null, 7, 5, 4, 6, 1, 3, 2, 0, null, null, null, null, null];
+          L = [null, CHOP, 7, 5, 4, 6, 1, 3, 2, 0, null, null, null, null, null, 19, 20, null, null, null];
         for (const v of [...own, ...rest]) {
           const e = L.indexOf(null);
           if (e >= 0) L[e] = v;
@@ -497,15 +562,19 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     }
   } catch { /* хранилища нет */ }
   try {
-    if (localStorage.getItem('rayon.paintslot') !== '2') { // карманы полны: вместо кулаков, они и так всегда с собой
-      localStorage.setItem('rayon.paintslot', '2');
-      for (const k of [19, 20]) {
-        if (SLOTS.includes(k)) continue;
-        let e = SLOTS.indexOf(null, 9);
-        if (e < 0) e = SLOTS.indexOf(null);
-        if (e < 0) e = SLOTS.indexOf(0);
-        if (e >= 0) SLOTS[e] = k;
-      }
+    // баллон и маркер живут в рюкзаке: карманы остаются стволам
+    if (localStorage.getItem('rayon.paintslot') !== '3') {
+      localStorage.setItem('rayon.paintslot', '3');
+      SLOTS.forEach((v, i) => (v === 19 || v === 20) && (SLOTS[i] = null));
+      SLOTS[15] = 19;
+      SLOTS[16] = 20;
+      if (!SLOTS.includes(0)) SLOTS[Math.max(9, SLOTS.indexOf(null))] ??= 0;
+      keepSlots();
+    }
+    if (localStorage.getItem('rayon.chopslot') !== '1') { // мачете появилось позже: в первую свободную ячейку
+      localStorage.setItem('rayon.chopslot', '1');
+      const e = SLOTS[1] === null ? 1 : SLOTS.indexOf(null, 10);
+      if (!SLOTS.includes(CHOP) && e >= 0) SLOTS[e] = CHOP;
       keepSlots();
     }
   } catch { /* хранилища нет */ }
@@ -542,7 +611,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     const take = (t, nr, kind, o) => {
       if (t <= l && (!best || t < best.t)) best = { t, n: nr, kind, o, at: a.clone().addScaledVector(d, t) };
     };
-    const near = Math.hypot(...stair.local(a.x, a.z)) < 14 || api.den(a), rooms = shops.near(a);
+    const near = Math.hypot(...stair.local(a.x, a.z)) < 18 || api.den(a), rooms = shops.near(a);
     if (near || rooms.length) {
       ray.set(a, d);
       ray.far = l;
@@ -869,13 +938,49 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     void cross?.offsetWidth;
     cross?.classList.add('hit', ...(dead ? ['dead'] : []), ...(top ? ['top'] : []));
   };
+  // мачете: куда смотришь, то и отлетает
+  const d1 = V();
+  const hack = (f) => {
+    const q = limbs?.aim(f, eye, dir);
+    if (!q) return false;
+    const p = f.g.position, l = Math.hypot(dir.x, dir.z) || 1, was = !!f.dead;
+    let part = q.k, side = q.i;
+    if (part === 'arms' && q.s > 0.55) part = 'el';
+    if (part === 'l' && q.s > 0.4) part = 'kn';
+    d1.set(dir.x / l, 0, dir.z / l);
+    f.head.getWorldPosition(tmp);
+    if (part === 'head') {
+      if (!was) guns.wound(f, 400, d1, 'head', true, 0.5);
+      if (!f.dead || !heads.off(f, d1)) return false;
+      guns.blood.hit(tmp, d1, 2, { f, wall: true });
+      audio.hit('chop', tmp);
+    } else {
+      f[part][side].getWorldPosition(tmp);
+      const hurt = limbs.off(f, part, side, d1);
+      if (!hurt) return false;
+      guns.blood.hit(tmp, d1, 1.6, { f, wall: true });
+      if (!was) {
+        // без ноги не ходят, вооружённый без руки не воюет, без двух рук тоже не жилец
+        guns.wound(f, f.o.gear || f.maim > 1 || hurt > 1 ? 400 : 40 * hurt, d1, 'body', true, 0.2);
+        if (!f.dead) {
+          f.hits = 0;
+          life.knock(f, d1.x * 2, d1.z * 2);
+          f.hits = 0;
+        }
+      }
+    }
+    hitMark(!was && !!f.dead, part === 'head');
+    api.crime?.('knife', p, f);
+    api.shake(0.5);
+    return true;
+  };
   let pend = null, props = null; // props: лавки и заборы, которые можно разнести
   function strike() {
     eye.copy(api.eye());
     api.dir(dir);
     audio.hit('swing', eye);
-    const bt = mode === 5, kn = mode === 6;
-    const mt = mate(bt ? 2.3 : 2.05);
+    const bt = mode === 5, ch = mode === CHOP, kn = mode === 6 || ch;
+    const mt = mate(bt || ch ? 2.3 : 2.05);
     if (mt) {
       const o = mt.o, l = Math.hypot(dir.x, dir.z) || 1;
       o.px = dir.x / l;
@@ -889,10 +994,10 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       guns.blood.hit(tmp, dir, kn || bt ? 1 : 0.35, { wall: kn || bt });
       return;
     }
-    const an = api.zoo?.()?.near(eye, dir, bt ? 2.1 : 1.75);
+    const an = api.zoo?.()?.near(eye, dir, bt || ch ? 2.1 : 1.75);
     if (an) {
       const l = Math.hypot(dir.x, dir.z) || 1, k = bt ? 6.5 : kn ? 2.2 : 4.6;
-      api.zoo().hurt(an, bt ? 30 : kn ? 26 : 8, (dir.x / l) * k, kn ? 1 : 2.6, (dir.z / l) * k);
+      api.zoo().hurt(an, ch ? 60 : bt ? 30 : kn ? 26 : 8, (dir.x / l) * k, kn ? 1 : 2.6, (dir.z / l) * k);
       if (kn || bt) api.zoo().blood(an);
       audio.hit(kn ? 'stab' : 'punch', an.pos);
       api.shake(0.45);
@@ -909,7 +1014,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         continue;
       }
       const p = f.g.position, dx = p.x - eye.x, dz = p.z - eye.z, d = Math.hypot(dx, dz) || 0.01;
-      if (d < 1.8 && Math.abs(p.y + 0.9 - eye.y) < 1.6 && (dx * dir.x + dz * dir.z) / d > 0.55) {
+      if (d < (ch ? 2.05 : 1.8) && Math.abs(p.y + 0.9 - eye.y) < 1.6 && (dx * dir.x + dz * dir.z) / d > 0.55) {
         const w = d + (1 - (dx * dir.x + dz * dir.z) / d / (Math.hypot(dir.x, dir.z) || 1)) * 3;
         if (!best || w < best.d) best = { d: w, f };
       }
@@ -925,6 +1030,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         life.knock(f, 0.1, 0.1);
         return;
       }
+      if (ch && hack(f)) return;
       const k = (api.speed() > 3.6 ? 5.4 : 3.7) * (f.down ? 0.7 : 1) * (bt ? (bag.nbat ? 2 : 1.5) : kn ? 0.8 : 1),
         l = Math.hypot(dir.x, dir.z) || 1;
       if (life.knock(f, (dir.x / l) * k, (dir.z / l) * k)) {
@@ -946,12 +1052,12 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
       return;
     }
-    const lo = loose?.hit(eye, dir, bt ? 2.2 : 1.8, bt ? 3.4 : kn ? 0.9 : 1.7);
+    const lo = loose?.hit(eye, dir, bt || ch ? 2.2 : 1.8, bt ? 3.4 : ch ? 2 : kn ? 0.9 : 1.7);
     if (lo) {
       api.shake(0.4);
       return;
     }
-    const c = autos.hit(eye, dir, bt ? 2.3 : 1.9, bt ? (bag.nbat ? 4.6 : 3.4) : kn ? 0.55 : 1, kn);
+    const c = autos.hit(eye, dir, bt ? 2.3 : 1.9, bt ? (bag.nbat ? 4.6 : 3.4) : ch ? 2.2 : kn ? 0.55 : 1, kn);
     if (c) {
       if (kn) {
         audio.hit('steel', c.at);
@@ -977,7 +1083,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       api.crime?.('car', c.at);
       return;
     }
-    if (props?.hit(eye, dir, bt ? 2.2 : 1.8, bt ? 1.5 : kn ? 0.25 : 0.7)) {
+    if (props?.hit(eye, dir, bt || ch ? 2.2 : 1.8, bt ? 1.5 : ch ? 1.1 : kn ? 0.25 : 0.7)) {
       if (bt) audio.hit('bat', eye);
       api.shake(0.4);
       return;
@@ -1161,6 +1267,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     for (const m of riders.values()) { // через стекло
       const head = m.q.part === 'head' && N < 2,
         dead = api.riderHit(m.q.o, m.q.k, g.dmg * m.n * HURT[head ? 'head' : 'body']);
+      if (dead && head) headless(m.q);
       audio.hit(head ? 'splat' : 'flesh', m.q.at);
       hitMark(dead, head);
     }
@@ -1180,6 +1287,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (top) {
         audio.hit('splat', m.q.at);
         guns.blood.hit(m.q.at, m.q.dir, 2);
+        if (f.dead) heads.off(f, m.q.dir);
       }
     }
     if (car) {
@@ -1312,7 +1420,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         }
         return;
       }
-      zoomOn = v && mode > 6;
+      zoomOn = v && mode > 6 && mode !== CHOP;
     },
     get zoom() {
       return zoom;
@@ -1375,6 +1483,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       graf = hands.graf = makeGraffiti({
         scene,
         world,
+        autos,
         cast: g.cast,
         audio,
         fx,
@@ -1384,6 +1493,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       boomer = b;
       loose = l;
       guns = g;
+      heads = hands.heads = makeHeads({ loose: l, blood: g.blood, audio, lite: api.lite });
+      limbs = hands.limbs = makeLimbs({ loose: l, blood: g.blood, audio, lite: api.lite });
       charges = hands.charges = makeCharges({
         scene,
         M: g.M,
@@ -1515,7 +1626,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       ? bag.petard + (bag.bomb | 0) > 0
       : m === 4
       ? bag.molotov > 0
-      : paints(m)
+      : paints(m) || m === CHOP
       ? true
       : m > 6
       ? A[m].own || (m === 17 && !!charges?.placed)
@@ -1539,12 +1650,13 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         return q;
       }
       if (m === 6) return M(knifeG, knife.material);
+      if (m === CHOP) return M(chopG, chop.material);
       if (paints(m)) return paintModel(m);
       return guns.model(m);
     },
     // выкинуть перед собой: ствол падает на землю, его можно поднять
     toss(m) {
-      if (paints(m)) return false;
+      if (paints(m) || m === CHOP) return false;
       if (m > 6) {
         const s = A[m];
         if (!s.own) return false;
@@ -1582,7 +1694,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
     },
     use() {
-      if (cool > 0 || (life.ride && !(mode > 6 && api.seat())) || life.locked) return;
+      if (cool > 0 || (life.ride && !(mode > 6 && mode !== CHOP && api.seat())) || life.locked) return;
       if (life.load) {
         life.toss(9.5);
         cool = 0.4;
@@ -1614,8 +1726,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
       sw = 1;
       side = mode ? 1 : -side;
-      hitAt = mode === 5 ? 0.21 : mode ? 0.1 : 0.13;
-      cool = mode === 5 ? 0.52 : mode === 6 ? 0.34 : mode ? 0.45 : 0.32;
+      hitAt = mode === 5 || mode === CHOP ? 0.19 : mode ? 0.1 : 0.13;
+      cool = mode === 5 || mode === CHOP ? 0.5 : mode === 6 ? 0.34 : mode ? 0.45 : 0.32;
       if (!mode || mode >= 5) api.event([3, 0]);
     },
     // что держит другой игрок: ствол опущен, бита в двух руках, остальное в правой
@@ -1794,11 +1906,11 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         }
       }
       if (sw > 0) {
-        sw = Math.max(0, sw - dt * (mode === 5 ? 2.3 : 3.1));
+        sw = Math.max(0, sw - dt * (mode === 5 || mode === CHOP ? 2.3 : 3.1));
         if (hitAt > 0) {
           hitAt -= dt;
           if (hitAt <= 0) {
-            if (mode === 0 || mode === 5 || mode === 6) strike();
+            if (mode === 0 || mode === 5 || mode === 6 || mode === CHOP) strike();
             else {
               api.dir(dir);
               eye.copy(api.eye()).addScaledVector(dir, 0.45);
@@ -1905,6 +2017,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       nails.visible = bag.nbat > 0;
       pet.geometry = bag.bomb ? bigG : petG;
       knife.visible = on && mode === 6;
+      chop.visible = on && mode === CHOP;
       for (const k of [19, 20]) if (cans[k]) cans[k].visible = on && mode === k;
       if (paints(mode) && !cans[mode]) {
         cans[mode] = paintModel(mode);
@@ -1927,8 +2040,10 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         );
       } else charges?.arc(null);
       charges?.update(dt, t);
+      heads?.update(dt);
+      limbs?.update(dt);
       const parent = first ? arms[1].userData.wide(wideOf(mode)) : H.hand;
-      for (const o of [held, match, pet, mol, bat, knife, ...Object.values(bombs), ...Object.values(cans)]) {
+      for (const o of [held, match, pet, mol, bat, knife, chop, ...Object.values(bombs), ...Object.values(cans)]) {
         if (o.parent !== parent) parent.add(o);
       }
       if (mode !== lastM) {
@@ -1997,6 +2112,10 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
           across(hA.set(0.35, 0.45, -0.8), hU, -1);
           fpTo(arms[0], -1, tmp.copy(hG).addScaledVector(hU, -BATGAP), hA, hU, false);
           across(hA.set(-0.25, 0.45, -0.85), hU, 1);
+        } else if (mode === CHOP) {
+          swingBat('eyeChop', e, hG, hU);
+          hG.y += bob;
+          across(hA.set(-0.2, 0.4, -0.85), hU, Math.sin(e * Math.PI));
         } else if (mode === 6) {
           hG.set(0.2 - k * 0.12, -0.2 + bob + k * 0.09, -0.42 - k * 0.28);
           hA.set(-0.2, 0.3 + k * 0.25, -0.9);
@@ -2016,7 +2135,9 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       }
       if (first) gunArms(t);
       {
-        const o = [null, held, match, pet, mol, bat, knife][mode] || bombs[mode] || cans[mode], q = SEAT[mode];
+        const o = [null, held, match, pet, mol, bat, knife][mode] || (mode === CHOP && chop) || bombs[mode] ||
+            cans[mode],
+          q = SEAT[mode];
         if (o && q) seat(o, ...q);
       }
       for (let i = fly.length - 1; i >= 0; i--) {

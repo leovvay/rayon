@@ -106,7 +106,14 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
         polygonOffsetFactor: -4,
       }),
     holeM = flat(holeT),
-    holes = pool(70, () => new THREE.Mesh(pg, holeM));
+    HN = 70,
+    holes = new THREE.InstancedMesh(pg, holeM, HN),
+    hole = rigid(new THREE.Object3D());
+  let holeI = 0;
+  holes.count = 0;
+  holes.frustumCulled = false;
+  holes.userData.live = true;
+  scene.add(holes);
   const Z = V(0, 0, 1), d1 = V(), a1 = V(), ray = new THREE.Raycaster();
   function streak(from, dir, len) {
     if (len < 2) return;
@@ -135,7 +142,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     const take = (t, n, kind, o) => {
       if (t > 0.05 && t < best.t) best = { t, n, kind, o };
     };
-    const near = Math.hypot(...stair.local(from.x, from.z)) < 14 || api.den(from), rooms = shops.near(from);
+    const near = Math.hypot(...stair.local(from.x, from.z)) < 18 || api.den(from), rooms = shops.near(from);
     if (near || rooms.length) {
       ray.set(from, dir);
       ray.near = 0;
@@ -251,10 +258,13 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
   }
   const mark = (h) => {
     if (h.kind !== 'wall' && h.kind !== 'floor') return;
-    const o = holes.next();
-    o.m.position.copy(h.at).addScaledVector(h.n, 0.006);
-    o.m.quaternion.setFromUnitVectors(Z, h.n);
-    o.m.scale.setScalar(r.range(0.07, 0.11));
+    hole.position.copy(h.at).addScaledVector(h.n, 0.006);
+    hole.quaternion.setFromUnitVectors(Z, h.n);
+    hole.scale.setScalar(r.range(0.07, 0.11));
+    hole.updateMatrix();
+    holes.setMatrixAt(holeI++ % HN, hole.matrix);
+    holes.instanceMatrix.needsUpdate = true;
+    holes.count = Math.min(HN, holeI);
   };
   function splash(h, dir) {
     if (h.kind === 'wall') {

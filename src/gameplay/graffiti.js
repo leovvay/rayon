@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, canvas, clamp, merge, paint, tex } from '../core/utils.js';
+import { makeSkin } from './skin-paint.js';
 
 // Граффити: баллоны и маркеры. Линия хранится точками в плоскости стены, а не картинкой:
 // её легко сохранить, послать другим и перерисовать, когда подошёл ближе.
@@ -102,7 +103,7 @@ export const paintModel = (m) => {
   return g;
 };
 
-export function makeGraffiti({ scene, world, cast, audio, fx, lite, api }) {
+export function makeGraffiti({ scene, world, autos, cast, audio, fx, lite, api }) {
   const TS = 1.6, PX = lite ? 384 : 512, LIVE = lite ? 14 : 40, SEE = lite ? 42 : 85, K = PX / TS;
   // ── чем рисую сейчас ──
   const now = { [CAN]: { cap: 2, color: 5, own: '#c8201c' }, [PEN]: { cap: 1, color: 0, own: '#111214' } };
@@ -474,6 +475,17 @@ export function makeGraffiti({ scene, world, cast, audio, fx, lite, api }) {
   };
 
   // ── рисую ──
+  const skin = makeSkin({ scene, world, autos, tools: TOOLS, api, lite, me: () => me });
+  const puff = (m, h) => {
+    if (m !== CAN) return;
+    fx.burst(h.at, 1, {
+      color: hex(m),
+      spread: [0.03, 0.03, 0.03],
+      vel: [h.n.x * 0.35, 0.05, h.n.z * 0.35],
+      kick: 0.25,
+      size: 0.006,
+    });
+  };
   let cur = null, last = null, still = 0, age = 0, snd = 0, idN = Math.floor(Date.now() / 100), told = 0;
   const close = () => {
     if (!cur) return;
@@ -496,17 +508,29 @@ export function makeGraffiti({ scene, world, cast, audio, fx, lite, api }) {
       keep();
     },
     get mine() {
-      return store.some((o) => o.by === me);
+      return store.some((o) => o.by === me) || skin.store.some((o) => o.by === me);
     },
     // струя из глаз; вернёт, куда попала
     spray(m, eye, dir, dt) {
-      const h = cast(eye, dir, m === CAN ? 2.7 : 1.9, { folk: false, cars: false, power: 0 }), w = wall(h);
-      audioTick(m, eye, dt, !!w);
+      const far = m === CAN ? 2.7 : 1.9, h = cast(eye, dir, far, { folk: false, cars: false, power: 0 });
+      let q = skin.find(eye, dir, far, h);
+      const w = q ? null : wall(h);
+      if (!q && !w && h.kind === 'wall') q = skin.odd(h);
+      audioTick(m, eye, dt, !!w || !!q);
+      if (q) { // не ровная стена: мазок липнет к самой поверхности
+        if (cur) close();
+        last = null;
+        const wide = m === CAN ? num(clamp(0.5 + q.t * 0.42, 0.62, 1.7) * 20) * 5 : 100;
+        skin.spray(q, CAPS[m][now[m].cap], wide, parseInt(hex(m).slice(1), 16), dt);
+        puff(m, q);
+        return q;
+      }
+      skin.lift();
       if (!w) {
         graf.lift();
         if (h.kind && h.t < 2.6 && api.clock() > told) {
           told = api.clock() + 9;
-          api.say('сюда краска не ляжет, нужна стена');
+          api.say('сюда краска не ляжет');
         }
         return h.kind ? h : null;
       }
@@ -568,18 +592,11 @@ export function makeGraffiti({ scene, world, cast, audio, fx, lite, api }) {
         if (!cell.T && L[0] + R > x && L[0] - R < x + TS && L[1] + R > y && L[1] - R - 0.4 < y + TS) tile(cur.P, cell);
       }
       draw(cur, from, lit(cur.P));
-      if (m === CAN) {
-        fx.burst(h.at, 1, {
-          color: hex(m),
-          spread: [0.03, 0.03, 0.03],
-          vel: [h.n.x * 0.35, 0.05, h.n.z * 0.35],
-          kick: 0.25,
-          size: 0.006,
-        });
-      }
+      puff(m, h);
       return h;
     },
     lift() {
+      skin.lift();
       close();
       last = null;
     },
@@ -587,10 +604,16 @@ export function makeGraffiti({ scene, world, cast, audio, fx, lite, api }) {
     read(L, o) {
       if (!Array.isArray(L) || L.length > 24) return;
       for (const c of L) {
+        if (Array.isArray(c) && c[0] < 0) {
+          const q = c[1] === me ? null : skin.read(c);
+          if (q && o && Date.now() / 100 - q.id < 100) audio.hit(TOOLS[c[5]].pen ? 'marker' : 'spray', o);
+          continue;
+        }
         if (Array.isArray(c) && c.length === 3 && c[2] === -1 && c.every(Number.isSafeInteger)) {
           const k = 'x' + c[1] + ':' + c[0];
           if (seen.has(k) || c[1] === me) continue;
           seen.add(k);
+          skin.wipe(c[1], c[0]);
           const gone = store.filter((q) => q.by === c[1] && q.id <= c[0]);
           if (gone.length) forget(gone);
           continue;
@@ -613,14 +636,16 @@ export function makeGraffiti({ scene, world, cast, audio, fx, lite, api }) {
     // стереть всё своё, у всех
     wipe() {
       graf.lift();
-      const L = store.filter((o) => o.by === me);
-      if (!L.length) return 0;
-      forget(L);
+      const L = store.filter((o) => o.by === me), n = skin.wipe(me);
+      if (!L.length && !n) return 0;
+      if (L.length) forget(L);
       api.send([[Math.floor(Date.now() / 100), me, -1]]);
       idN = Math.max(idN, Math.floor(Date.now() / 100)) + 1;
-      return L.length;
+      return L.length + n;
     },
+    skin,
     update(dt, cam) {
+      skin.update(dt, cam);
       if (dirty && (dirty -= dt) <= 0) {
         dirty = 0;
         save();
@@ -668,7 +693,7 @@ export function makeGraffiti({ scene, world, cast, audio, fx, lite, api }) {
     const o = api.others(), n = o.length;
     if (n > crowd && o.every((q) => (q.j || 0) > api.born())) {
       tell.length = 0;
-      tell.push(...store.slice(-420).map((q) => q.c));
+      tell.push(...skin.tell(), ...store.slice(-420).map((q) => q.c));
     }
     crowd = n;
     if (!n) tell.length = 0;

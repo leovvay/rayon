@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { asset } from '../core/assets.js';
 import { canvas, clamp, tex } from '../core/utils.js';
 import { rigid } from '../world/terrain.js';
-import { ARMS, GUN } from './arsenal.js';
+import { ARMS, CHOP, GUN } from './arsenal.js';
 
 // Карманы: что лежит, что с этим сделать, что из этого собрать. Плюс малая нужда, как в девяностых за гаражами.
 const I = (s) => `<svg viewBox="0 0 48 48" aria-hidden="true">${s}</svg>`,
@@ -289,6 +289,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       ...ARMS.map((k) => GUN[k].name),
       'баллон с краской',
       'маркер',
+      'мачете',
     ],
     PUT = { bottle: 1, molotov: 4, petard: 3, bomb: 3, nbat: 5 },
     pics = new Map(),
@@ -449,7 +450,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
       else return;
       audio.hit('tick', p);
     } else if (to === 'out') {
-      if (id === 0 || id === 2 || id === 5 || id === 6) {
+      if (id === 0 || id === 2 || id === 5 || id === 6 || id === CHOP) {
         api.say(id ? 'это всегда при тебе' : 'кулаки не выкинешь');
         return;
       }
@@ -641,7 +642,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     }
     const o = pal(), gk = w ? { 1: 'bottle', 3: bag.bomb ? 'bomb' : 'petard', 4: 'molotov' }[sel] : sel;
     if (o && gk && num(gk)) act.append(btn('отдать: ' + (o.name || 'игрок'), () => give(gk)));
-    if (have(sel) && ![0, 2, 5, 6, 19, 20, 'nbat'].includes(sel)) {
+    if (have(sel) && ![0, 2, 5, 6, 19, 20, CHOP, 'nbat'].includes(sel)) {
       act.append(btn('выкинуть', () => move(sel, 'bag', 'out')));
       if (gk && num(gk) > 1) act.append(btn('все', () => move(sel, 'bag', 'out', null, true)));
     }
@@ -667,7 +668,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     if (drag) endDrag();
     const S = hands.slots, L = near();
     seenKey = stamp(L);
-    const arms = [5, 6, ...ARMS, 19, 20, 1, 4, 3, 2].filter((m) => !S.includes(m) && have(m)),
+    const arms = [5, 6, CHOP, ...ARMS, 19, 20, 1, 4, 3, 2].filter((m) => !S.includes(m) && have(m)),
       items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
     if (selO && !L.some((o) => (o.it || o.gun) === (selO.it || selO.gun))) selO = null;
     if (!selO && sel !== null && !have(sel)) sel = null;
@@ -709,8 +710,19 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     M.append(foot);
     // стволы
     const G = el('section', 'guns'), big = el('div', 'big'), small = el('div', 'small');
-    S.forEach((v, i) => (i < 5 ? big : small).append(cell(v, i)));
-    G.append(big, small);
+    const sack = el('div', 'small sack');
+    S.forEach((v, i) => (i < 5 ? big : i < 15 ? small : sack).append(cell(v, i)));
+    const cap = el('div', 'sackcap'), pin = el('i'), worn = api.sack();
+    pin.innerHTML = `<img alt="" draggable="false" src="${asset('accessories/b1i.webp')}">`;
+    cap.append(
+      pin,
+      el('span', '', 'рюкзак maharishi'),
+      btn(worn ? 'на спине' : 'не видно', () => {
+        api.sack(!worn);
+        draw();
+      }, worn ? 'go' : ''),
+    );
+    G.append(big, small, cap, sack);
     box.replaceChildren(A, B, M, G);
     bl.scrollTop = top;
     const r = M.getBoundingClientRect(),
