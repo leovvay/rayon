@@ -7,8 +7,8 @@ import { BUS, makeBus } from './bus.js';
 const GAP = 3.2;
 
 // самая длинная прямая цепочка большой улицы через двор
-function mainRoad(city) {
-  const parts = city.roads.filter((r) => r.c === 0).map((r) => r.p.map((q) => [q[0], q[1]]));
+export function mainRoad(city) {
+  const parts = city.roads.filter((r) => r.c === 0).map((r) => r.p.map((q) => [q[0], q[1], r.w]));
   const same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.5;
   const start = parts.reduce((m, p) => {
     const d = Math.min(...p.map((q) => Math.hypot(q[0] + 100, q[1] - 190)));
