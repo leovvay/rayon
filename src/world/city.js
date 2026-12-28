@@ -1,4 +1,5 @@
-import { indexed } from '../render/geometry.js';
+import { indexed, lean } from '../render/geometry.js';
+import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
@@ -111,7 +112,7 @@ function facades(size) {
     g.fillRect(x + 90 * k, y + 78 * k, 3 * k, 170 * k);
   };
   for (let L = 0; L < 6; L++) {
-    const [c, g] = canvas(size);
+    const [c, g] = canvas(size, size, true);
     g.fillStyle = ['#c9c6bf', '#c8bfae', '#cfc8b8', '#b9bdbf', '#cdc3b2', '#a5a6a4'][L];
     g.fillRect(0, 0, size, size);
     if (L === 1 || L === 4) {
@@ -213,7 +214,7 @@ function facades(size) {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
+  t.anisotropy = Math.min(8, Q.aniso);
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.ClampToEdgeWrapping;
   t.needsUpdate = true;
@@ -232,7 +233,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   const gw = Math.round(W2 / 2),
     gh = Math.round(H2 / 2),
     layer = (draw) => {
-      const [c, g] = canvas(gw, gh);
+      const [c, g] = canvas(gw, gh, true);
       g.fillStyle = '#000';
       g.fillRect(0, 0, gw, gh);
       g.lineCap = g.lineJoin = 'round';
@@ -261,7 +262,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       c.width = c.height = 0;
       return data;
     };
-  const m1 = layer((d) => {
+  let m1 = layer((d) => {
     for (const b of B) {
       d.fill(b.p, '#f00');
       d.line([...b.p, b.p[0]], 5, '#f00');
@@ -435,7 +436,43 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   for (const p of A.yard) poly(7, p);
   for (const p of A.water) poly(6, p, relief.level(p));
   for (const p of canal) ribbon(6, p, 6.5, relief.level());
-  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5];
+  // ── зебры: там, где тротуар пересекает улицу. У каждой два синих знака ──
+  const zebras = [];
+  {
+    const at = new Map(), key = (x, z) => Math.floor(x / 60) + ',' + Math.floor(z / 60);
+    for (const q of roads) {
+      if (q.c !== 1 && (q.c !== 2 || q.w < 6)) continue;
+      for (let i = 1; i < q.p.length; i++) {
+        const a = q.p[i - 1], b = q.p[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 30), seen = new Set();
+        for (let k = 0; k <= n; k++) {
+          const c = key(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n);
+          if (!seen.has(c)) (at.get(c) || at.set(c, []).get(c)).push([a, b, q]);
+          seen.add(c);
+        }
+      }
+    }
+    for (const f of roads) {
+      if (f.c < 3) continue;
+      for (let i = 1; i < f.p.length; i++) {
+        const a = f.p[i - 1], b = f.p[i], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        for (const [c, d, q] of at.get(key((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) || []) {
+          const ex = d[0] - c[0], ez = d[1] - c[1], m = Math.hypot(ex, ez), D = dx * ez - dz * ex;
+          if (Math.abs(D) < 0.6 * l * m) continue;
+          const t = ((c[0] - a[0]) * ez - (c[1] - a[1]) * ex) / D, u = ((c[0] - a[0]) * dz - (c[1] - a[1]) * dx) / D;
+          if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+          const x = a[0] + dx * t, z = a[1] + dz * t;
+          if (Math.max(Math.abs(x), Math.abs(z)) < 312 || relief.depth(x, z) > 0) continue;
+          if (zebras.some((o) => Math.hypot(o.x - x, o.z - z) < 24)) continue;
+          zebras.push({ x, z, ux: ex / m, uz: ez / m, w: q.w, c: q.c });
+        }
+      }
+    }
+    for (const o of zebras) {
+      const h = o.w / 2 - 0.15;
+      ribbon(8, [[o.x + o.uz * h, o.z - o.ux * h], [o.x - o.uz * h, o.z + o.ux * h]], 4, o.c);
+    }
+  }
+  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6];
   const flow = { value: 0 }, gm = new THREE.MeshStandardMaterial({ roughness: 1 });
   gm.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
@@ -480,8 +517,10 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       if (k == 1.) { c = mix(vec3(.21, .205, .195) * mix(.7, 1.1, n2), snow * .8, uWin * .7); }
       else if (k == 2.) { c = mix(as * 1.45 * mix(.85, 1.1, n1), mix(snow * .74, as, smoothstep(.5, .62, n2)), uWin); gR = .85; }
       else if (k == 7.) { c = mix(mix(vec3(.21, .17, .12), vec3(.27, .23, .17), n2) * mix(.8, 1.1, n1), snow * .82, uWin); c = mix(c, land, vQ.z > 0. ? smoothstep(.25, .75, n2 * .7 + n3 * .3) * .55 : .12); }
-      else if (k == 3. || k == 4.) { c = mix(rd, slush, uWin); gR = .8;
-        if (vQ.w > .5) { float W = vQ.z * 2., lw2 = W / vQ.w, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, vQ.w - .5), cen = vQ.w > 3.5 ? step(abs(id - floor(vQ.w * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
+      else if (k == 3. || k == 4. || k == 8.) { c = mix(rd, slush, uWin); gR = .8;
+        if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : mod(floor(vQ.y / .95), 2.);
+          c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
+        else if (vQ.w > .5) { float W = vQ.z * 2., lw2 = W / vQ.w, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, vQ.w - .5), cen = vQ.w > 3.5 ? step(abs(id - floor(vQ.w * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
       else if (k == 5.) { c = mix(mix(land, vec3(.12, .20, .08), .4), snow, uWin); }
 else if (k == 6.) { // вода: рябь, муть, тина и мокрая полоса у берега. Насыпь через воду остаётся землёй
         float dp = vE - vQ.w, rip = texture2D(tN, w * .13 + vec2(.0, .1)).b, alg = smoothstep(.6, .72, n0 * .5 + n1 * .5) * uGreen;
@@ -521,7 +560,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       for (let j = 2; j < p.length; j++) b.I.push(i, i + j - 1, i + j);
     };
   // листы рисуем сразу: по ним видно, где балконы застеклены
-  const facadeMap = facades(lite ? 512 : 1024),
+  const facadeMap = facades(lite ? Q.by(512, 512, 512, 256) : 1024),
     loggia = facadeMap.userData.loggia,
     extra = cityDetails(scene, lite),
     doors = [];
@@ -761,7 +800,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     const x = AREA.x0 + (Math.floor(k / 100) + 0.5) * CELL,
       z = AREA.z0 + ((k % 100) + 0.5) * CELL,
       one = (g, m) => {
-        const o = new THREE.Mesh(g, m);
+        const o = new THREE.Mesh(lean(g), m);
         g.computeBoundingSphere();
         o.matrixAutoUpdate = false;
         o.updateMatrix();
@@ -824,6 +863,13 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     for (const s of [2.5, 3.3]) pin(x + nz * 1.8 + nx * s, z - nx * 1.8 + nz * s, 0.35);
     for (const s of [-1.3, 1.3]) pin(x + nz * s + nx * 1.72, z - nx * s + nz * 1.72, 0.06);
   }
+  for (const o of zebras) {
+    for (const s of [1, -1]) {
+      const e = s * (o.w / 2 + 0.9), x = o.x - o.uz * e - o.ux * s * 2.6, z = o.z + o.ux * e - o.uz * s * 2.6;
+      extra.add('sign', x, 0, z, -o.ux * s, -o.uz * s, 1, '#ffffff');
+      pin(x, z, 0.06);
+    }
+  }
   // Карты леса и дворов нужны только для расстановки. После неё оставляем
   // в памяти карту дорог, координаты для столкновений и готовые матрицы.
   {
@@ -877,6 +923,28 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
             r.range(0.8, 1.1),
           );
         }
+      }
+    }
+    // аллеи вдоль улиц: ряд лип или клёнов с каждой стороны, местами второй
+    const clear = (x, z) => zebras.every((o) => Math.hypot(o.x - x, o.z - z) > o.w / 2 + 5);
+    for (const q of roads) {
+      if (q.c !== 1 && (q.c !== 2 || q.w < 6)) continue;
+      const main = r() < 0.6 ? 'linden' : 'maple', second = r() < 0.5;
+      let left = 0;
+      for (let i = 1; i < q.p.length; i++) {
+        const a = q.p[i - 1], b = q.p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+        let s = left;
+        for (; s < l; s += lite ? 13 : 8.5) {
+          for (const [side, off, p] of [[1, 3.4, 0.85], [-1, 3.4, 0.85], [1, 9, 0.5], [-1, 9, 0.5]]) {
+            const miss = r() > p, e = r.range(-0.8, 0.8), k = r();
+            if (miss || (off > 4 && (lite || !second))) continue;
+            const d = side * (q.w / 2 + off), x = a[0] + ux * (s + e) - uz * d, z = a[1] + uz * (s + e) + ux * d;
+            if (Math.max(Math.abs(x), Math.abs(z)) < 306 || !free(x, z) || !clear(x, z)) continue;
+            put(x, z, k < 0.8 ? main : 'birch', 0.88 + k * 0.25);
+          }
+        }
+        left = s - l;
       }
     }
     for (const q of C.rows) {
@@ -960,6 +1028,17 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     world.surfs.push(...near.surfs);
     world.circles.push(...near.circles);
   }
+  // после расстановки от карты нужны только дороги и тротуары: два числа на клетку вместо четырёх, 7 МБ → 3.7
+  const ways = new Uint8Array(gw * gh * 2);
+  for (let i = 0; i < gw * gh; i++) {
+    ways[i * 2] = m1[i * 4 + 1];
+    ways[i * 2 + 1] = m1[i * 4 + 2];
+  }
+  m1 = null;
+  const way = (x, z, ch) => {
+    const i = Math.floor((x - AREA.x0) / 2), j = Math.floor((z - AREA.z0) / 2);
+    return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : ways[(j * gw + i) * 2 + ch] / 255;
+  };
   let n = 0;
   return {
     area: AREA,
@@ -968,13 +1047,14 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     roads,
     A,
     canal,
+    zebras,
     made,
     trees: treeCount,
     extra,
     parts,
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
-    roadAt: (x, z) => at(m1, x, z, 1) / 255,
-    walkAt: (x, z) => at(m1, x, z, 2) / 255,
+    roadAt: (x, z) => way(x, z, 0),
+    walkAt: (x, z) => way(x, z, 1),
     wet: (x, z) => A.water.some((p) => inside(x, z, p)),
     clamp(p) {
       p.x = clamp(p.x, AREA.x0 + 40, AREA.x1 - 40);

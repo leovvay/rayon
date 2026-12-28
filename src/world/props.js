@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { box, merge, paint, rng, rod, smooth } from '../core/utils.js';
 import { EXTRA } from '../core/config.js';
 import { smashList } from './smashable.js';
+import { chunks, reach } from '../render/geometry.js';
 
 const V = THREE.Vector3;
 export function buildProps(scene, D, M, world, G, info) {
@@ -354,10 +355,13 @@ export function buildProps(scene, D, M, world, G, info) {
 
   for (const [arr, m] of [[L, M.prop], [C, M.concrete], [W, M.wood]]) {
     if (!arr.length) continue;
-    const q = new THREE.Mesh(merge(arr), m);
-    q.castShadow = q.receiveShadow = true;
-    scene.add(q);
-    S.bake(arr, q);
+    for (const { geo, at } of chunks(arr, { cell: 96, glue: S.glue(arr) })) {
+      const q = reach(new THREE.Mesh(geo, m), 190);
+      q.castShadow = q.receiveShadow = true;
+      scene.add(q);
+      S.bake(arr, q, at);
+    }
+    S.done(arr);
   }
 }
 

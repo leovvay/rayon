@@ -34,7 +34,7 @@ export async function plantTrees(
     roadDist,
     scene,
     shade,
-    touch,
+    lite,
     world,
   },
 ) {
@@ -88,7 +88,7 @@ export async function plantTrees(
       const d = near(X, Z),
         play = D.play.some((p) => inside(X, Z, p.p)),
         dc = autos.cars.reduce((m, o) => Math.min(m, Math.abs(o.pos.x - X) + Math.abs(o.pos.z - Z)), 99);
-      if (d < 1.4 || play || dc < 3.6 || (touch && r() < 0.3)) continue;
+      if (d < 1.4 || play || dc < 3.6 || (lite && r() < 0.3)) continue;
       if (d < 3.6) {
         if (q < 0.4) tree('bush', X, Z, r.range(0.7, 1));
         else if (q < 0.62 && d > 1.9) tree('thuja', X, Z, r.range(0.8, 1.15));
@@ -128,7 +128,7 @@ export async function plantTrees(
               x = A[0] + u[0] * s - u[1] * o,
               z = A[1] + u[1] * s + u[0] * o;
             if (
-              Math.hypot(x, z) > 285 || r() < 0.22 || (touch && r() < 0.35) || G.roadAt(x, z) > 0.03 ||
+              Math.hypot(x, z) > 285 || r() < 0.22 || (lite && r() < 0.35) || G.roadAt(x, z) > 0.03 ||
               G.walkAt(x, z) > 0.15 || near(x, z) < 4 || inside(x, z, lotG) ||
               [EXTRA.stop, EXTRA.stop2].some((q) => Math.hypot(x - q[0], z - q[1]) < 9) ||
               Math.hypot(x + 38, z - 224) < 17 || Math.hypot(x - 16, z - 222) < 8 || EXTRA.zebras.some((q) =>
@@ -170,7 +170,7 @@ export async function plantTrees(
   }
   for (const [a, b] of hedges) {
     const l = len(a, b);
-    for (let s = 0.8; s < l; s += touch ? 2.2 : 1.35) {
+    for (let s = 0.8; s < l; s += lite ? 2.2 : 1.35) {
       if ((s % 13) > 10.4) continue;
       const x = a[0] + ((b[0] - a[0]) * s) / l, z = a[1] + ((b[1] - a[1]) * s) / l;
       if (
@@ -204,7 +204,7 @@ export async function plantTrees(
   const walk0 = G.walkAt;
   G.walkAt = (x, z) => Math.max(walk0(x, z), G.trodAt(x, z)); // на протоптанном трава не растёт
   await breath(38);
-  const forest = buildTrees(scene, T, trees, touch, shade);
+  const forest = buildTrees(scene, T, trees, lite, shade);
   // у стен отмостка, у подъездов плиты: там трава не растёт
   const slab = (x, z) =>
     (Math.abs(x - SPOT.x) < SPOT.hu + 0.1 && Math.abs(z - SPOT.z) < SPOT.hv + 0.1) ||
@@ -215,15 +215,15 @@ export async function plantTrees(
     });
   const detail = new StaticInstances();
   buildGrass(detail, G, (x, z) => near(x, z, 0.6) < 0.6 || slab(x, z) || inWood(x, z));
-  buildForestFloor({ detail, T, G, D, world, trees, blocked: (x, z) => near(x, z, 1) < 1 || slab(x, z), lite: touch });
-  const lawn = makeLawn(scene, G, (x, z) => near(x, z, 1.05) < 1.05 || slab(x, z), touch, inWood);
-  buildTrails(scene, detail, G, D, M, trees, (x, z) => near(x, z, 0.8) < 0.8, touch);
+  buildForestFloor({ detail, T, G, D, world, trees, blocked: (x, z) => near(x, z, 1) < 1 || slab(x, z), lite });
+  const lawn = makeLawn(scene, G, (x, z) => near(x, z, 1.05) < 1.05 || slab(x, z), lite, inWood);
+  buildTrails(scene, detail, G, D, M, trees, (x, z) => near(x, z, 0.8) < 0.8, lite);
   const plants = detail.build(scene);
   G.walkAt = walk0;
   for (const b of later) buildCustom(scene, b, M, world, G);
   // город вокруг двора
   await breath(42);
-  const city = buildCity({ scene, D, T, world, trees: forest, lite: touch });
+  const city = buildCity({ scene, D, T, world, trees: forest, lite });
   {
     const h = G.height, a = G.roadAt, w = G.walkAt;
     G.height = (x, z) => (city.inn(x, z) ? h(x, z) : 0);

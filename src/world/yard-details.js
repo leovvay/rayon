@@ -7,6 +7,8 @@ import { S } from '../core/seasons.js';
 import { tagOn } from './street.js';
 
 // Мелочи двора: ларёк у остановки, объявления под козырьком пятого подъезда, клумбы, вкладыши.
+// продавщица в ларьке: main.js заказывает её фоновым потокам заранее (orderPerson), сюда она приходит готовой
+export const SELLER = [{ ...PEOPLE[5], cardi: '#5c6f9c' }, { light: true }];
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   pic = (w, h, bg, draw) => {
     const [c, g] = canvas(w, h);
@@ -21,7 +23,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   };
 const cyl = (R, h, x, y, z, c, n = 20, R2 = R) => paint(new THREE.CylinderGeometry(R2, R, h, n).translate(x, y, z), c);
 
-export function buildYard({ scene, D, M, world, G, near, trees, hp, out, porches, benches, stair, touch }) {
+export function buildYard({ scene, D, M, world, G, near, trees, hp, out, porches, benches, stair, lite }) {
   const r = rng(1990), L = [], spots = [], extra = { spots, L, inserts: [] }, taken = [];
   const free = (x, z, R) => {
     if (near(x, z) < R + 0.5 || G.roadAt(x, z) > 0.04 || G.walkAt(x, z) > 0.12) return false;
@@ -107,7 +109,7 @@ export function buildYard({ scene, D, M, world, G, near, trees, hp, out, porches
     );
     // продавщица в окошке
     {
-      const w = makePerson({ ...PEOPLE[5], cardi: '#5c6f9c' }, { light: true }), [X, Z] = W(x, z, a, 0, 0.42);
+      const w = makePerson(...SELLER), [X, Z] = W(x, z, a, 0, 0.42);
       w.g.position.set(X, G.height(x, z) + 0.24, Z);
       w.g.rotation.y = a;
       w.arms.forEach((q) => {
@@ -318,7 +320,7 @@ export function buildYard({ scene, D, M, world, G, near, trees, hp, out, porches
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(us, 2));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(ps.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     porches.forEach((p, i) => {
-      if (touch && i % 2) return;
+      if (lite && i % 2) return;
       for (const s of [-1, 1]) {
         const k0 = (i + (s > 0 ? 1 : 0)) % 3;
         for (let k = 0; k < 9; k++) {

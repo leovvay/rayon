@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { S } from '../core/seasons.js';
 import { MOOD } from '../core/config.js';
 import { N as dusk } from './daytime.js';
@@ -90,11 +91,13 @@ export function steam(scene, T, { pos, dir, n = 60, life = 4.2, size = 1.5, rise
 }
 
 // серые вороны: ходят по снегу, взлетают от шагов, кружат над домом
+// ворона в небе занимает пару точек экрана: на слабом устройстве тело из меньшего числа граней
+const ROUND = Q.by([10, 8], [8, 6], [6, 4], [5, 3]);
 export function crows(scene, spots, ground) {
   const grey = '#6f6d69',
     blk = '#121214',
     E = (x, y, z, sx, sy, sz, c, rx = 0) =>
-      paint(new THREE.SphereGeometry(1, 10, 8).scale(sx, sy, sz).rotateX(rx).translate(x, y, z), c);
+      paint(new THREE.SphereGeometry(1, ...ROUND).scale(sx, sy, sz).rotateX(rx).translate(x, y, z), c);
   const body = [
     E(0, 0, 0, 0.075, 0.075, 0.17, grey),
     E(0, 0.07, 0.16, 0.048, 0.05, 0.06, blk),

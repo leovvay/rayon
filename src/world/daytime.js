@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { MOOD } from '../core/config.js';
-import { box, clamp, merge, rod } from '../core/utils.js';
+import { box, clamp, merge, rod, thin } from '../core/utils.js';
 import { AREA } from './area.js';
 import { distSeg } from './collision.js';
 import { relief } from './terrain.js';
@@ -8,7 +9,7 @@ import { relief } from './terrain.js';
 // Сутки: солнце садится, загораются окна, фонари и фары.
 // Игровые сутки длятся 144 минуты, минута в игре это 6 секунд. Время берётся с часов, поэтому у всех игроков оно одно и то же без всякой связи.
 export const DAY = 144 * 60;
-export const NH = matchMedia('(pointer: coarse)').matches ? 4 : 7; // сколько живых огней светит разом
+export const NH = Q.by(7, 4, 3, 2); // сколько живых огней светит разом
 export const N = {
   n: { value: 0 }, // ночь 0..1
   dusk: { value: 0 }, // закат и рассвет 0..1
@@ -244,7 +245,7 @@ export function buildNight({ scene, world, city, D, road, lite }) {
   const t = new THREE.DataTexture(A, W, H, THREE.RGBAFormat);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
-  N.map.value = t;
+  N.map.value = thin(t); // карта уже на видеокарте: 7 МБ в памяти отпускаем
 
   const still = spots(LAMPS.length), P = still.geometry.attributes;
   LAMPS.forEach(([x, z, y, k], i) => {

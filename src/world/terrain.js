@@ -1,4 +1,4 @@
-import { indexed } from '../render/geometry.js';
+import { chunks, indexed, lean, reach } from '../render/geometry.js';
 import * as THREE from 'three';
 import { box, merge, rod } from '../core/utils.js';
 import { distSeg, inside } from './collision.js';
@@ -89,6 +89,8 @@ THREE.ShaderLib.sprite.vertexShader = THREE.ShaderLib.sprite.vertexShader.replac
   'vec4 mvPosition = relV(modelMatrix[3]);',
 );
 const own = new WeakMap();
+// что ещё дописать в каждый шейдер сцены: сюда кладёт свою правку render/film.js
+export const eachShader = [];
 Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   configurable: true,
   set(f) {
@@ -98,6 +100,7 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
     const m = this, f = own.get(m);
     return (s, r) => {
       f?.call(m, s, r);
+      for (const g of eachShader) g(s, m);
       if (!/project_vertex|worldpos_vertex|relV\(/.test(s.vertexShader)) return;
       s.uniforms.tE = uE;
       s.uniforms.uE0 = m.isMeshDepthMaterial || m.isMeshDistanceMaterial ? zero : u0;
@@ -114,8 +117,24 @@ THREE.Material.prototype.customProgramCacheKey = function () {
 export const twin = (m) => {
   const c = m.clone(), f = own.get(m);
   if (f) own.set(c, f);
+  // свой ключ шейдера тоже переносим, иначе копия соберёт себе такую же программу заново
+  if (Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey')) {
+    c.customProgramCacheKey = m.customProgramCacheKey;
+  }
   return c;
 };
+// Один материал на сетки с разными свойствами (пачка или одиночная, с цветом экземпляров или без,
+// принимает тени или нет) заставляет three.js на каждой смене заново собирать описание шейдера.
+// Здесь у каждого сочетания свойств своя копия материала; программа на видеокарте у них та же.
+const flavors = new WeakMap();
+export function flavor(m, key) {
+  if (!m.isMeshStandardMaterial) return m; // у своих шейдеров общие uniform-ы, их копировать нельзя
+  let all = flavors.get(m);
+  if (!all) flavors.set(m, all = new Map());
+  let c = all.get(key);
+  if (!c) all.set(key, c = twin(m));
+  return c;
+}
 // что видно, решаем с учётом высоты
 const sp = new THREE.Sphere(),
   FP = THREE.Frustum.prototype,
@@ -187,10 +206,10 @@ export function loadRelief(D) {
     const X = P.map((p) => p[0]),
       Z = P.map((p) => p[1]),
       g = (v) => Math.min(M - 1, Math.max(0, Math.floor((v + HALF) * S)));
-    for (let j = g(Math.min(...Z) - R); j <= g(Math.max(...Z) + R); j++) {
-      for (let i = g(Math.min(...X) - R); i <= g(Math.max(...X) + R); i++) {
-        f(j * M + i, (i + 0.5) / S - HALF, (j + 0.5) / S - HALF);
-      }
+    // границы один раз: в условии цикла Math.max(...X) пересчитывался на каждой точке, и на это уходила треть рельефа
+    const i0 = g(Math.min(...X) - R), i1 = g(Math.max(...X) + R), j1 = g(Math.max(...Z) + R);
+    for (let j = g(Math.min(...Z) - R); j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) f(j * M + i, (i + 0.5) / S - HALF, (j + 0.5) / S - HALF);
     }
   };
   for (const b of D.buildings) { // под домом ровно до сантиметра
@@ -300,7 +319,8 @@ export function loadRelief(D) {
   }
   // одна картинка на двоих: снизу двор, сверху весь район. Лишняя текстура не лезет в 16 разрешённых
   far = farRelief(D.city, samp0, HALF);
-  const O = new Uint16Array(M * M * 4), hf = THREE.DataUtils;
+  const hf = THREE.DataUtils;
+  let O = new Uint16Array(M * M * 4);
   for (let k = 0; k < M * M; k++) O[(M * M + k) * 2] = far.half[k];
   for (let k = 0; k < M * M; k++) {
     O[k * 2] = hf.toHalfFloat(F[k]);
@@ -310,6 +330,8 @@ export function loadRelief(D) {
   const t = new THREE.DataTexture(O, M, M * 2, THREE.RGFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
+  // карта уже на видеокарте: 8 МБ в памяти отпускаем, из F, G и дальнего рельефа её можно собрать заново
+  t.onUpdate = () => (t.image.data = O = null);
   uE.value = t;
   relief.near = (x, z) => {
     const i = Math.round((x + HALF) * S - 0.5), j = Math.round((z + HALF) * S - 0.5);
@@ -317,6 +339,14 @@ export function loadRelief(D) {
   };
   // дыра в земле под полом: внутри контура земля не рисуется
   relief.cut = (ring) => {
+    if (!O) {
+      O = t.image.data = new Uint16Array(M * M * 4);
+      for (let k = 0; k < M * M; k++) {
+        O[(M * M + k) * 2] = far.half[k];
+        O[k * 2] = hf.toHalfFloat(F[k]);
+        O[k * 2 + 1] = hf.toHalfFloat(G[k]);
+      }
+    }
     each(ring, 1, (k, x, z) => {
       let d = 9;
       ring.forEach((p, i) => {
@@ -421,10 +451,10 @@ export function buildSteps(scene, mats, world) {
     }
   });
   if (!L.length) return;
-  for (const [Q, mt] of [[L, mats.bare], [X, mats.bare]]) {
-    const g = indexed(merge(Q)), m = new THREE.Mesh(g, mt);
+  // ступени и перила кусками по местности: лестницу на другом конце района не рисуем
+  for (const { geo } of chunks([...L, ...X], { cell: 48 })) {
+    const m = reach(new THREE.Mesh(lean(indexed(geo)), mats.bare), 260);
     m.castShadow = m.receiveShadow = true;
-    m.frustumCulled = false;
     scene.add(m);
   }
 }

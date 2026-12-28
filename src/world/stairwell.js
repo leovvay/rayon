@@ -1,4 +1,5 @@
 import { indexed } from '../render/geometry.js';
+import { Q } from '../core/quality.js';
 import { N } from './daytime.js';
 import * as THREE from 'three';
 import { HOME, LOOK, MOOD } from '../core/config.js';
@@ -516,6 +517,9 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
   }
   g.add(new THREE.Mesh(merge(windows), pane));
   g.applyMatrix4(basis);
+  // подъезд изнутри издали не разглядеть: дальше ста метров его не рисуем
+  g.userData.ball = new THREE.Sphere(new THREE.Vector3().setFromMatrixPosition(basis), 9);
+  g.userData.lod = [0, Q.by(100, 80, 50, 30)];
   scene.add(g);
 
   // ── физика ──

@@ -2,7 +2,7 @@ import { GOALS } from '../gameplay/sport.js';
 import { LAMPS } from './daytime.js';
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
-import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { inside } from './collision.js';
 import { frame, goods } from './landmarks.js';
 
@@ -40,7 +40,7 @@ const signTex = (text, bg) => {
     s -= 4;
   } while (g.measureText(text).width > 960);
   g.fillText(text, 512, 78);
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 };
 // что висит на стене оружейного: номер ствола, место, высота, наклон
 const GUNWALL = [[13, -2.2, 2.35], [12, -2.0, 1.9], [11, -2.2, 1.4], [8, -0.4, 1.4], [9, -0.4, 2.35], [10, 0.7, 2.2], [
@@ -116,7 +116,7 @@ const caveTex = () => {
     for (let x = 40; x < 1536; x += 364) d.fillRect(x, y + 22, 4, 4);
   }
   glow(d, 1536, 384, 0.4, 0.45);
-  return [a, b, c].map((q) => tex(q, { repeat: false }));
+  return [a, b, c].map((q) => lighter(tex(q, { repeat: false })));
 };
 const tinTex = () => {
   const [c, g] = canvas(736, 120), r = rng(1125);
@@ -153,7 +153,7 @@ const tinTex = () => {
     );
   }
   g.globalAlpha = 1;
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 };
 const lit = (g) => {
   const n = g.attributes.normal, c = g.attributes.color;
@@ -178,7 +178,10 @@ export function buildShops(scene, D, M, world, G) {
     goodsM = (
       k,
       s,
-    ) => (T[k + s] ||= new THREE.MeshBasicMaterial({ map: tex(goods(k, s), { repeat: false }), color: '#8d8a80' })),
+    ) => (T[k + s] ||= new THREE.MeshBasicMaterial({
+      map: lighter(tex(goods(k, s), { repeat: false })),
+      color: '#8d8a80',
+    })),
     inM = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   SHOPS.forEach(([id, edge, s, name, kind, hall, face], no) => {
     const b = D.buildings.find((q) => q.id === id);

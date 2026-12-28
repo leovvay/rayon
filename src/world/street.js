@@ -1,7 +1,7 @@
 import { indexed } from '../render/geometry.js';
 import { LAMPS } from './daytime.js';
 import * as THREE from 'three';
-import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { EXTRA } from '../core/config.js';
 import { S } from '../core/seasons.js';
 
@@ -16,7 +16,7 @@ const pic = (w, h, bg, draw) => {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   draw(g, w, h);
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 };
 
 // ── баллончик: линия с мягким краем, подтёки, туман вокруг ──

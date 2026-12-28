@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { relief } from './terrain.js';
 import { S } from '../core/seasons.js';
-import { canvas, lerp, merge, rng, rod, tex } from '../core/utils.js';
+import { Q } from '../core/quality.js';
+import { canvas, lerp, lighter, merge, rng, rod, tex } from '../core/utils.js';
+import { matte } from '../render/matte.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // куст травы шире своей середины: у самого края асфальта он лёг бы на дорогу. За двором карта дорог грубее, отступ больше
@@ -325,11 +327,15 @@ const leaves = () => {
     g.stroke();
     g.restore();
   }
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 };
 // ветки у самой камеры прячем, чтобы не закрывали обзор
 const NEARCUT =
   'if (length(vViewPosition) < 1.15 + .9 * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453)) discard;\n';
+// сколько разных деревьев каждой породы: каждое это свои сетки и свои вызовы отрисовки
+const VAR = [0, 1, 2].slice(0, Q.by(3, 2, 2, 1));
+// общий дальний силуэт на породу: на большом экране разницу ещё видно, поэтому только с телефона и слабее
+const SHARE = Q.lite;
 export function buildTrees(scene, T, list, small = false, shadeArea = null) {
   const bark = new THREE.MeshStandardMaterial({ map: T.bark, roughness: 1 });
   const dark = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: '#5a5049', roughness: 1 });
@@ -405,6 +411,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         '#include <normal_fragment_begin>',
         'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
       );
+    matte(s);
   };
   foliage.onBeforeCompile = dress(1);
   const yellow = foliage.clone(); // берёзы и липы осенью жёлтые, красными бывают клёны
@@ -457,10 +464,11 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
           '#include <normal_fragment_begin>',
           'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
         );
+      matte(s); // веткам и хвое блик не нужен, а слоёв у них десяток (render/matte.js)
     };
   }
   const kinds = {
-    birch: [0, 1, 2].map((i) =>
+    birch: VAR.map((i) =>
       leafless(200 + i, {
         H: [15.5, 18, 13][i],
         r0: [0.15, 0.18, 0.12][i],
@@ -470,7 +478,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         droop: 0.2,
       })
     ),
-    linden: [0, 1, 2].map((i) =>
+    linden: VAR.map((i) =>
       leafless(300 + i, {
         H: [11, 13.5, 8][i],
         r0: [0.17, 0.2, 0.12][i],
@@ -480,7 +488,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         droop: -0.02,
       })
     ),
-    maple: [0, 1, 2].map((i) =>
+    maple: VAR.map((i) =>
       leafless(350 + i, {
         H: [9.5, 11.5, 7.5][i],
         r0: [0.16, 0.19, 0.12][i],
@@ -496,16 +504,16 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       ),
       hedge(431),
     ],
-    spruce: [0, 1, 2].map((i) => ({
+    spruce: VAR.map((i) => ({
       ...spruce(500 + i, [15, 11, 18][i]),
       low: spruce(500 + i, [15, 11, 18][i], true).leaf,
       low2: spruce(500 + i, [15, 11, 18][i], true, 0.23, [9, 7, 10][i]).leaf,
     })),
-    thuja: [0, 1, 2].map((i) => ({
+    thuja: VAR.map((i) => ({
       ...spruce(700 + i, [2.6, 3.4, 1.0][i], false, [0.17, 0.15, 0.62][i], [15, 19, 7][i]),
       r: [0.3, 0.32, 0.45][i],
     })),
-    pine: [0, 1, 2].map((i) => pine(600 + i, [17, 20, 15][i])),
+    pine: VAR.map((i) => pine(600 + i, [17, 20, 15][i])),
     apple: [0, 1].map((i) =>
       leafless(800 + i, { H: 4.3 + i * 0.5, r0: 0.11, birch: false, first: 0.3, spread: 2.9, droop: 0.12 })
     ),
@@ -527,6 +535,8 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     H = new Map(),
     C = 40,
     cityMatrix = new THREE.Matrix4(),
+    farMatrix = new THREE.Matrix4(),
+    shared = new Set(), // породы, у которых дальний силуэт общий
     pos = V(),
     scale = V(),
     cellKey = (x, z) => Math.floor(x / C) * 4096 + Math.floor(z / C),
@@ -545,20 +555,26 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         z,
         m: local ? m : null,
         matrix: local ? m.elements : new Float32Array(m.elements),
+        far: null,
         b: bags[kind + v],
         v,
       };
+      // вдали дерево рисуется силуэтом первой разновидности своей породы (см. SHARE): подгоняем его по росту
+      const q = v && shared.has(kind) ? kinds[kind][v].h / kinds[kind][0].h : 1;
+      if (q !== 1) e.far = new Float32Array(farMatrix.compose(pos, qt, scale.set(s * q, sy * q, s * q)).elements);
       L.push(e);
       return e;
     };
-  const N0 = small ? 17 : 26,
-    N1 = small ? 55 : 85,
-    SEE = small ? 165 : 270,
+  // до N0 метров дерево подробное, до N1 попроще, до SEE силуэт; cap: сколько деревьев разом на каждой ступени
+  const N0 = small ? Q.by(17, 17, 14, 10) : 26,
+    N1 = small ? Q.by(55, 55, 42, 30) : 85,
+    SEE = small ? Q.by(165, 165, 135, 105) : 270,
     bags = {},
     P = [],
-    cap0 = small ? 60 : 160,
-    cap1 = small ? 110 : 420;
+    cap0 = small ? Q.by(60, 60, 45, 30) : 160,
+    cap1 = small ? Q.by(110, 110, 90, 70) : 420;
   for (const k of Object.keys(kinds)) {
+    const common = {}; // дальние силуэты породы, общие для всех её разновидностей
     kinds[k].forEach((K, v) => {
       // Сфера с центром у корня покрывает всю геометрию, отбрасывающую тень,
       // в том числе после поворота дерева.
@@ -572,9 +588,16 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       const L = (bags[k + v] = []),
         bush = k === 'bush',
         th = k === 'thuja',
-        add = (geo, i, lo, hi, on = 0) => {
+        add = (geo, i, lo, hi, on = 0, far = '') => {
           if (!geo) return;
-          const cap = lo === 0 && hi <= N0 ? cap0 : cap1,
+          // За N1 метров разновидности одной породы не отличить, а каждая это отдельный вызов отрисовки.
+          // На телефоне и слабее вторая и третья берут силуэт первой: far называет, какой именно.
+          const one = SHARE && far ? common[far] : null;
+          if (one) {
+            L.push(one);
+            return;
+          }
+          const cap = (lo === 0 && hi <= N0 ? cap0 : cap1) * (SHARE && far ? kinds[k].length : 1),
             im = new THREE.InstancedMesh(
               geo,
               i === 3
@@ -592,7 +615,11 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           if (i === 2 && K.twig) im.renderOrder = 2;
           scene.add(im);
-          const o = { im, lo, hi, cap, n: 0, on };
+          const o = { im, lo, hi, cap, n: 0, on, far: SHARE && !!far };
+          if (o.far) {
+            common[far] = o;
+            shared.add(k);
+          }
           L.push(o);
           P.push(o);
         };
@@ -612,27 +639,27 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         return;
       }
       add(K.trunk, 0, 0, N1 * 0.7);
-      add(K.stub, 0, K.stub ? N1 * 0.7 : 1e9, SEE);
+      add(K.stub, 0, K.stub ? N1 * 0.7 : 1e9, SEE, 0, 'stub');
       if (!K.stub) L[0].hi = SEE;
       add(K.branch, 1, 0, K.twig ? N0 : N1);
       add(K.bough, 1, N0, N1 * 1.4, -1);
       if (K.low) {
         add(K.leaf, 2, 0, N0);
         add(K.low, 2, N0, N1);
-        add(K.low2, 2, N1, SEE);
+        add(K.low2, 2, N1, SEE, 0, 'low2');
         return;
       }
       if (!K.twig) {
         add(K.leaf, 2, 0, N1);
-        add(K.far, 2, N1, SEE);
+        add(K.far, 2, N1, SEE, 0, 'far');
         return;
       }
       add(K.twig, 2, 0, N0, -1);
       add(K.far, 4, N0, N1, -1);
-      add(K.far2, 5, N1, SEE, -1);
+      add(K.far2, 5, N1, SEE, -1, 'far2');
       add(K.lush, 3, 0, N0, 1);
       add(K.lushFar, 3, N0, N1, 1);
-      add(K.lush2, 3, N1, SEE, 1);
+      add(K.lush2, 3, N1, SEE, 1, 'lush2');
     });
   }
   const cast = new Map(), crown = new THREE.Sphere();
@@ -718,7 +745,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     for (const { d, t } of V2) {
       for (const o of t.b) {
         if (d >= o.lo * o.lo && d < o.hi * o.hi && o.n < o.cap && (!o.on || (o.on > 0) === !!lf)) {
-          o.im.instanceMatrix.array.set(t.matrix, o.n++ * 16);
+          o.im.instanceMatrix.array.set(o.far && t.far ? t.far : t.matrix, o.n++ * 16);
         }
       }
     }
@@ -774,7 +801,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       });
     },
     addCity(x, z, kind, scale, variant, angle) {
-      put(x, 0, z, kind, variant, angle, scale, scale, false);
+      put(x, 0, z, kind, variant % kinds[kind].length, angle, scale, scale, false);
     },
   };
 }
@@ -798,7 +825,7 @@ export function buildGrass(detail, G, blocked) {
     }
   }
   const mat = new THREE.MeshStandardMaterial({
-      map: tex(c, { repeat: false }),
+      map: lighter(tex(c, { repeat: false })),
       alphaTest: 0.3,
       side: THREE.DoubleSide,
       roughness: 1,
@@ -820,6 +847,7 @@ export function buildGrass(detail, G, blocked) {
       '#include <normal_fragment_begin>',
       'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
     );
+    matte(s);
   };
   for (let i = 0; i < 1500; i++) {
     const R = 12 + Math.sqrt(r()) * 190, a = r() * 6.28, x0 = Math.cos(a) * R, z0 = Math.sin(a) * R;
@@ -891,11 +919,11 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
       return { p: [V(-k, 0, -s), V(k, 0, s), V(k, 1, s), V(-k, 1, -s)], n: up };
     },
     geo = cards([quad(0.2), quad(1.25), quad(2.3)]),
-    N = small ? 1500 : 6400,
-    R = small ? 10 : 18,
+    N = small ? Q.by(1500, 1500, 1000, 600) : 6400,
+    R = small ? Q.by(10, 10, 9, 7) : 18,
     step = small ? 0.5 : 0.4;
   const mat = new THREE.MeshStandardMaterial({
-      map: tex(c, { repeat: false }),
+      map: lighter(tex(c, { repeat: false })),
       alphaTest: 0.35,
       side: THREE.DoubleSide,
       roughness: 1,
@@ -919,6 +947,7 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
       '#include <normal_fragment_begin>',
       'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
     );
+    matte(s);
   };
   let on = false, ax = 1e9, az = 1e9;
   S.on((q) => {

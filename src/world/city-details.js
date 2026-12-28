@@ -40,10 +40,22 @@ const G = {
     box(0.4, 0.44, 0.07, 1.75, 0.22, 3.45, '#6b6c69'),
     box(0.3, 0.52, 0.3, -1.62, 0.28, 2.1, '#565b58'),
   ],
+  sign: () => [
+    box(0.06, 2.9, 0.06, 0, 1.45, 0, '#8b8f90'),
+    box(0.8, 0.8, 0.02, 0, 2.62, 0.02, '#7d8183'),
+    box(0.82, 0.82, 0.02, 0, 2.62, 0.04, '#c6d400'),
+    box(0.68, 0.68, 0.03, 0, 2.62, 0.047, '#1650a8'),
+    // белый треугольник ступеньками и человечек на нём
+    ...[0, 1, 2, 3, 4, 5].map((i) => box(0.52 - i * 0.088, 0.078, 0.03, 0, 2.42 + i * 0.078, 0.052, '#eceff0')),
+    box(0.05, 0.05, 0.03, 0.01, 2.71, 0.06, '#14171a'),
+    box(0.06, 0.13, 0.03, 0, 2.61, 0.06, '#14171a'),
+    box(0.035, 0.14, 0.03, -0.045, 2.49, 0.06, '#14171a'),
+    box(0.035, 0.14, 0.03, 0.05, 2.49, 0.06, '#14171a'),
+  ],
 };
 
 export function cityDetails(scene, lite) {
-  const R = { open: lite ? 75 : 150, glazed: lite ? 75 : 150, porch: lite ? 80 : 130 },
+  const R = { open: lite ? 75 : 150, glazed: lite ? 75 : 150, porch: lite ? 80 : 130, sign: lite ? 80 : 130 },
     cells = new Map(),
     pools = {};
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
@@ -77,7 +89,7 @@ export function cityDetails(scene, lite) {
       if (Math.hypot(p.x - ax, p.z - az) < 12) return;
       ax = p.x;
       az = p.z;
-      const L = { open: [], glazed: [], porch: [] }, r = Math.ceil(R.open / CELL);
+      const L = { open: [], glazed: [], porch: [], sign: [] }, r = Math.ceil(R.open / CELL);
       const i0 = Math.floor(p.x / CELL), j0 = Math.floor(p.z / CELL);
       for (let i = i0 - r; i <= i0 + r; i++) {
         for (let j = j0 - r; j <= j0 + r; j++) {

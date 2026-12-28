@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { box, canvas, halve, merge, tex } from '../core/utils.js';
+import { lean } from '../render/geometry.js';
+import { box, canvas, halve, merge, still, tex } from '../core/utils.js';
 
 // Улицы: из кусков дорог собираем цельные улицы, даём им имена, ставим указатели на перекрёстках и таблички на домах.
 // Если рядом с картой лежит data/streets.json, названия берём оттуда. Если нет, придумываем сами.
@@ -294,7 +295,7 @@ function atlas(streets, lite) {
     cell['n' + n] = uv(x, y, nw, CH);
   }
   const map = tex(c, { repeat: false });
-  return { map: lite ? halve(map) : map, cell };
+  return { map: still(lite ? halve(map) : map), cell };
 }
 
 const plate = (w, h, [u0, v0, u1, v1]) => {
@@ -412,8 +413,8 @@ export function buildStreetSigns({ scene, D, city, streets, world, height, insid
   for (const b of blocks.values()) {
     for (const [k, m, far] of [['poles', metal, 160], ['plates', paint, 150]]) {
       if (!b[k].length) continue;
-      const e = new THREE.Mesh(merge(b[k]), m);
-      e.geometry.computeBoundingSphere();
+      const e = new THREE.Mesh(lean(merge(b[k])), m);
+      e.matrixAutoUpdate = false; // указатель стоит на месте
       const { center, radius } = e.geometry.boundingSphere;
       e.castShadow = k === 'poles' && near(center.x, center.z);
       e.receiveShadow = true;
