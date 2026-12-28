@@ -138,3 +138,7 @@ deno task build   # собрать всё в index.html
 
 Карта сделана по данным © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), лицензия ODbL. Номера
 домов и привязка к местности убраны намеренно, не добавляйте их обратно.
+
+Рельеф сделан по спутниковой карте высот Copernicus DEM GLO-30, дома и лес из неё убраны, двор уточнён по лестницам:
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under
+COPERNICUS by the European Union and ESA; all rights reserved.

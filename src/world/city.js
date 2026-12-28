@@ -341,16 +341,20 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     }
   };
   const ribbon = (kind, P, w, ln = 0) => { // лента с аккуратными поворотами
-    const Q = [];
+    const Q = [], Y = Array.isArray(ln) ? ln : null, H = []; // у канала свой уровень в каждой точке
     for (let i = 0; i < P.length; i++) {
       if (i) {
         const a = P[i - 1],
           b = P[i],
           l = Math.hypot(b[0] - a[0], b[1] - a[1]),
           n = Math.ceil(l / (zone(a) || zone(b) ? 7 : 11));
-        for (let k = 1; k < n; k++) Q.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+        for (let k = 1; k < n; k++) {
+          Q.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+          if (Y) H.push(Y[i - 1] + ((Y[i] - Y[i - 1]) * k) / n);
+        }
       }
       Q.push(P[i]);
+      if (Y) H.push(Y[i]);
     }
     let L = null, s = 0;
     for (let i = 0; i < Q.length; i++) {
@@ -370,7 +374,8 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       const k = 1 / Math.max(0.45, -u1[1] * nx + u1[0] * nz);
       if (i) s += l1;
       const h = (w / 2) * k,
-        E = [[p[0] - nx * h, p[1] - nz * h, -w / 2, s, w / 2, ln], [p[0] + nx * h, p[1] + nz * h, w / 2, s, w / 2, ln]];
+        g = Y ? H[i] : ln,
+        E = [[p[0] - nx * h, p[1] - nz * h, -w / 2, s, w / 2, g], [p[0] + nx * h, p[1] + nz * h, w / 2, s, w / 2, g]];
       if (L && (out(E[0]) || out(L[0]))) {
         tri(kind, L[0], E[0], E[1]);
         tri(kind, L[0], E[1], L[1]);
@@ -439,7 +444,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   for (const p of A.pitch) poly(5, p);
   for (const p of A.yard) poly(7, p);
   for (const p of A.water) poly(6, p, relief.level(p));
-  for (const p of canal) ribbon(6, p, 6.5, relief.level());
+  for (const p of canal) ribbon(6, p, 6.5, relief.level(p));
   // ближайшая точка на дорогах класса не ниже top
   const beside = (x, z, top) => {
     let e = null;
