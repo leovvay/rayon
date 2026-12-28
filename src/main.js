@@ -73,11 +73,13 @@ import { buildHotel } from './world/hotel.js';
 import { besideStreet, findShortcuts } from './world/shortcuts.js';
 import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
+import { makeSurface } from './render/surface.js';
 import { makeScene } from './render/scene.js';
 import { makeVisibility } from './render/visibility.js';
 import { splitShared } from './render/materials.js';
 import { slimmer } from './render/lod.js';
 import { makeTiny } from './render/tiny.js';
+import { buildMedianFence } from './world/median-fence.js';
 import { buildTrolleyLine } from './world/trolley-line.js';
 import { LINE_ENDS } from './world/street.js';
 import { makeFarFolk } from './characters/far-figure.js';
@@ -130,6 +132,21 @@ const { M, R, T, cam, pmrem, scene, shadowSizes, sky, skyPower, sun, world } = a
   shadows: cfg.shadow,
 });
 // плёнка нужна до первой сборки шейдеров: в режиме «сразу на экран» она дописывает кривую в каждый материал
+// на чём ещё рисуют баллоном: что лежит и катается, и автобусы
+let thingL = [], thingT = -1e3;
+const things = () => {
+  const now = performance.now();
+  if (now - thingT < 60) return thingL;
+  thingT = now;
+  return thingL = [
+    ...loose.all.map((b) => ({
+      id: b.ttl ? -b.id : `${Math.round(b.home.x * 10)},${Math.round(b.home.z * 10)}`,
+      root: b.o,
+      R: b.R + b.h[1] + 0.3,
+    })),
+    ...busRide.buses.map((c) => ({ id: 'bus' + c.n, root: c.bus.g, R: 6.6 })),
+  ];
+};
 const film = makeFilm({ R, cam, touch }), post = film.post;
 boot.tidy = () => drain(R, 8);
 const {
@@ -1761,6 +1778,13 @@ const hands = makeHands({
     lite,
     palette: () => inks.open(),
     paint: {
+      surface: makeSurface({
+        R,
+        scene,
+        keep: () => autos.cars.map((o) => o.live?.root),
+        skip: () => [life.ride?.live?.root, ...busRide.buses.map((c) => c.bus.g)],
+      }),
+      things,
       send: (L) => net.paint(L),
       others: () => [...net.others.values()],
       born: () => net.born,
@@ -2271,6 +2295,7 @@ function shineAll(t) {
 const GLOOM = new THREE.Color('#18211f'), gloomed = new THREE.Color();
 // чем слабее устройство, тем ближе край прорисовки, и туман гуще, чтобы его не было видно
 const FOG = Q.by(0.74, 0.9, 0.95, 1.05);
+const median = buildMedianFence({ scene, world, city, smash: propInfo.smash, from: 1900, to: 4700, lite });
 const line = buildTrolleyLine({ scene, world, city, ends: LINE_ENDS, lite });
 const night = buildNight({ scene, world, city, D, line, road: (x, z) => G.roadAt(x, z), lite });
 let airKey = '', inK = 0;
@@ -2529,6 +2554,7 @@ const orchard = makeOrchard({
     api: {
       sound: (k, at) => audio.hit(k, at),
       shadows: () => autos.api.shadows(),
+      broke: (e, R) => hands.graf?.broke(e, R),
       taken: (e) => life.sitters.some((f) => Math.hypot(f.g.position.x - e.x, f.g.position.z - e.z) < 1.3),
     },
   });
@@ -3639,6 +3665,7 @@ function frame(dt) {
   if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density);
   signs.update(cam.position);
+  median.update(cam.position);
   players.update(t);
   tunes.update(
     t,
@@ -4117,6 +4144,7 @@ window.district = {
   grab,
   streets,
   signs,
+  median,
   corpses,
   hub,
   wheel,
