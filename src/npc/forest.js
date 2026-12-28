@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { clamp, lerp, merge, paint, rng, rod, smooth } from '../core/utils.js';
 import { rigid } from '../world/terrain.js';
 import { inside } from '../world/collision.js';
@@ -7,7 +8,7 @@ import { makeBeast } from './animals.js';
 
 // Лес за дорогой. Чем глубже зашёл, тем темнее и гуще туман. Живут там волки, совы, зомби, оборотень и привидения.
 // Все они заводятся вокруг игрока, когда он в чаще, и пропадают, когда он вышел.
-const LITE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const LITE = Q.lite;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const GLOW = (color) => new THREE.MeshBasicMaterial({ color, fog: false });
 
