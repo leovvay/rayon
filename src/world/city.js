@@ -5,9 +5,11 @@ import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
 import { cityDetails } from './city-details.js';
 import { AREA } from './area.js';
+import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
 import { S } from '../core/seasons.js';
 import { inside } from './collision.js';
+import { buildSigns, shopSpots } from './city-shops.js';
 
 // Большая карта вокруг двора: дома, улицы, вода, зелень. Двор внутри квадрата ±300 построен отдельно и подробно.
 export { AREA };
@@ -436,6 +438,20 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   for (const p of A.yard) poly(7, p);
   for (const p of A.water) poly(6, p, relief.level(p));
   for (const p of canal) ribbon(6, p, 6.5, relief.level());
+  // ближайшая точка на дорогах класса не ниже top
+  const beside = (x, z, top) => {
+    let e = null;
+    for (const q of roads) {
+      if (q.c > top) continue;
+      for (let i = 1; i < q.p.length; i++) {
+        const a = q.p[i - 1], b = q.p[i], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+        const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (l * l), 0, 1), X = a[0] + dx * t, Z = a[1] + dz * t;
+        const d = Math.hypot(x - X, z - Z);
+        if (!e || d < e.d) e = { d, x: X, z: Z, ux: dx / l, uz: dz / l, w: q.w };
+      }
+    }
+    return e;
+  };
   // ── зебры: там, где тротуар пересекает улицу. У каждой два синих знака ──
   const zebras = [];
   {
@@ -467,9 +483,24 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         }
       }
     }
+    for (const [x, z] of EXTRA.wideZebras) {
+      const e = beside(x, z, 0);
+      zebras.push({ x: e.x, z: e.z, ux: e.ux, uz: e.uz, w: e.w, c: 0 });
+    }
     for (const o of zebras) {
       const h = o.w / 2 - 0.15;
-      ribbon(8, [[o.x + o.uz * h, o.z - o.ux * h], [o.x - o.uz * h, o.z + o.ux * h]], 4, o.c);
+      // полоса поперёк дороги: d метров вдоль улицы от середины, m сдвиг рисунка
+      const band = (d, w, c, m = 0) => {
+        const x = o.x + o.ux * d, z = o.z + o.uz * d;
+        ribbon(8, [[x + o.uz * (h - m), z - o.ux * (h - m)], [x - o.uz * h, z + o.ux * h]], w, c);
+      };
+      band(0, o.c ? 4 : 5, o.c);
+      if (o.c) continue;
+      for (const s of [-1, 1]) { // перед широким переходом жёлтый пунктир и белые шашечки
+        band(s * 3.5, 0.6, 2);
+        band(s * 5.2, 0.4, -1);
+        band(s * 5.6, 0.4, -1, 0.475);
+      }
     }
   }
   const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6];
@@ -518,7 +549,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       else if (k == 2.) { c = mix(as * 1.45 * mix(.85, 1.1, n1), mix(snow * .74, as, smoothstep(.5, .62, n2)), uWin); gR = .85; }
       else if (k == 7.) { c = mix(mix(vec3(.21, .17, .12), vec3(.27, .23, .17), n2) * mix(.8, 1.1, n1), snow * .82, uWin); c = mix(c, land, vQ.z > 0. ? smoothstep(.25, .75, n2 * .7 + n3 * .3) * .55 : .12); }
       else if (k == 3. || k == 4. || k == 8.) { c = mix(rd, slush, uWin); gR = .8;
-        if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : mod(floor(vQ.y / .95), 2.);
+        if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
           c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
         else if (vQ.w > .5) { float W = vQ.z * 2., lw2 = W / vQ.w, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, vQ.w - .5), cen = vQ.w > 3.5 ? step(abs(id - floor(vQ.w * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
       else if (k == 5.) { c = mix(mix(land, vec3(.12, .20, .08), .4), snow, uWin); }
@@ -847,6 +878,30 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     }
   }
 
+  // ── магазины: витрины с вывесками, пилястры у двухэтажных ──
+  const probe = (x, z, nx, nz) => { // сколько метров от стены до дороги или стоянки
+    for (let d = 3; d < 34; d += 1.5) if (at(m1, x + nx * d, z + nz * d, 1) > 128) return d;
+    return 99;
+  };
+  const stores = shopSpots(B, doors, probe);
+  for (const o of stores) {
+    extra.add('shop', o.x, o.y, o.z, o.nx, o.nz, 1, o.color);
+    doors.push([o.x + o.nz * 1.95, o.z - o.nx * 1.95, o.nx, o.nz, 1]);
+  }
+  for (const h of B) {
+    if (h.st !== 3 || h.lv !== 2 || !h.surf) continue;
+    h.p.forEach((p, i) => {
+      const q = h.p[(i + 1) % h.p.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(l / 6.4);
+      const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
+      for (let k = 0; k <= n && l > 6; k++) {
+        const x = p[0] + ((q[0] - p[0]) * k) / n, z = p[1] + ((q[1] - p[1]) * k) / n;
+        if (stores.some((o) => Math.hypot(o.x - x, o.z - z) < 3.2)) continue;
+        extra.add('rib', x, 0, z, nx, nz, 1, '#ffffff');
+      }
+    });
+  }
+  const signs = buildSigns(scene, stores, lite);
+
   // ── деревья: лес густо, парки реже, дворы вразнобой, вдоль улиц рядами ──
   const trunks = new Map();
   let treeCount = 0;
@@ -855,11 +910,12 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     if (!trunks.has(key)) trunks.set(key, []);
     trunks.get(key).push([x, z, R]);
   };
-  for (const [x, z, nx, nz] of doors) { // перед подъездом ни травы, ни деревьев, в лавку упираешься
+  for (const [x, z, nx, nz, shop] of doors) { // перед подъездом ни травы, ни деревьев, в лавку упираешься
     for (let s = 0.5; s < 6; s += 1) {
       const i = Math.floor((x + nx * s - AREA.x0) / 2), j = Math.floor((z + nz * s - AREA.z0) / 2);
       if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
     }
+    if (shop) continue; // у магазина лавки и столбиков нет
     for (const s of [2.5, 3.3]) pin(x + nz * 1.8 + nx * s, z - nx * 1.8 + nz * s, 0.35);
     for (const s of [-1.3, 1.3]) pin(x + nz * s + nx * 1.72, z - nx * s + nz * 1.72, 0.06);
   }
@@ -869,6 +925,43 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       extra.add('sign', x, 0, z, -o.ux * s, -o.uz * s, 1, '#ffffff');
       pin(x, z, 0.06);
     }
+  }
+  // ── остановки и «лежачие»: место настоящее, поворот берём у ближайшей дороги ──
+  for (const [x0, z0, roof] of EXTRA.shelters) {
+    const e = beside(x0, z0, 1), s = Math.sign((x0 - e.x) * -e.uz + (z0 - e.z) * e.ux) || 1;
+    // nx nz смотрят от остановки на дорогу; ближе двух метров к бордюру не ставим
+    const nx = e.uz * s,
+      nz = -e.ux * s,
+      d = Math.max(e.d, e.w / 2 + 2.2) + (roof ? 2.5 : 0),
+      x = e.x - nx * d,
+      z = e.z - nz * d;
+    extra.add(roof ? 'stop' : 'pole', x, 0, z, nx, nz, 1, '#ffffff');
+    for (let u = -4; u <= 4; u += 1) {
+      for (const v of [-1.5, 0, 1.5]) {
+        const i = Math.floor((x + nz * u + nx * v - AREA.x0) / 2), j = Math.floor((z - nx * u + nz * v - AREA.z0) / 2);
+        if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
+      }
+    }
+    if (!roof) {
+      pin(x, z, 0.06);
+      continue;
+    }
+    pin(x + nz * 3.9 + nx * 0.9, z - nx * 3.9 + nz * 0.9, 0.06);
+    pin(x - nz * 3.7 - nx * 0.2, z + nx * 3.7 - nz * 0.2, 0.28);
+    const wall = (u0, v0, u1, v1) => {
+      const [ax, az] = [x + nz * u0 + nx * v0, z - nx * u0 + nz * v0];
+      const [bx, bz] = [x + nz * u1 + nx * v1, z - nx * u1 + nz * v1];
+      hard.push({ ax, az, bx, bz, y0: -5, y1: 2.7, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 6 });
+    };
+    wall(-3, -0.85, 3, -0.85);
+    wall(-3, -0.85, -3, 0.5);
+    wall(3, -0.85, 3, 0.5);
+  }
+  for (const [x, z] of EXTRA.humps) {
+    const e = beside(x, z, 2);
+    extra.add('hump', e.x, 0, e.z, e.ux, e.uz, e.w - 0.3, '#ffffff');
+    // небольшой уступ: машина на нём подпрыгивает
+    world.plats.push({ x: e.x, z: e.z, hx: e.w / 2, hz: 0.42, c: e.ux, s: -e.uz, y: 0.075 });
   }
   // Карты леса и дворов нужны только для расстановки. После неё оставляем
   // в памяти карту дорог, координаты для столкновений и готовые матрицы.
@@ -942,6 +1035,10 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
             const d = side * (q.w / 2 + off), x = a[0] + ux * (s + e) - uz * d, z = a[1] + uz * (s + e) + ux * d;
             if (Math.max(Math.abs(x), Math.abs(z)) < 306 || !free(x, z) || !clear(x, z)) continue;
             put(x, z, k < 0.8 ? main : 'birch', 0.88 + k * 0.25);
+            // под деревьями у дороги растут кусты
+            if (off < 4 && !lite && k < 0.34 && free(x + ux * 4.2, z + uz * 4.2)) {
+              put(x + ux * 4.2, z + uz * 4.2, 'bush', 0.55 + k);
+            }
           }
         }
         left = s - l;
@@ -1048,6 +1145,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     A,
     canal,
     zebras,
+    stores,
     made,
     trees: treeCount,
     extra,
@@ -1055,6 +1153,20 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
     roadAt: (x, z) => way(x, z, 0),
     walkAt: (x, z) => way(x, z, 1),
+    // можно ли пройти по дорожке: она не режет дом и не идёт по воде
+    clear: (P) => {
+      const X = P.map((q) => q[0]), Z = P.map((q) => q[1]);
+      const x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z);
+      const near = B.filter((h) => h.surf && h.surf.x1 > x0 && h.surf.x0 < x1 && h.surf.z1 > z0 && h.surf.z0 < z1);
+      return P.every((v, i) => {
+        const a = P[Math.max(0, i - 1)], n = Math.ceil(Math.hypot(v[0] - a[0], v[1] - a[1]) / 2) || 1;
+        for (let k = 1; k <= n; k++) {
+          const x = a[0] + ((v[0] - a[0]) * k) / n, z = a[1] + ((v[1] - a[1]) * k) / n;
+          if (relief.depth(x, z) > 0.2 || near.some((h) => inside(x, z, h.p))) return false;
+        }
+        return true;
+      });
+    },
     wet: (x, z) => A.water.some((p) => inside(x, z, p)),
     clamp(p) {
       p.x = clamp(p.x, AREA.x0 + 40, AREA.x1 - 40);
@@ -1064,6 +1176,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       flow.value = (performance.now() / 1000) % 3600;
       solid(p.x, p.z);
       extra.update(p);
+      signs?.update();
       if (n++ % 6) return;
       const see = Math.min(SEE, 2.1 / Math.max(fog, 0.0034));
       for (const q of parts) q.o.visible = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < (see + q.r) ** 2;

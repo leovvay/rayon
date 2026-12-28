@@ -6,6 +6,8 @@ import { EXTRA } from '../core/config.js';
 import { S } from '../core/seasons.js';
 
 // Большая улица: разметка, зебры, остановка, столбы с проводами. И всё, что написано на стенах.
+// крайние столбы с проводами у двора: от них линия идёт дальше по городу
+export const LINE_ENDS = [];
 const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const pic = (w, h, bg, draw) => {
   const [c, g] = canvas(w, h);
@@ -630,6 +632,7 @@ export function buildStreet(scene, D, M, world, G, near) {
       }
       s -= Ln;
     }
+    if (P.length) LINE_ENDS.push(P[0], P.at(-1));
     const H = 8.6, Y = 5.9;
     let prev = null;
     for (const p of P) {
