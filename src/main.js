@@ -1467,6 +1467,28 @@ Object.assign(skate.api, {
     shake = Math.max(shake, k);
   },
 });
+// метро: три станции на восточной ветке. Каждый вход ведёт на соседнюю станцию
+{
+  const L = city.metro,
+    go = (a, b, way) => {
+      const at = (q) => [q.x, 0, q.z],
+        out = (q) => [q.x + q.nx * 1.6, at(q)[1], q.z + q.nz * 1.6];
+      shops.portals.push({
+        a: at(a),
+        b: out(b),
+        yaw: Math.atan2(-b.nx, -b.nz),
+        yawIn: Math.atan2(-b.nx, -b.nz),
+        in: way,
+        metro: true,
+      });
+    };
+  L.forEach((S, i) =>
+    S.forEach((q, k) => {
+      const east = i === 0 || (i === 1 && k === 0), to = L[i + (east ? 1 : -1)];
+      go(q, to[k % to.length], east ? 'метро: одна станция на восток' : 'метро: одна станция на запад');
+    })
+  );
+}
 life = await makeLife({
   progress: (fraction) => breath(80 + Math.round((touch ? 18 : 9) * fraction), 50),
   boards: skate.boards,
@@ -1918,6 +1940,7 @@ const nav = makeNav({
       { x: SPOT.x, z: SPOT.z, kind: 'skate' },
       { x: world.bay.x, z: world.bay.z, kind: 'tune' },
       ...shops.portals.filter((q) => q.in.endsWith('оружейный')).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'gun' })),
+      ...city.metro.map((L) => ({ x: L[0].x, z: L[0].z, kind: 'metro' })),
       ...shops.portals.filter((q) => q.flat).map((q) => ({ x: q.a[0], z: q.a[2], kind: 'flat' })),
     ],
   }),
