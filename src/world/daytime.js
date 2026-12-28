@@ -148,7 +148,7 @@ const spots = (n, live) => {
 };
 const TONE = [[1, 0.58, 0.24], [1, 0.84, 0.58], [1, 0.8, 0.52], [0.8, 0.86, 1]], SIZE = [2.6, 1.7, 0.8, 0];
 
-export function buildNight({ scene, world, city, D, road, lite }) {
+export function buildNight({ scene, world, city, D, road, line, lite }) {
   // столбы вдоль городских улиц за пределами двора
   const poles = [];
   const own = D.roads.filter((r) => ['residential', 'tertiary', 'unclassified'].includes(r.k)).map((r) => ({
@@ -171,7 +171,7 @@ export function buildNight({ scene, world, city, D, road, lite }) {
           if (world.segs.some((e) => !e.car && distSeg(x, z, [e.ax, e.az], [e.bx, e.bz]) < 1.2)) continue;
           if (road(x, z) > 0.2) continue;
           world.circle(x, z, 0.14);
-        } else if (city.roadAt(x, z) > 0.4) continue;
+        } else if (city.roadAt(x, z) > 0.4 || (r.c === 0 && line?.covers(x, z))) continue;
         const k = Math.sign(o) || 1;
         poles.push([x, z, Math.atan2(uz * k, -ux * k)]);
         LAMPS.push([x + uz * k * 1.9, z - ux * k * 1.9, 8.75, 0]);

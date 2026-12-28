@@ -15,13 +15,22 @@ const V3 = THREE.Vector3;
 // кузов и детали остаются в памяти, по ним лепятся вмятины. Колесо тоже остаётся: настоящей машине вдали
 // его упрощают на ходу (thinner).
 const ready = (g) => {
+  // Грубые копии делят вершины с полной сеткой. Размеры берём с неё сейчас: когда вершины уйдут
+  // на видеокарту, посчитать их будет уже не из чего, и отрисовка упадёт.
+  for (const L of g.lods) {
+    L.forEach((q, i) => {
+      const full = g.lods[0][i];
+      if (!full.boundingSphere) full.computeBoundingSphere();
+      q.boundingSphere ||= full.boundingSphere;
+    });
+  }
   for (const q of [g.glass, g.whole, g.lights, g.inside, g.steer, ...g.panes.map((q) => q.geo)]) {
     if (q) lean(q);
   }
   return g;
 };
 // клетка упрощения каждого набора и до скольких метров (в квадрате) он годится
-const FAR = Q.by(700, 700, 450, 320); // с какого расстояния машину видно вообще
+const SIGHT = Q.by(700, 700, 450, 320); // с какого расстояния машину видно вообще
 const STEP = Q.by([30, 85, 170], [22, 60, 120], [14, 40, 80], [9, 25, 55]).map((d) => d * d);
 export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   const FAR = NEAR + 6,
@@ -258,7 +267,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       stale.clear();
     }
     // дальше этого машин не видно: на слабом устройстве даль короче, и модели дальних типов не лепятся вовсе
-    const far2 = cam ? (FAR * api.range()) ** 2 : 0;
+    const far2 = cam ? (SIGHT * api.range()) ** 2 : 0;
     let built = false, waiting = 0;
     for (const b of Object.values(batch)) {
       let same = !b.dirty;
@@ -268,6 +277,10 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
           if (!cam) k = 0;
           else {
             const p = o.pos, d2 = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2;
+            if (d2 > far2 && d2 > 4e4) { // далеко и тени оттуда не достанет: дальше не считаем
+              if (b.was[i] !== -1) same = (b.was[i] = -1, false);
+              return;
+            }
             ball.center.set(p.x, p.y + relief.at(p.x, p.z), p.z);
             ball.radius = b.r;
             if (shadow && shadow.intersectsSphere(ball)) k = 0;

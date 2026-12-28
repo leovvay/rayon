@@ -3,7 +3,8 @@ import { box, canvas, merge, paint, rng, tex } from '../core/utils.js';
 
 // Гостиница у леса: белая гора в девять этажей, черепичные скаты по торцам, красные балконы.
 // Своя система координат: u вдоль дома, y вверх, v поперёк.
-const END_A = [568, 615.7], END_B = [588.4, 665.7];
+// торцом к дороге, вход с юга; низкая пристройка справа стоит отдельно, это обычный дом с карты
+const END_A = [541.9, 616.5], END_B = [594.3, 594.8];
 const HALF = 27, WIDE = 9, FLOORS = 9, FLOOR = 3, BASE = 3.9, BAY = 3.3, TOP = 11;
 const WHITE = '#dcdcd8', RAIL = '#5e1a20', DARK = '#23282d';
 const EAVES = BASE + FLOORS * FLOOR;
@@ -127,11 +128,12 @@ export function buildHotel(scene) {
   for (const u of [-5, -9]) walls.push(box(0.09, 7, 0.09, u, y0 + 11, 1.5, '#8a8d90'));
 
   // вход: крыльцо, козырёк с вывеской, стёкла
-  const door = WIDE + 3.4;
-  walls.push(box(13, 1.1, 5, 0, 4.2, door - 1.4, WHITE), box(12, 0.9, 6.6, 0, 0.45, door - 0.6, '#7f7e7a'));
-  for (let i = 0; i < 5; i++) walls.push(box(9, 0.18, 0.4, 0, 0.8 - i * 0.18, door + 2.8 + i * 0.36, '#6b6a67'));
-  for (const u of [-5.6, 5.6]) walls.push(box(0.6, 3.2, 0.6, u, 2.2, door + 0.6, '#c9c9c5'));
-  glass.push(box(9.5, 2.7, 0.12, 0, 2.3, WIDE + 1, '#2c3a44'));
+  // стоит в углу между башней и низкой пристройкой
+  const door = WIDE + 3.4, IN = -20.4;
+  walls.push(box(12.4, 1.1, 5, IN, 4.2, door - 1.4, WHITE), box(12, 0.9, 6.6, IN, 0.45, door - 0.6, '#7f7e7a'));
+  for (let i = 0; i < 5; i++) walls.push(box(9, 0.18, 0.4, IN, 0.8 - i * 0.18, door + 2.8 + i * 0.36, '#6b6a67'));
+  for (const u of [-5.6, 5.6]) walls.push(box(0.6, 3.2, 0.6, IN + u, 2.2, door + 0.6, '#c9c9c5'));
+  glass.push(box(9.5, 2.7, 0.12, IN, 2.3, WIDE + 1, '#2c3a44'));
 
   const wallM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
     glassM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.25 }),
@@ -140,7 +142,7 @@ export function buildHotel(scene) {
       new THREE.PlaneGeometry(6.4, 1),
       new THREE.MeshStandardMaterial({ map: signTexture(), roughness: 0.6 }),
     );
-  sign.position.set(0, 4.2, door + 1.12);
+  sign.position.set(IN, 4.2, door + 1.12);
   group.add(
     new THREE.Mesh(merge(walls), wallM),
     new THREE.Mesh(merge(glass), glassM),

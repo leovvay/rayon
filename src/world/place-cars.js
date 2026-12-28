@@ -144,6 +144,59 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       snow: 0.35,
     });
   }
+  { // Стоянки за двором, на большой карте. Счёт и порядок машин у всех игроков одинаковый: по сети они ходят номерами.
+    const q = rng(4242), lots = [];
+    for (const L of D.city?.a?.lot || []) {
+      const p = [];
+      for (let i = 0, x = 0, z = 0; i < L.length; i += 2) p.push([(x += L[i]) / 10, (z += L[i + 1]) / 10]);
+      const c = p.reduce((s, e) => [s[0] + e[0] / p.length, s[1] + e[1] / p.length], [0, 0]);
+      const d = Math.max(Math.abs(c[0]), Math.abs(c[1]));
+      if (d > 306 && d < 700) lots.push({ p, c, d });
+    }
+    lots.sort((a, b) => a.d - b.d);
+    // проезжая часть: машина не должна стоять на ней ни носом, ни хвостом
+    const way = [];
+    for (const R of D.city?.r || []) {
+      if (R[0] > 2) continue;
+      for (let i = 3, x = 0, z = 0, o = null; i < R.length; i += 2) {
+        const e = [(x += R[i]) / 10, (z += R[i + 1]) / 10];
+        if (o && Math.max(Math.abs(e[0]), Math.abs(e[1])) < 800) way.push([o, e, R[1] / 20]);
+        o = e;
+      }
+    }
+    const onWay = (x, z, gap) =>
+      way.some(([a, b, w]) => {
+        const dx = b[0] - a[0], dz = b[1] - a[1];
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < w + gap;
+      });
+    let all = 0;
+    for (const { p, c } of lots) {
+      // ряд ставим вдоль самой длинной стороны, которая не примыкает к улице
+      const side = p.map((a, i) => {
+        const b = p[(i + 1) % p.length], L = len(a, b), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+        const sg = Math.sign((c[0] - a[0]) * -u[1] + (c[1] - a[1]) * u[0]);
+        return { a, L, u, sg };
+      }).filter((e) => e.L > 6).sort((e, f) => f.L - e.L).slice(0, 4)
+        .find(({ a, L, u, sg }) =>
+          !onWay(a[0] + (u[0] * L) / 2 - u[1] * sg * 2.7, a[1] + (u[1] * L) / 2 + u[0] * sg * 2.7, 2.4)
+        );
+      if (!side) continue;
+      const { a, L, u, sg } = side;
+      let n = 0;
+      for (let s = 1.6; s < L - 1.3 && n < 7 && all < 110; s += 2.75) {
+        const x = a[0] + u[0] * s - u[1] * sg * 2.7, z = a[1] + u[1] * s + u[0] * sg * 2.7;
+        const go = q() < 0.45, type = q.pick(TYPES), color = q.pick(HUES), turn = q() < 0.5 ? Math.PI : 0;
+        const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1);
+        if (!go || !inside(x, z, p) || onWay(x, z, 2.2) || list.some((o) => Math.hypot(o.x - x, o.z - z) < 2.6)) {
+          continue;
+        }
+        list.push({ x, z, y: 0, a: Math.atan2(-u[0], -u[1]) + turn + q.range(-0.05, 0.05), type, color, dirt, snow });
+        all++;
+        n++;
+      }
+    }
+  }
   await breath(32);
   list.push({ x: 5000, z: 5000, a: 0, y: 0, type: 'med', color: '#f3f5f6', tag: 'med', dirt: 0.12, snow: 0.3 }); // скорая ждёт за картой
   // поток на большой улице; номера в списке у всех одинаковые, поэтому и на телефоне их столько же
