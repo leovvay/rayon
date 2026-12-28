@@ -1,3 +1,4 @@
+import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { relief } from '../world/terrain.js';
 
@@ -71,10 +72,9 @@ function filter({ im, buffers, n }, { ids, bounds, data }, view) {
 
 export function makeTreeFilter(forest) {
   const cache = new Map(), stats = { candidates: 0, visible: 0 };
-  const enabled = new URLSearchParams(location.search).get('advanced') !== '0';
   let last = -1;
   function select(view) {
-    if (!enabled) return;
+    if (!Q.advanced) return;
     const fresh = last !== forest.see.revision;
     last = forest.see.revision;
     stats.candidates = stats.visible = 0;

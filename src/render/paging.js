@@ -11,7 +11,6 @@ export const LOW = 128;
 // ближе скольких метров нужна полная картинка: дальше человек на экране меньше лёгкой копии
 const NEAR = Q.by(24, 18, 13, 10) ** 2, KEEP = 10;
 const live = new Set();
-const stream = typeof location !== 'undefined' && new URLSearchParams(location.search).get('advanced') !== '0';
 const wanted = new Map(), ready = new Map();
 const limit = Q.by(4, 2, 1);
 let pending = 0;
@@ -34,7 +33,7 @@ export function need(t, distance) {
   const p = t.page;
   p.at = now;
   if (p.state) return;
-  if (!stream || distance === undefined) return order(t); // при загрузке заранее готовим соседей
+  if (!Q.advanced || distance === undefined) return order(t); // при загрузке заранее готовим соседей
   // Один материал может быть у нескольких фигур. Ближайшая определяет приоритет.
   if (distance < (wanted.get(t) ?? Infinity)) wanted.set(t, distance);
 }
@@ -55,7 +54,7 @@ function order(t) {
     p.state = 0;
     if (job.error || now - p.at > KEEP) return;
     const image = { data: job.value.data, width: job.value.w, height: job.value.h };
-    if (stream) {
+    if (Q.advanced) {
       // Не меняем сразу все карты, когда несколько потоков ответили одновременно.
       ready.set(t, image);
       p.state = 1;

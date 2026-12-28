@@ -1,5 +1,7 @@
+import { Q } from '../core/quality.js';
+
 // Шаг обычной симуляции в секундах. И камера, и сам игрок могут оказаться рядом.
-export const adaptive = new URLSearchParams(globalThis.location?.search).get('advanced') !== '0';
+export const adaptive = Q.advanced;
 export function interval({ p, cam }, q) {
   const d2 = Math.min((p.x - q.x) ** 2 + (p.z - q.z) ** 2, (cam.x - q.x) ** 2 + (cam.z - q.z) ** 2);
   return d2 <= 30 ** 2 ? 0 : d2 <= 80 ** 2 ? 1 / 20 : d2 <= 150 ** 2 ? 1 / 5 : d2 <= 300 ** 2 ? 1 : Infinity;

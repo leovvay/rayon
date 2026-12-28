@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { Q } from '../core/quality.js';
 import { indexed, lean } from './geometry.js';
 import { flavor, relief } from '../world/terrain.js';
-import { advanced, facadeWalls } from './occluders.js';
+import { facadeWalls } from './occluders.js';
 
 const ball = new THREE.Sphere();
 
@@ -25,7 +25,7 @@ export class StaticInstances {
       this.kinds.set(key, k);
       if (!k.geo.boundingSphere) k.geo.computeBoundingSphere();
       k.bounds = k.geo.boundingSphere;
-      if (advanced && k.far) {
+      if (Q.advanced && k.far) {
         if (!k.far.boundingSphere) k.far.computeBoundingSphere();
         k.bounds = k.bounds.clone().union(k.far.boundingSphere);
       }
@@ -61,7 +61,7 @@ export class StaticInstances {
   }
   build(scene) {
     const batches = [];
-    const walls = advanced && this.kinds.has('plinth') ? facadeWalls(this.kinds) : null;
+    const walls = Q.advanced && this.kinds.has('plinth') ? facadeWalls(this.kinds) : null;
     for (const [key, k] of this.kinds) {
       const n = k.matrices.length / 16, data = [];
       const keep = (src, size) => {

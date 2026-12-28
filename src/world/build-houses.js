@@ -12,7 +12,6 @@ import { buildShed } from './props.js';
 import { buildStairwell } from './stairwell.js';
 import { distSeg } from './collision.js';
 import { facadeDetails } from './facade-details.js';
-import { DISTANT } from './distant.js';
 import { districtFacades } from './district-facades.js';
 import { makeKit, orient, porchGeo, roof, roofs, simplify, wall } from './building.js';
 import { padRing } from '../vehicles/skateboard.js';
@@ -22,7 +21,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
   await breath(14);
   let yardIn = null;
   const B = new StaticInstances(),
-    distant = DISTANT ? districtFacades(B, M, T) : null,
+    distant = Q.advanced ? districtFacades(B, M, T) : null,
     kit = makeKit(M, distant),
     norm = (r) => simplify(orient(r));
   const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);

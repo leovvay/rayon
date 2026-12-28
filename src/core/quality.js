@@ -86,7 +86,8 @@ export function gpuGrade(name) {
   return -1;
 }
 
-const ask = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('lite') : null;
+const params = new URLSearchParams(globalThis.location?.search);
+const ask = params.get('lite');
 const set = read('rayon.quality');
 // в прошлый раз игра не догрузилась и вкладку закрыло: с каждым таким разом берём полегче
 let died = 0;
@@ -132,6 +133,7 @@ const grade = given ? given.grade : pick();
 if (given) probe.float = !!given.float;
 
 export const Q = {
+  advanced: params.get('advanced') !== '0', // общий переключатель для сравнения с прежней отрисовкой и симуляцией
   grade,
   touch,
   given, // мы в фоновом потоке: что сообщила страница

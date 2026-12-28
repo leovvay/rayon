@@ -45,7 +45,7 @@ export function makeDepthPass(R, M, params) {
   // Сравниваем соседние кадры на самой видеокарте. Запросы неблокирующие,
   // при занятом таймере (например, профилировщиком) второй замер не начинаем.
   const pending = [], samples = [[], []];
-  let probe = !!ext, warm = 8, turn = 0, current = null;
+  let probe = !!ext, warm = 8, turn = 0, current = null, baseline = 0;
   function stop() {
     probe = false;
     for (const q of pending) gl.deleteQuery(q.id);
@@ -54,8 +54,14 @@ export function makeDepthPass(R, M, params) {
   function collect() {
     while (pending.length && gl.getQueryParameter(pending[0].id, gl.QUERY_RESULT_AVAILABLE)) {
       if (gl.getParameter(ext.GPU_DISJOINT_EXT)) return stop();
-      const { id, on } = pending.shift();
-      samples[on].push(gl.getQueryParameter(id, gl.QUERY_RESULT) / 1e6);
+      const { id, on, draws } = pending.shift();
+      const elapsed = gl.getQueryParameter(id, gl.QUERY_RESULT) / 1e6;
+      // В пустой сцене оба кадра проходят без записи глубины. Исключаем всю пару.
+      if (!on) baseline = elapsed;
+      else if (draws && baseline > 0 && elapsed > 0) {
+        samples[0].push(baseline);
+        samples[1].push(elapsed);
+      }
       gl.deleteQuery(id);
     }
     if (samples.some((s) => s.length < 10)) return;
@@ -84,6 +90,8 @@ export function makeDepthPass(R, M, params) {
   function end() {
     if (!current) return;
     gl.endQuery(ext.TIME_ELAPSED_EXT);
+    current.draws = stats.draws;
+    if (current.on && !current.draws) warm = 90;
     // Первую пару (в т. ч. сборку программы) в сравнение не включаем.
     if (turn <= 2) gl.deleteQuery(current.id);
     else pending.push(current);

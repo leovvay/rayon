@@ -259,6 +259,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   }
   // Для теней дополнительно нужны только машины в области солнца.
   const ball = new THREE.Sphere();
+  let revision = -1;
   function cull(view) {
     const eye = view?.eye, shadow = view?.shadow;
     // стёкла, которые с прошлого кадра разбили или сменили вид
@@ -269,7 +270,12 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     // дальше этого машин не видно: на слабом устройстве даль короче, и модели дальних типов не лепятся вовсе
     const far2 = eye ? (SIGHT * api.range()) ** 2 : 0;
     let built = false, waiting = 0;
+    // Повторно проверяем стоянки только при смене ракурса, преград или теней.
+    // Перестановка, покраска, выбитые стёкла и новые модели помечают пачку dirty.
+    const reuse = eye && Q.advanced && revision === view.revision;
+    revision = view?.revision;
     for (const b of Object.values(batch)) {
+      if (reuse && !b.dirty && !b.mine.some((o) => o.flow)) continue;
       let same = !b.dirty;
       b.mine.forEach((o, i) => {
         let k = -1;
@@ -277,7 +283,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
           if (!eye) k = 0;
           else {
             const p = o.pos, d2 = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
-            if (d2 > far2 && d2 > 4e4) { // далеко и тени оттуда не достанет: дальше не считаем
+            if (d2 > far2 && !shadow) {
               if (b.was[i] !== -1) same = (b.was[i] = -1, false);
               return;
             }

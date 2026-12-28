@@ -18,15 +18,11 @@ import { makeDepthPass } from './depth.js';
 // сбросил бы глубину при разрешении MSAA и обошёл бы весь район ещё раз.
 function makePasses(R, scene, cam, sun, M, touch) {
   const params = new URLSearchParams(location.search);
-  if (params.get('advanced') === '0' || touch || Q.lite || Q.direct || THREE.REVISION !== '180') return null;
+  if (!Q.advanced || touch || Q.lite || Q.direct || THREE.REVISION !== '180') return null;
   const shadow = makeShadowCache(R, sun), depth = makeDepthPass(R, M, params);
   const stats = { shadow: shadow.stats, depth: depth.stats };
-  function draw(rt, ready) {
+  function draw(rt) {
     const sm = R.shadowMap, render = sm.render;
-    // Бывает, что cull() закончил новую машину и запросил тени уже после
-    // отбора по солнцу. На следующем кадре будут и объекты за спиной.
-    const defer = ready === null && sm.needsUpdate;
-    if (defer) sm.needsUpdate = false;
     const prepass = !sm.needsUpdate && depth.begin(rt);
     try {
       if (prepass || sm.needsUpdate) {
@@ -40,7 +36,6 @@ function makePasses(R, scene, cam, sun, M, touch) {
       R.render(scene, cam);
     } finally {
       sm.render = render;
-      if (defer) sm.needsUpdate = true;
       shadow.clear();
       depth.end();
     }

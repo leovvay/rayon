@@ -291,12 +291,16 @@ const mirror = () => {
   scene.add(cc);
   try {
     relief.e0 = relief.at(carP.x, carP.z);
+    // В куб попадают все шесть направлений и деревья нового сезона.
+    forest.fresh();
+    forest.update(carP.x, carP.z, null);
     visibility();
     cc.update(R, scene);
     reflections = pmrem.fromCubemap(rt.texture, reflections);
     autos.env = reflections.texture;
   } finally {
     relief.e0 = e1;
+    forest.fresh();
     scene.remove(cc);
     rt.dispose();
     autos.show(true);
@@ -372,7 +376,7 @@ try {
   tier = clamp(+(localStorage.getItem(TK) || 0) | 0, 0, 3);
   if (tier && !+(sessionStorage.getItem('rayon.lost') || 0)) tier--;
 } catch { /* хранилища нет */ }
-const resolution = new URLSearchParams(location.search).get('advanced') === '0' ? null : makeResolution(Q.weak, touch);
+const resolution = Q.advanced ? makeResolution(Q.weak, touch) : null;
 let pr = cap();
 const lower = () => {
     if (tier > 2) return false;
@@ -3968,10 +3972,15 @@ function paint() {
   const view = visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
   treeFilter.refresh(view);
   autos.cull(view);
+  // Новая модель машины могла запросить обновление уже после отбора по солнцу.
+  // Во всех режимах ждём кадра, когда собраны и объекты за спиной.
+  const deferShadow = !shadows && R.shadowMap.needsUpdate;
+  if (deferShadow) R.shadowMap.needsUpdate = false;
   try {
     crowd.hide(view);
-    film.draw(scene, cam, shadows);
+    film.draw(scene, cam);
   } finally {
+    if (deferShadow) R.shadowMap.needsUpdate = true;
     crowd.restore();
   }
 }

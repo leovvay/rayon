@@ -126,9 +126,9 @@ export function makeFilm({ R, cam, touch, passes }) {
       post.uniforms.uP.value.set(1 / rt.width, 1 / rt.height);
       post.uniforms.uR.value.set(w * Math.min(devicePixelRatio, 1.5), h * Math.min(devicePixelRatio, 1.5));
     },
-    draw(scene, camera, shadows) {
+    draw(scene, camera) {
       R.setRenderTarget(rt);
-      if (passes && camera === cam && !scene.overrideMaterial) passes.draw(rt, shadows);
+      if (passes && camera === cam && !scene.overrideMaterial) passes.draw(rt);
       else R.render(scene, camera);
       R.setRenderTarget(null);
       R.render(pScene, pCam);

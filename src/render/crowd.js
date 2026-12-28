@@ -1,3 +1,4 @@
+import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { relief } from '../world/terrain.js';
 
@@ -5,7 +6,6 @@ import { relief } from '../world/terrain.js';
 // Игровое значение visible возвращаем сразу после отрисовки, включая выход по ошибке.
 export function makeCrowd(life) {
   const hidden = [], ball = new THREE.Sphere();
-  const enabled = new URLSearchParams(location.search).get('advanced') !== '0';
   function select(list, view) {
     for (const f of list) {
       const o = f.g;
@@ -23,7 +23,7 @@ export function makeCrowd(life) {
   return {
     skipped: 0,
     hide(view) {
-      if (!enabled || view.shadow) return;
+      if (!Q.advanced || view.shadow) return;
       select(life.folk, view);
       select(life.sitters, view);
     },

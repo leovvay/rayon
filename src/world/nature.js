@@ -4,7 +4,6 @@ import { S } from '../core/seasons.js';
 import { Q } from '../core/quality.js';
 import { canvas, lerp, lighter, merge, rng, rod, tex } from '../core/utils.js';
 import { matte } from '../render/matte.js';
-import { DISTANT } from './distant.js';
 import { bakeTrees } from './tree-impostors.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -707,15 +706,19 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
   }
   const it = [], see = { k: 1, revision: 0 };
   let impostors;
-  let lx = 1e9, lz = 1e9, la = 9, lp = 9, lf0 = -1, lk = 0;
+  let lx = 1e9, lz = 1e9, la = 9, lp = 9, lf0 = -1, lk = 0, lastHalf = 0, wasCulled = false;
   const update = (x, z, yaw = null, pitch = 0, half = 0.9) => {
     const lf = S.leaf.value > 0 ? 1 : 0, cull = yaw !== null && Math.abs(pitch) < 0.75;
     let da = Math.abs(yaw - la) % 6.2832;
     if (da > 3.1416) da = 6.2832 - da;
     if (
       Math.hypot(x - lx, z - lz) < 4 && (!cull || da < 0.22) && Math.abs(pitch - lp) < 0.35 && lf === lf0 &&
-      lk === see.k
+      lk === see.k && cull === wasCulled && (!cull || half <= lastHalf + 0.03)
     ) return;
+    // После выхода из прицела или наклона камеры за пределы сектора
+    // прежняя выборка уже не покрывает всё поле зрения.
+    wasCulled = cull;
+    lastHalf = half;
     lx = x;
     lz = z;
     la = yaw;
@@ -800,7 +803,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     see,
     batches: P,
     bake(R) {
-      if (!DISTANT || impostors) return;
+      if (!Q.advanced || impostors) return;
       impostors = bakeTrees(R, scene, kinds, mats, foliage.map, bags, cap1, SEE);
       P.push(impostors);
       fresh();

@@ -1,7 +1,5 @@
 import { relief } from '../world/terrain.js';
 
-export const advanced = typeof location === 'undefined' || new URLSearchParams(location.search).get('advanced') !== '0';
-
 // Берём панели, которые реально попали в пачки building.wall. Не замыкаем
 // контур дома по карте: в нём нет ни арок, ни входа в подъезд.
 export function facadeWalls(kinds) {
