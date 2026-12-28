@@ -9,6 +9,44 @@ import { buildSky } from '../world/sky.js';
 import { makeMaterials } from './materials.js';
 import { makeTextures } from './textures.js';
 import { relief } from '../world/terrain.js';
+import { makeShadowCache } from './shadow-cache.js';
+import { makeDepthPass } from './depth.js';
+
+// В three r180 между сборкой видимых объектов и первой заливкой цвета
+// вызывается shadowMap.render. Только в главном кадре подменяем ему корень
+// теней и дополняем уже отсечённый список opaque. Второй render() здесь
+// сбросил бы глубину при разрешении MSAA и обошёл бы весь район ещё раз.
+function makePasses(R, scene, cam, sun, M, touch) {
+  const params = new URLSearchParams(location.search);
+  if (params.get('advanced') === '0' || touch || Q.lite || Q.direct || THREE.REVISION !== '180') return null;
+  const shadow = makeShadowCache(R, sun), depth = makeDepthPass(R, M, params);
+  const stats = { shadow: shadow.stats, depth: depth.stats };
+  function draw(rt, ready) {
+    const sm = R.shadowMap, render = sm.render;
+    // Бывает, что cull() закончил новую машину и запросил тени уже после
+    // отбора по солнцу. На следующем кадре будут и объекты за спиной.
+    const defer = ready === null && sm.needsUpdate;
+    if (defer) sm.needsUpdate = false;
+    const prepass = !sm.needsUpdate && depth.begin(rt);
+    try {
+      if (prepass || sm.needsUpdate) {
+        sm.render = function (lights, root, camera) {
+          if (root !== scene || camera !== cam) return render.call(this, lights, root, camera);
+          if (this.needsUpdate && lights.length === 1 && lights[0] === sun) root = shadow.select(scene, cam);
+          render.call(this, lights, root, camera);
+          if (prepass) depth.prepend(R.renderLists.get(scene, 0));
+        };
+      }
+      R.render(scene, cam);
+    } finally {
+      sm.render = render;
+      if (defer) sm.needsUpdate = true;
+      shadow.clear();
+      depth.end();
+    }
+  }
+  return { stats, draw };
+}
 
 export async function makeScene({ breath, touch, weak, shadows = 2 }) {
   // контекст уже создан, когда выясняли, что за видеокарта
@@ -119,5 +157,6 @@ export async function makeScene({ breath, touch, weak, shadows = 2 }) {
     scene.environmentIntensity = v;
     if (ambient) ambient.power = v;
   };
-  return { M, R, T, cam, pmrem, scene, shadowSizes, sky, skyPower, sun, world };
+  const passes = makePasses(R, scene, cam, sun, M, touch);
+  return { M, R, T, cam, passes, pmrem, scene, shadowSizes, sky, skyPower, sun, world };
 }
