@@ -10,6 +10,7 @@ import { box, canvas, clamp, drain, rng, tex } from './core/utils.js';
 import { buildGround } from './world/ground.js';
 import { together, work } from './core/bits.js';
 import { remote, settled, start as startThreads } from './core/remote.js';
+import { makeResolution } from './render/resolution.js';
 import { makeProfile } from './render/profile.js';
 import { pageInfo, pageStep } from './render/paging.js';
 import { makeHero, orderHero, warmHero } from './characters/hero.js';
@@ -367,12 +368,14 @@ try {
   tier = clamp(+(localStorage.getItem(TK) || 0) | 0, 0, 3);
   if (tier && !+(sessionStorage.getItem('rayon.lost') || 0)) tier--;
 } catch { /* хранилища нет */ }
+const resolution = new URLSearchParams(location.search).get('advanced') === '0' ? null : makeResolution(Q.weak, touch);
 let pr = cap();
 const lower = () => {
     if (tier > 2) return false;
     tier++;
     keepT();
     if (cfg.auto) {
+      resolution?.reset();
       pr = Math.min(pr, cap());
       size();
     }
@@ -392,6 +395,7 @@ const regrade = () => {
 let easy = 0, ups = 0;
 const raise = () => {
   if (ups > 2) return;
+  if (resolution && pr < cap() - 0.02) return;
   if (pr < cap() - 0.02) {
     ups++;
     pr = Math.min(cap(), pr + 0.15);
@@ -2876,6 +2880,7 @@ lateChars(chars, () => {
 const lookCfg = (k) => { // всё, что крутят в «графике», меняется на глазах
   const U = post.uniforms, all = k === 'all';
   if (all || ['res', 'auto', 'draw', 'grass', 'shadow'].includes(k)) {
+    resolution?.reset();
     pr = cap();
     size();
   }
@@ -4025,6 +4030,13 @@ function loop(ms) {
   } // одна ошибка не должна останавливать картинку
   if (playing && document.visibilityState === 'visible' && raw < 1.5) {
     slow += (raw - slow) * Math.min(0.5, raw * 1.8);
+    if (cfg.auto && resolution) {
+      const next = resolution.step(raw, pr, cap());
+      if (next !== pr) {
+        pr = next;
+        size();
+      }
+    }
     heavy += raw;
     frames++;
     if (heavy > 3.5 && frames > 8) {
@@ -4039,7 +4051,7 @@ function loop(ms) {
         lawn.show(grassOn());
       } else {
         stuck = Math.min(stuck, 0);
-        if (slow > 0.02 && pr > low0) {
+        if (!resolution && slow > 0.02 && pr > low0) {
           pr = Math.max(low0, pr - 0.15);
           size();
         }
@@ -4052,7 +4064,7 @@ function loop(ms) {
       heavy = 0;
       frames = 0;
     }
-  }
+  } else resolution?.reset();
 }
 if (touch) { // картинки на видеокарту по одной, иначе память скачет вдвое
   const L = new Set();
