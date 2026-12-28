@@ -901,10 +901,17 @@ export async function makeLife(
     }
   }
   // прохожих немного, зато они всегда рядом: ушёл далеко, появляется поблизости, но не на глазах
-  let flowT = 0;
+  let flowT = 0, lastX = 0, lastZ = 0;
   function flow(dt) {
     if ((flowT -= dt) > 0) return;
     flowT = 0.25;
+    // приехал на такси или метро: двор не должен стоять пустым, прохожие уже там
+    const { p } = api, jump = Math.hypot(p.x - lastX, p.z - lastZ) > 120;
+    lastX = p.x;
+    lastZ = p.z;
+    for (let i = jump ? 16 : 1; i--;) bring(jump);
+  }
+  function bring(jump) {
     const { cam, p } = api, look = api.dir();
     let f = null, far = 78;
     for (const q of folk) {
@@ -924,7 +931,7 @@ export async function makeLife(
       while (i < q.S.length - 1 && q.S[i] < s) i++;
       const a = q.P[i - 1], b = q.P[i], k = (s - q.S[i - 1]) / (q.S[i] - q.S[i - 1] || 1);
       const x = lerp(a[0], b[0], k), z = lerp(a[1], b[1], k), d = Math.hypot(x - p.x, z - p.z);
-      if (d < 24 || d > 72 || seen(x - cam.x, z - cam.z, look, 64)) continue;
+      if (d < (jump ? 12 : 24) || d > 72 || (!jump && seen(x - cam.x, z - cam.z, look, 64))) continue;
       if (folk.some((e) => !e.gone && Math.hypot(e.g.position.x - x, e.g.position.z - z) < 5)) continue;
       f.path = q;
       f.s = s;
