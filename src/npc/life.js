@@ -171,6 +171,7 @@ export async function makeLife(
     flat2,
     hero,
     paths,
+    wide = [],
     rides,
     seats,
     stands = [],
@@ -639,7 +640,7 @@ export async function makeLife(
 
   // ── прохожие ──
   const folk = [],
-    arcs = paths.map((P) => {
+    arcOf = (P) => {
       const S = [0];
       for (let i = 1; i < P.length; i++) S.push(S[i - 1] + dist(P[i], P[i - 1]));
       const X = P.map((q) => q[0]), Z = P.map((q) => q[1]);
@@ -652,7 +653,8 @@ export async function makeLife(
         z0: Math.min(...Z),
         z1: Math.max(...Z),
       };
-    }).filter((q) => q.L > 14);
+    },
+    arcs = paths.map(arcOf).filter((q) => q.L > 14);
   arcs.sort((a, b) => {
     const m = (q) => Math.min(...q.P.map((v) => dist(v, [api.p.x, api.p.z])));
     return m(a) - m(b);
@@ -734,9 +736,42 @@ export async function makeLife(
     world.circles.push(c);
     return c;
   };
-  if (arcs.length) {
+  // Дорожки всего района. Сразу на них никого не ставим: люди появятся там, когда игрок придёт (flow).
+  const start = arcs.length;
+  for (const P of wide) {
+    const q = arcOf(P);
+    if (q.L < 9) continue;
+    q.far = true;
+    arcs.push(q);
+  }
+  // Дорожки сходятся концами: дошёл до конца и повернул на соседнюю, а не топчется туда-сюда
+  const knots = new Map(), knot = (v) => Math.round(v[0] / 1.5) + ',' + Math.round(v[1] / 1.5);
+  for (const q of arcs) {
+    q.P.forEach((v, i) => {
+      const k = knot(v);
+      (knots.get(k) || knots.set(k, []).get(k)).push(q, i);
+    });
+  }
+  // дорожку сквозь дом или по воде отбрасываем; считаем это один раз, когда она понадобилась
+  const good = (q) => (q.ok ??= !q.far || api.clear(q.P));
+  const turnOff = (f) => {
+    if (f.own || f.d === 0) return false;
+    const q = f.path, end = f.d > 0 ? q.P.length - 1 : 0, L = knots.get(knot(q.P[end])) || [], ways = [];
+    for (let i = 0; i < L.length; i += 2) if (L[i] !== q && L[i].L > 9 && good(L[i])) ways.push([L[i], L[i + 1]]);
+    if (!ways.length) return false;
+    const [to, i] = ways[Math.floor(r() * ways.length)], g = f.g.position;
+    f.path = to;
+    f.s = to.S[i];
+    f.d = i === 0 ? 1 : i === to.P.length - 1 ? -1 : r() < 0.5 ? 1 : -1;
+    // шаг в сторону при повороте сглаживаем
+    f.bx = g.x;
+    f.bz = g.z;
+    f.back = Math.min(1, 0.3 + Math.hypot(to.P[i][0] - g.x, to.P[i][1] - g.z) * 0.3);
+    return true;
+  };
+  if (start) {
     api.walkers.forEach((k, i) => {
-      const o = PEOPLE[k], path = arcs[Math.floor(i * 1.5) % arcs.length];
+      const o = PEOPLE[k], path = arcs[Math.floor(i * 1.5) % start];
       folk.push(
         born(o, {
           no: k,
@@ -883,6 +918,7 @@ export async function makeLife(
     const L = arcs.filter((q) => p.x > q.x0 - 60 && p.x < q.x1 + 60 && p.z > q.z0 - 60 && p.z < q.z1 + 60);
     for (let n = 0; n < 24 && L.length; n++) {
       const q = L[Math.floor(r() * L.length)], s = r() * q.L;
+      if (!good(q)) continue;
       let i = 1;
       while (i < q.S.length - 1 && q.S[i] < s) i++;
       const a = q.P[i - 1], b = q.P[i], k = (s - q.S[i - 1]) / (q.S[i] - q.S[i - 1] || 1);
@@ -1007,11 +1043,12 @@ export async function makeLife(
         f.hit = hit;
         f.m += ((hit ? 0 : 1) - f.m) * Math.min(1, dt * 6);
         f.s += f.d * f.v * f.m * dt;
-        if (f.s > L - 0.1) {
+        const over = (f.s > L - 0.1 && f.d > 0) || (f.s < 0.1 && f.d < 0);
+        if (over && turnOff(f)) { /* свернул на соседнюю дорожку */ }
+        else if (f.s > L - 0.1) {
           f.s = L - 0.1;
           f.d = -1;
-        }
-        if (f.s < 0.1) {
+        } else if (f.s < 0.1) {
           f.s = 0.1;
           f.d = 1;
         }
@@ -1075,9 +1112,10 @@ export async function makeLife(
     if (f.stand) return;
     if (!f.own) {
       f.path = arcs.reduce((b, q1) => {
+        if (q1.ok === false || p.x < q1.x0 - 40 || p.x > q1.x1 + 40 || p.z < q1.z0 - 40 || p.z > q1.z1 + 40) return b;
         const e = Math.min(...q1.P.map((v) => dist(v, [p.x, p.z])));
-        return !b || e < b.e ? { e, q1 } : b;
-      }, null).q1;
+        return (!b || e < b.e) && good(q1) ? { e, q1 } : b;
+      }, null)?.q1 || f.path;
     }
     let bi = 0;
     f.path.P.forEach((v, i) => {
