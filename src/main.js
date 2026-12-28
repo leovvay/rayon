@@ -77,6 +77,7 @@ import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
 import { makeSurface } from './render/surface.js';
 import { makeScene } from './render/scene.js';
+import { makeCrowd } from './render/crowd.js';
 import { makeVisibility } from './render/visibility.js';
 import { splitShared } from './render/materials.js';
 import { slimmer } from './render/lod.js';
@@ -3551,6 +3552,7 @@ if (touch) {
   });
 }
 
+const crowd = makeCrowd(life);
 const tiny = makeTiny(scene, Q.by(touch ? 6 : 5, 6, 7, 9)); // чем слабее устройство, тем раньше прячем мелочь
 const lodUpdate = (shadows) => {
   const range = cfg.auto ? LK[tier] : cfg.draw / 100, leafy = S.leaf.value > 0;
@@ -3962,7 +3964,12 @@ function paint() {
   if (shadows) lodN = 0; // на следующем кадре сразу вернём видимость для камеры
   const view = visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
   autos.cull(view);
-  film.draw(scene, cam);
+  try {
+    crowd.hide(view);
+    film.draw(scene, cam);
+  } finally {
+    crowd.restore();
+  }
 }
 // селфи: камера на вытянутой руке смотрит в лицо
 function selfie() {
@@ -4156,6 +4163,9 @@ cv.addEventListener('webglcontextlost', (e) => {
 });
 window.district = {
   profile,
+  get skippedPeople() {
+    return crowd.skipped;
+  },
   remote,
   pageInfo,
   homes,
