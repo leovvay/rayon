@@ -77,6 +77,7 @@ import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
 import { makeSurface } from './render/surface.js';
 import { makeScene } from './render/scene.js';
+import { makeTreeFilter } from './render/tree-visibility.js';
 import { makeCrowd } from './render/crowd.js';
 import { makeVisibility } from './render/visibility.js';
 import { splitShared } from './render/materials.js';
@@ -128,7 +129,7 @@ D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p ||
 // lite: мир полегче (меньше людей, деревьев, мелочей). На телефоне так всегда, на компьютере только на слабом
 const lite = Q.lite;
 loadCfg(touch);
-const { M, R, T, cam, pmrem, scene, shadowSizes, sky, skyPower, sun, world } = await makeScene({
+const { M, R, T, cam, passes, pmrem, scene, shadowSizes, sky, skyPower, sun, world } = await makeScene({
   breath,
   touch,
   weak,
@@ -150,7 +151,7 @@ const things = () => {
     ...busRide.buses.map((c) => ({ id: 'bus' + c.n, root: c.bus.g, R: 6.6 })),
   ];
 };
-const film = makeFilm({ R, cam, touch }), post = film.post;
+const film = makeFilm({ R, cam, touch, passes }), post = film.post;
 boot.tidy = () => drain(R, 8);
 const {
   backs,
@@ -209,6 +210,7 @@ const { city, flat2, forest, garden, lawn, near, plants, shops, trees } = await 
   lite,
   world,
 });
+forest.bake(R);
 const { bins, propInfo } = await placeSmall({
   D,
   G,
@@ -267,7 +269,8 @@ try {
 let life = null;
 
 // При смене сезона обновляем тот же атлас отражений.
-const visibility = makeVisibility(facades, plants, G.cull);
+const treeFilter = makeTreeFilter(forest);
+const visibility = makeVisibility({ city, stair, flat, flat2 }, facades, plants, G.cull, treeFilter.select);
 let reflections;
 const mirror = () => {
   if (weak || !pmrem) return;
@@ -3963,10 +3966,11 @@ function paint() {
   if (shadows || lodN++ % 8 === 0) lodUpdate(shadows);
   if (shadows) lodN = 0; // на следующем кадре сразу вернём видимость для камеры
   const view = visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
+  treeFilter.refresh(view);
   autos.cull(view);
   try {
     crowd.hide(view);
-    film.draw(scene, cam);
+    film.draw(scene, cam, shadows);
   } finally {
     crowd.restore();
   }
@@ -4163,6 +4167,8 @@ cv.addEventListener('webglcontextlost', (e) => {
 });
 window.district = {
   profile,
+  passes: passes?.stats,
+  treeStats: treeFilter.stats,
   get skippedPeople() {
     return crowd.skipped;
   },
