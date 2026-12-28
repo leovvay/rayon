@@ -88,6 +88,21 @@ dd {
   z-index: 2;
   text-decoration: none;
 }
+#dem {
+  position: fixed;
+  right: 18px;
+  bottom: 27px;
+  font-size: 11px;
+  color: rgba(255,255,255,.55);
+  z-index: 2;
+  pointer-events: none;
+}
+#start.off ~ #dem,
+.setup #dem,
+.edit #dem,
+.hub #dem {
+  display: none;
+}
 #msg {
   position: fixed;
   left: 50%;

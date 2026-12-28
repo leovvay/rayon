@@ -2294,7 +2294,7 @@ function shineAll(t) {
 }
 const GLOOM = new THREE.Color('#18211f'), gloomed = new THREE.Color();
 // чем слабее устройство, тем ближе край прорисовки, и туман гуще, чтобы его не было видно
-const FOG = Q.by(0.74, 0.9, 0.95, 1.05);
+const FOG = Q.by(0.46, 0.66, 0.85, 1.05); // то же, что в render/scene.js
 const median = buildMedianFence({ scene, world, city, smash: propInfo.smash, from: 1900, to: 4700, lite });
 const line = buildTrolleyLine({ scene, world, city, ends: LINE_ENDS, lite });
 const night = buildNight({ scene, world, city, D, line, road: (x, z) => G.roadAt(x, z), lite });
