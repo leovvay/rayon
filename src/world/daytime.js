@@ -9,6 +9,7 @@ import { relief } from './terrain.js';
 // Сутки: солнце садится, загораются окна, фонари и фары.
 // Игровые сутки длятся 144 минуты, минута в игре это 6 секунд. Время берётся с часов, поэтому у всех игроков оно одно и то же без всякой связи.
 export const DAY = 144 * 60;
+const GC = Q.by(2, 2.5, 3, 4); // клетка карты света, метров
 export const NH = Q.by(7, 4, 3, 2); // сколько живых огней светит разом
 export const N = {
   n: { value: 0 }, // ночь 0..1
@@ -202,8 +203,10 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
     im.instanceMatrix.needsUpdate = true;
   };
 
-  // карта света: 2 метра на точку, корень для ровных переходов
-  const W = Math.round((AREA.x1 - AREA.x0) / 2), H = Math.round((AREA.z1 - AREA.z0) / 2), A = new Uint8Array(W * H * 4);
+  // карта света: GC метров на точку, корень для ровных переходов
+  const W = Math.round((AREA.x1 - AREA.x0) / GC),
+    H = Math.round((AREA.z1 - AREA.z0) / GC),
+    A = new Uint8Array(W * H * 4);
   // из окон первых этажей на траву падает немного света
   const spill = [];
   for (const b of D.buildings) {
@@ -227,14 +230,14 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
       h = HIGH[k],
       ch = k === 0 ? 0 : k === 3 ? 2 : 1,
       wall = Math.max(Math.abs(x), Math.abs(z)) < 295 && k < 2;
-    const u = (x - AREA.x0) / 2 - 0.5, v = (z - AREA.z0) / 2 - 0.5, n = R / 2;
+    const u = (x - AREA.x0) / GC - 0.5, v = (z - AREA.z0) / GC - 0.5, n = R / GC;
     for (let j = Math.max(0, Math.ceil(v - n)); j <= Math.min(H - 1, v + n); j++) {
       for (let i = Math.max(0, Math.ceil(u - n)); i <= Math.min(W - 1, u + n); i++) {
-        const d = Math.hypot(i - u, j - v) * 2;
+        const d = Math.hypot(i - u, j - v) * GC;
         if (d > R) continue;
         let e = POWER[k] * (1 + (d / h) ** 2) ** -1.5 * (1 - (d / R) ** 2);
         if (wall && d > 3) { // за домом темно
-          const X = AREA.x0 + (i + 0.5) * 2, Z = AREA.z0 + (j + 0.5) * 2, q = world.ray(x, z, X, Z, 2.6);
+          const X = AREA.x0 + (i + 0.5) * GC, Z = AREA.z0 + (j + 0.5) * GC, q = world.ray(x, z, X, Z, 2.6);
           if (q < 0.97 && (1 - q) * d > 2.2) e *= 0.06;
         }
         const o = (j * W + i) * 4 + ch, was = A[o] / 255;

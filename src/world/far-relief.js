@@ -3,7 +3,8 @@ import { distSeg, inside } from './collision.js';
 
 // Холмы, берега и насыпи за пределами двора. Двор снят подробно (data/relief.json), а здесь высоты примерные:
 // низина идёт вдоль воды, дальше земля поднимается, под домами ровно, дороги через воду лежат на насыпи.
-export const FAR = { n: 1024, cell: 4, x0: -2450, z0: -1200, level: -8 };
+// w: карта шире, чем высока. На видеокарте она лежит двумя плитками 1024 на 1024, вторая начинается со столбца 1020
+export const FAR = { n: 1024, w: 2044, split: 1020, cell: 4, x0: -2450, z0: -1200, level: -8 };
 const HILLS = [ // x, z, высота, радиус
   [628, -300, 8.5, 135], // горка к старой школе за большой улицей
   [-900, 520, 5, 210],
@@ -13,6 +14,13 @@ const HILLS = [ // x, z, высота, радиус
   [-1650, 1200, 6, 280],
   [-420, -480, 3.5, 160],
   [780, 1650, 4, 200],
+  [1500, 300, 5, 260],
+  [2300, -250, 4, 230],
+  [2650, 1250, 6, 260],
+  [3300, 300, 5, 300],
+  [3900, 1500, 7, 320],
+  [4600, 500, 5, 280],
+  [5200, 1300, 6, 260],
 ];
 const ss = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -26,19 +34,19 @@ export const unpack = (q, s = 0) => {
 };
 
 export function farRelief(C, yard, HALF) {
-  const { n: N, cell, x0, z0, level: low } = FAR, n = N / 2, c = cell * 2;
+  const { n: N, w: W, cell, x0, z0, level: low } = FAR, n = N / 2, w2 = W / 2, c = cell * 2;
   const water = [
     ...C.a.water.map((q) => ({ p: unpack(q), area: true })),
     ...(C.a.canal || []).map((q) => ({ p: unpack(q) })),
   ];
   // ── расстояние до воды на сетке 8 м ──
-  const dist = new Float32Array(n * n).fill(1e4), ponds = [];
+  const dist = new Float32Array(w2 * n).fill(1e4), ponds = [];
   const seed = (x, z, r) => {
     const i0 = Math.round((x - x0) / c), j0 = Math.round((z - z0) / c);
     for (let j = j0 - 2; j <= j0 + 2; j++) {
       for (let i = i0 - 2; i <= i0 + 2; i++) {
-        if (i < 0 || j < 0 || i >= n || j >= n) continue;
-        const d = Math.max(0, Math.hypot(x0 + i * c - x, z0 + j * c - z) - r), k = j * n + i;
+        if (i < 0 || j < 0 || i >= w2 || j >= n) continue;
+        const d = Math.max(0, Math.hypot(x0 + i * c - x, z0 + j * c - z) - r), k = j * w2 + i;
         if (d < dist[k]) dist[k] = d;
       }
     }
@@ -60,30 +68,30 @@ export function farRelief(C, yard, HALF) {
     }
     if (!w.area) continue;
     for (let j = Math.max(0, Math.ceil((w.z0 - z0) / c)); j < n && z0 + j * c < w.z1; j++) {
-      for (let i = Math.max(0, Math.ceil((w.x0 - x0) / c)); i < n && x0 + i * c < w.x1; i++) {
-        if (dist[j * n + i] > 0 && inside(x0 + i * c, z0 + j * c, w.p)) dist[j * n + i] = 0;
+      for (let i = Math.max(0, Math.ceil((w.x0 - x0) / c)); i < w2 && x0 + i * c < w.x1; i++) {
+        if (dist[j * w2 + i] > 0 && inside(x0 + i * c, z0 + j * c, w.p)) dist[j * w2 + i] = 0;
       }
     }
   }
   const D1 = c, D2 = c * Math.SQRT2;
   for (let j = 1; j < n; j++) {
-    for (let i = 1; i < n - 1; i++) {
-      const k = j * n + i;
-      dist[k] = Math.min(dist[k], dist[k - 1] + D1, dist[k - n] + D1, dist[k - n - 1] + D2, dist[k - n + 1] + D2);
+    for (let i = 1; i < w2 - 1; i++) {
+      const k = j * w2 + i;
+      dist[k] = Math.min(dist[k], dist[k - 1] + D1, dist[k - w2] + D1, dist[k - w2 - 1] + D2, dist[k - w2 + 1] + D2);
     }
   }
   for (let j = n - 2; j >= 0; j--) {
-    for (let i = n - 2; i > 0; i--) {
-      const k = j * n + i;
-      dist[k] = Math.min(dist[k], dist[k + 1] + D1, dist[k + n] + D1, dist[k + n + 1] + D2, dist[k + n - 1] + D2);
+    for (let i = w2 - 2; i > 0; i--) {
+      const k = j * w2 + i;
+      dist[k] = Math.min(dist[k], dist[k + 1] + D1, dist[k + w2] + D1, dist[k + w2 + 1] + D2, dist[k + w2 - 1] + D2);
     }
   }
   // ── земля без воды и с водой ──
-  const land = new Float32Array(n * n), wet = new Float32Array(n * n);
+  const land = new Float32Array(w2 * n), wet = new Float32Array(w2 * n);
   for (let j = 0; j < n; j++) {
     const z = z0 + j * c;
-    for (let i = 0; i < n; i++) {
-      const x = x0 + i * c, k = j * n + i, d = dist[k];
+    for (let i = 0; i < w2; i++) {
+      const x = x0 + i * c, k = j * w2 + i, d = dist[k];
       let h = -5.4 + 5.2 * ss(20, 330, d) + 1.5 * Math.sin(x * 0.0113 + 1.7) * Math.cos(z * 0.0097 + 0.4) +
         0.9 * Math.sin(x * 0.021 - z * 0.017 + 2.1);
       for (const q of HILLS) {
@@ -99,17 +107,17 @@ export function farRelief(C, yard, HALF) {
       wet[k] = low + (Math.max(h, low + 0.8) - low) * ss(3, m < 60 ? 26 : 62, d);
     }
   }
-  const F = new Float32Array(N * N),
+  const F = new Float32Array(W * N),
     up = (A, x, z) => {
-      const u = Math.min(n - 1.001, Math.max(0, x)), v = Math.min(n - 1.001, Math.max(0, z)), i = u | 0, j = v | 0;
-      const a = u - i, b = v - j, k = j * n + i;
-      return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + n] * (1 - a) + A[k + n + 1] * a) * b;
+      const u = Math.min(w2 - 1.001, Math.max(0, x)), v = Math.min(n - 1.001, Math.max(0, z)), i = u | 0, j = v | 0;
+      const a = u - i, b = v - j, k = j * w2 + i;
+      return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + w2] * (1 - a) + A[k + w2 + 1] * a) * b;
     };
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) F[j * N + i] = up(wet, i / 2, j / 2);
+  for (let j = 0; j < N; j++) for (let i = 0; i < W; i++) F[j * W + i] = up(wet, i / 2, j / 2);
   const each = (ax, bx, az, bz, f) => {
-    const i1 = Math.min(N - 1, Math.floor((bx - x0) / cell)), j1 = Math.min(N - 1, Math.floor((bz - z0) / cell));
+    const i1 = Math.min(W - 1, Math.floor((bx - x0) / cell)), j1 = Math.min(N - 1, Math.floor((bz - z0) / cell));
     for (let j = Math.max(0, Math.ceil((az - z0) / cell)); j <= j1; j++) {
-      for (let i = Math.max(0, Math.ceil((ax - x0) / cell)); i <= i1; i++) f(j * N + i, x0 + i * cell, z0 + j * cell);
+      for (let i = Math.max(0, Math.ceil((ax - x0) / cell)); i <= i1; i++) f(j * W + i, x0 + i * cell, z0 + j * cell);
     }
   };
   for (const q of ponds) {
@@ -138,7 +146,7 @@ export function farRelief(C, yard, HALF) {
           (k, x, z) => {
             const d = distSeg(x, z, A, B);
             if (d >= R) return;
-            const w = 1 - ss(hw, R, d), h = up(land, (k % N) / 2, (k / N | 0) / 2);
+            const w = 1 - ss(hw, R, d), h = up(land, (k % W) / 2, (k / W | 0) / 2);
             // тропинка идёт по низкой дамбе
             lift.set(k, Math.max(lift.get(k) ?? -99, F[k] + (Math.min(h, foot ? low + 1.1 : 99) - F[k]) * w));
           },
@@ -170,12 +178,12 @@ export function farRelief(C, yard, HALF) {
     s /= m;
     for (let i = 0; i < L.length; i += 2) F[L[i]] += (s - F[L[i]]) * (1 - ss(5.7, 14, L[i + 1]));
   }
-  const O = new Uint16Array(N * N), hf = THREE.DataUtils;
-  for (let k = 0; k < N * N; k++) F[k] = hf.fromHalfFloat(O[k] = hf.toHalfFloat(F[k]));
+  const O = new Uint16Array(W * N), hf = THREE.DataUtils;
+  for (let k = 0; k < W * N; k++) F[k] = hf.fromHalfFloat(O[k] = hf.toHalfFloat(F[k]));
   const at = (x, z) => {
-    const u = Math.min(N - 1.001, Math.max(0, (x - x0) / cell)), v = Math.min(N - 1.001, Math.max(0, (z - z0) / cell));
-    const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * N + i;
-    return (F[k] * (1 - a) + F[k + 1] * a) * (1 - b) + (F[k + N] * (1 - a) + F[k + N + 1] * a) * b;
+    const u = Math.min(W - 1.001, Math.max(0, (x - x0) / cell)), v = Math.min(N - 1.001, Math.max(0, (z - z0) / cell));
+    const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * W + i;
+    return (F[k] * (1 - a) + F[k + 1] * a) * (1 - b) + (F[k + W] * (1 - a) + F[k + W + 1] * a) * b;
   };
   const level = (p) => water.find((w) => p && w.p[0][0] === p[0][0] && w.p[0][1] === p[0][1])?.y ?? FAR.level;
   // насколько глубоко в этой точке: 0 это берег или мост
@@ -194,5 +202,7 @@ export function farRelief(C, yard, HALF) {
     }
     return Math.min(1.25, best * 0.5);
   };
-  return { half: O, at, depth, level };
+  // высота для точки k плитки t: так её ждёт общая картинка в terrain.js
+  const half = (k, t) => O[(k / N | 0) * W + (k % N) + t * FAR.split];
+  return { half, at, depth, level };
 }

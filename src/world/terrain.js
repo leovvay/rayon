@@ -57,9 +57,12 @@ const ss = (a, b, x) => {
 // ── шейдеры ──
 const HEAD = `uniform highp sampler2D tE; uniform float uE0; float rS = 0.; varying vec4 vNP;
 float eAt(vec2 p) { vec2 q = abs(p); float d = max(q.x, q.y) - ${EDGE}.;
-  float f = d > 0. ? textureLod(tE, clamp((p - vec2(${FAR.x0}., ${FAR.z0}.)) * ${(1 / FAR.cell / FAR.n).toFixed(9)} + ${
+  bool e = p.x > ${FAR.x0 + (FAR.split + 1.5) * FAR.cell}.;
+  vec2 f2 = d > 0. ? textureLod(tE, clamp((p - vec2(e ? ${
+  FAR.x0 + FAR.split * FAR.cell
+}. : ${FAR.x0}., ${FAR.z0}.)) * ${(1 / FAR.cell / FAR.n).toFixed(9)} + ${
   (0.5 / FAR.n).toFixed(9)
-}, .001, .999) * vec2(1., .5) + vec2(0., .5), 0.).r : 0.; if (d >= 8.) return f;
+}, .001, .999) * vec2(1., .5) + vec2(0., .5), 0.).rg : vec2(0.); float f = e ? f2.y : f2.x; if (d >= 8.) return f;
   return mix(textureLod(tE, (p * ${
   (1 / (HALF * 2)).toFixed(9)
 } + .5) * vec2(1., .5), 0.).r, f, smoothstep(0., 8., d)); }
@@ -321,7 +324,7 @@ export function loadRelief(D) {
   far = farRelief(D.city, samp0, HALF);
   const hf = THREE.DataUtils;
   let O = new Uint16Array(M * M * 4);
-  for (let k = 0; k < M * M; k++) O[(M * M + k) * 2] = far.half[k];
+  for (let k = 0; k < M * M; k++) for (const t of [0, 1]) O[(M * M + k) * 2 + t] = far.half(k, t);
   for (let k = 0; k < M * M; k++) {
     O[k * 2] = hf.toHalfFloat(F[k]);
     F[k] = hf.fromHalfFloat(O[k * 2]);
@@ -342,7 +345,8 @@ export function loadRelief(D) {
     if (!O) {
       O = t.image.data = new Uint16Array(M * M * 4);
       for (let k = 0; k < M * M; k++) {
-        O[(M * M + k) * 2] = far.half[k];
+        O[(M * M + k) * 2] = far.half(k, 0);
+        O[(M * M + k) * 2 + 1] = far.half(k, 1);
         O[k * 2] = hf.toHalfFloat(F[k]);
         O[k * 2 + 1] = hf.toHalfFloat(G[k]);
       }

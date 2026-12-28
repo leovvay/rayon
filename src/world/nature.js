@@ -533,6 +533,8 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     up = V(0, 1, 0),
     qt = new THREE.Quaternion(),
     H = new Map(),
+    cold = new Map(),
+    NAMES = Object.keys(kinds),
     C = 40,
     cityMatrix = new THREE.Matrix4(),
     farMatrix = new THREE.Matrix4(),
@@ -730,7 +732,15 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         if (cd > R + C || (cull && !cl && cd > 70 && (cx * vx + cz * vz) / cd < lim - 0.5)) {
           continue;
         }
-        const L = H.get(i * 4096 + j);
+        const key = i * 4096 + j, late = cold.get(key);
+        if (late) {
+          cold.delete(key);
+          for (let q = 0; q < late.length; q += 6) {
+            const kind = NAMES[late[q + 2]], s = late[q + 3];
+            put(late[q], 0, late[q + 1], kind, late[q + 4] % kinds[kind].length, late[q + 5], s, s, false);
+          }
+        }
+        const L = H.get(key);
         if (!L) continue;
         for (const t of L) {
           const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
@@ -800,8 +810,10 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         return im;
       });
     },
+    // город огромный: дерево за двором до первого взгляда на него это шесть чисел
     addCity(x, z, kind, scale, variant, angle) {
-      put(x, 0, z, kind, variant % kinds[kind].length, angle, scale, scale, false);
+      const k = cellKey(x, z);
+      (cold.get(k) || cold.set(k, []).get(k)).push(x, z, NAMES.indexOf(kind), scale, variant, angle);
     },
   };
 }

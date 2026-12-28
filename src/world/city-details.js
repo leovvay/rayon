@@ -89,6 +89,29 @@ G.shop = () => [
 ];
 // пилястра двухэтажного торгового центра
 G.rib = () => [box(0.42, 6.9, 0.34, 0, 3.42, 0.15, '#d8d5cc')];
+// вход в метро: гранитные стенки, стеклянная крыша, ступени вниз, красная буква на столбе. Лицом (+z) к людям
+G.metro = () => [
+  ...[-2.4, 2.4].map((x) => box(0.3, 1.05, 7.6, x, 0.52, -0.2, '#8d8880')),
+  box(5.1, 1.05, 0.3, 0, 0.52, -4, '#8d8880'),
+  ...[-2.4, 2.4].map((x) => box(0.34, 0.08, 7.7, x, 1.08, -0.2, '#6d6963')),
+  box(4.5, 0.02, 6.2, 0, 0.05, -0.9, '#0c0d0e'),
+  ...[0, 1, 2, 3, 4].map((i) =>
+    box(4.5, 0.02, 0.3, 0, 0.068, 2 - i * 0.62, ['#7b7770', '#5e5b56', '#434140', '#2c2b2a', '#1b1b1b'][i])
+  ),
+  ...[-2.4, 2.4].flatMap((x) => [-3.9, -0.3, 3.4].map((z) => box(0.1, 1.7, 0.1, x, 1.95, z, '#3b4146'))),
+  ...[-2.4, 2.4].map((x) => box(0.03, 1.5, 7.2, x, 1.86, -0.25, '#55646b')),
+  box(4.8, 1.5, 0.03, 0, 1.86, -3.95, '#55646b'),
+  box(5.5, 0.16, 8.3, 0, 2.82, -0.2, '#40474c'),
+  box(5.5, 0.34, 0.1, 0, 2.74, 3.95, '#1f56a5'),
+  box(0.1, 4.4, 0.1, 3.3, 2.2, 3.7, '#8b8f90'),
+  box(1.1, 1.1, 0.14, 3.3, 4.7, 3.7, '#1f56a5'),
+  ...[3.625, 3.775].flatMap((z) => [
+    box(0.13, 0.72, 0.03, 3.0, 4.7, z, '#e6343a'),
+    box(0.13, 0.72, 0.03, 3.6, 4.7, z, '#e6343a'),
+    box(0.13, 0.5, 0.03, 3.16, 4.8, z, '#e6343a').translate(-3.16, -4.8, 0).rotateZ(0.42).translate(3.16, 4.8, 0),
+    box(0.13, 0.5, 0.03, 3.44, 4.8, z, '#e6343a').translate(-3.44, -4.8, 0).rotateZ(-0.42).translate(3.44, 4.8, 0),
+  ]),
+];
 // знак остановки: синий щиток с белым полем и автобусом
 G.pole = (x = 0, z = 0) => [
   box(0.06, 2.9, 0.06, x, 1.45, z, '#8b8f90'),
@@ -134,7 +157,7 @@ export function cityDetails(scene, lite) {
     add(kind, x, y, z, nx, nz, w, color) {
       const k = Math.floor(x / CELL) * 1000 + Math.floor(z / CELL);
       if (!cells.has(k)) cells.set(k, []);
-      cells.get(k).push([kind, x, y, z, nx, nz, w, C.set(color).getHex()]);
+      cells.get(k).push(KINDS.indexOf(kind), x, y, z, nx, nz, w, C.set(color).getHex());
       count++;
     },
     get count() {
@@ -149,8 +172,10 @@ export function cityDetails(scene, lite) {
       const i0 = Math.floor(p.x / CELL), j0 = Math.floor(p.z / CELL);
       for (let i = i0 - r; i <= i0 + r; i++) {
         for (let j = j0 - r; j <= j0 + r; j++) {
-          for (const q of cells.get(i * 1000 + j) || []) {
-            if ((q[1] - p.x) ** 2 + (q[3] - p.z) ** 2 < (R[q[0]] || FAR) ** 2) L[q[0]].push(q);
+          const F = cells.get(i * 1000 + j) || [];
+          for (let q = 0; q < F.length; q += 8) {
+            const kind = KINDS[F[q]];
+            if ((F[q + 1] - p.x) ** 2 + (F[q + 3] - p.z) ** 2 < (R[kind] || FAR) ** 2) L[kind].push(F.slice(q, q + 8));
           }
         }
       }

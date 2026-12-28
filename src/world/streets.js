@@ -105,6 +105,23 @@ function project(p, x, z) {
   return best;
 }
 
+// Быстрый отсев: улица заведомо дальше r, если дальше прямоугольник вокруг неё
+const frames = new WeakMap();
+function beyond(p, x, z, r) {
+  let f = frames.get(p);
+  if (!f) {
+    f = [1e9, 1e9, -1e9, -1e9];
+    for (const [a, b] of p) {
+      f[0] = Math.min(f[0], a);
+      f[1] = Math.min(f[1], b);
+      f[2] = Math.max(f[2], a);
+      f[3] = Math.max(f[3], b);
+    }
+    frames.set(p, f);
+  }
+  return x < f[0] - r || z < f[1] - r || x > f[2] + r || z > f[3] + r;
+}
+
 // Куски дорог, что продолжают друг друга почти по прямой, это одна улица
 function chains(pieces) {
   const free = new Set(pieces), out = [];
@@ -218,6 +235,7 @@ function finder(list, reach) {
     at(x, z, max = reach) {
       let best = null, d = max;
       for (const s of list) {
+        if (beyond(s.p, x, z, d + s.w / 2)) continue;
         const q = project(s.p, x, z)[0] - s.w / 2;
         if (q < d) {
           d = q;
@@ -320,7 +338,7 @@ export function buildStreetSigns({ scene, D, city, streets, world, height, insid
   for (const a of own) {
     for (const [x, z] of a.p) {
       for (const b of own) {
-        if (a.id === b.id) continue;
+        if (a.id === b.id || beyond(b.p, x, z, 7)) continue;
         const [d, , , dirB] = project(b.p, x, z);
         if (d > 7 || posts.some((q) => dist(q, [x, z]) < (near(x, z) ? 38 : 70))) continue;
         const dirA = project(a.p, x + 0.01, z)[3];
@@ -330,8 +348,8 @@ export function buildStreetSigns({ scene, D, city, streets, world, height, insid
           const sa = k & 1 ? 1 : -1, sb = k & 2 ? 1 : -1, r = k & 4 ? 4 : 1.6;
           const X = x + (-Math.sin(dirA) * sa) * (a.w / 2 + r) + (-Math.sin(dirB) * sb) * (b.w / 2 + r),
             Z = z + Math.cos(dirA) * sa * (a.w / 2 + r) + Math.cos(dirB) * sb * (b.w / 2 + r);
-          const clear = own.every((s) => project(s.p, X, Z)[0] > s.w / 2 + 0.7) &&
-            D.roads.every((q) => dist(q.p[0], [X, Z]) > 900 || project(q.p, X, Z)[0] > (q.k === 'service' ? 3.4 : 1.2));
+          const clear = own.every((s) => beyond(s.p, X, Z, s.w / 2 + 0.7) || project(s.p, X, Z)[0] > s.w / 2 + 0.7) &&
+            D.roads.every((q) => beyond(q.p, X, Z, 3.4) || project(q.p, X, Z)[0] > (q.k === 'service' ? 3.4 : 1.2));
           if (clear && !blocked(X, Z) && (near(X, Z) || city.roadAt(X, Z) < 0.4)) spot = [X, Z];
         }
         if (!spot) continue;

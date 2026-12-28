@@ -24,6 +24,8 @@ const dec = (q, s = 0) => {
   }
   return o;
 };
+// GC: клетка карты «что где лежит», метров. Город большой, на телефоне клетка чуть крупнее
+const GC = Q.by(2, 2.5, 3, 3.5);
 const FH = 2.8, CELL = 260, SEE = 640;
 
 // ── листы фасадов: 4 окна в ширину, 4 этажа в высоту, нижний ряд это первый этаж ──
@@ -231,17 +233,17 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     A = {};
   for (const k in C.a) A[k] = C.a[k].map((q) => dec(q));
   const canal = A.canal || [];
-  // ── что где лежит: клетка 2 м ──
-  const gw = Math.round(W2 / 2),
-    gh = Math.round(H2 / 2),
+  // ── что где лежит ──
+  const gw = Math.round(W2 / GC),
+    gh = Math.round(H2 / GC),
     layer = (draw) => {
       const [c, g] = canvas(gw, gh, true);
       g.fillStyle = '#000';
       g.fillRect(0, 0, gw, gh);
       g.lineCap = g.lineJoin = 'round';
       g.globalCompositeOperation = 'lighter';
-      const X = (x) => (x - AREA.x0) / 2,
-        Z = (z) => (z - AREA.z0) / 2,
+      const X = (x) => (x - AREA.x0) / GC,
+        Z = (z) => (z - AREA.z0) / GC,
         path = (p) => {
           g.beginPath();
           p.forEach((q, i) => g[i ? 'lineTo' : 'moveTo'](X(q[0]), Z(q[1])));
@@ -255,7 +257,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         },
         line: (p, w, col) => {
           g.strokeStyle = col;
-          g.lineWidth = w / 2;
+          g.lineWidth = w / GC;
           path(p);
           g.stroke();
         },
@@ -277,7 +279,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     for (const p of canal) d.line(p, 7.5, '#00f');
   });
   const at = (m, x, z, ch) => {
-    const i = Math.floor((x - AREA.x0) / 2), j = Math.floor((z - AREA.z0) / 2);
+    const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
     return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : m[(j * gw + i) * 4 + ch];
   };
 
@@ -377,10 +379,10 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     }
   };
   {
-    const ax = (a, b, lo = a + 500, hi = b - 500) => {
+    const ax = (a, b, big = 1e9, lo = a + 500, hi = b - 500) => {
         const L = [a];
         while (L.at(-1) < b) {
-          const v = L.at(-1), s = v >= -460 && v < 460 ? 5 : v < lo || v >= hi ? 52 : 10.4;
+          const v = L.at(-1), s = v >= -460 && v < 460 ? 5 : v < lo || v >= hi ? 52 : v > big ? 15.6 : 10.4;
           let n = v + s;
           if (v < -460 && n > -460) n = -460;
           if (v < -300 && n > -300) n = -300;
@@ -390,7 +392,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         }
         return L;
       },
-      X = ax(AREA.x0 - 500, AREA.x1 + 500),
+      X = ax(AREA.x0 - 500, AREA.x1 + 500, lite ? 1050 : 1e9),
       Z = ax(AREA.z0 - 500, AREA.z1 + 500);
     const W = X.length, V = [];
     for (const z of Z) for (const x of X) V.push([x, z, 0, 0, 0, 0, 0, relief.at(x, z)]);
@@ -445,6 +447,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       if (q.c > top) continue;
       for (let i = 1; i < q.p.length; i++) {
         const a = q.p[i - 1], b = q.p[i], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+        if (e && Math.max(Math.abs(x - a[0]), Math.abs(z - a[1])) - l > e.d) continue;
         const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (l * l), 0, 1), X = a[0] + dx * t, Z = a[1] + dz * t;
         const d = Math.hypot(x - X, z - Z);
         if (!e || d < e.d) e = { d, x: X, z: Z, ux: dx / l, uz: dz / l, w: q.w };
@@ -628,11 +631,13 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     h.x = cx;
     h.z = cz;
     if (Math.max(Math.abs(cx), Math.abs(cz)) < 298 && Math.hypot(cx, cz) < 330) continue;
+    const look = h.st < 2 && h.lv > 3 && EXTRA.paint.find((q) => Math.hypot(q[0] - cx, q[1] - cz) < q[2]);
+    if (look) h.st = look[3];
     made++;
     const b = cell(cx, cz).b,
       small = h.st === 5 && h.lv === 1,
       top = small ? 2.7 : h.st === 4 ? h.lv * FH + 0.3 : h.st === 3 ? h.lv * 3.4 + 0.9 : h.lv * FH + 1.3,
-      c = new THREE.Color(r.pick(TINT[h.st])).multiplyScalar(r.range(0.92, 1.05)),
+      c = new THREE.Color(look && r() < 0.8 ? look[4] : r.pick(TINT[h.st])).multiplyScalar(r.range(0.92, 1.05)),
       seed = Math.floor(r() * 4),
       fh = h.st === 3 ? 3.4 : small ? 2.7 : FH;
     h.top = top;
@@ -890,12 +895,15 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
   }
   for (const h of B) {
     if (h.st !== 3 || h.lv !== 2 || !h.surf) continue;
+    const mine = stores.filter((o) =>
+      o.x > h.surf.x0 - 5 && o.x < h.surf.x1 + 5 && o.z > h.surf.z0 - 5 && o.z < h.surf.z1 + 5
+    );
     h.p.forEach((p, i) => {
       const q = h.p[(i + 1) % h.p.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(l / 6.4);
       const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
       for (let k = 0; k <= n && l > 6; k++) {
         const x = p[0] + ((q[0] - p[0]) * k) / n, z = p[1] + ((q[1] - p[1]) * k) / n;
-        if (stores.some((o) => Math.hypot(o.x - x, o.z - z) < 3.2)) continue;
+        if (mine.some((o) => Math.hypot(o.x - x, o.z - z) < 3.2)) continue;
         extra.add('rib', x, 0, z, nx, nz, 1, '#ffffff');
       }
     });
@@ -907,12 +915,12 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
   let treeCount = 0;
   const pin = (x, z, R) => {
     const key = Math.floor(x / 60) + ',' + Math.floor(z / 60);
-    if (!trunks.has(key)) trunks.set(key, []);
-    trunks.get(key).push([x, z, R]);
+    if (!trunks.has(key)) trunks.set(key, { n: [], c: null });
+    trunks.get(key).n.push(x, z, R);
   };
   for (const [x, z, nx, nz, shop] of doors) { // перед подъездом ни травы, ни деревьев, в лавку упираешься
     for (let s = 0.5; s < 6; s += 1) {
-      const i = Math.floor((x + nx * s - AREA.x0) / 2), j = Math.floor((z + nz * s - AREA.z0) / 2);
+      const i = Math.floor((x + nx * s - AREA.x0) / GC), j = Math.floor((z + nz * s - AREA.z0) / GC);
       if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
     }
     if (shop) continue; // у магазина лавки и столбиков нет
@@ -927,7 +935,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     }
   }
   // ── остановки и «лежачие»: место настоящее, поворот берём у ближайшей дороги ──
-  for (const [x0, z0, roof] of EXTRA.shelters) {
+  for (const [x0, z0, roof] of [...EXTRA.shelters, ...C.stops]) {
     const e = beside(x0, z0, 1), s = Math.sign((x0 - e.x) * -e.uz + (z0 - e.z) * e.ux) || 1;
     // nx nz смотрят от остановки на дорогу; ближе двух метров к бордюру не ставим
     const nx = e.uz * s,
@@ -938,7 +946,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     extra.add(roof ? 'stop' : 'pole', x, 0, z, nx, nz, 1, '#ffffff');
     for (let u = -4; u <= 4; u += 1) {
       for (const v of [-1.5, 0, 1.5]) {
-        const i = Math.floor((x + nz * u + nx * v - AREA.x0) / 2), j = Math.floor((z - nx * u + nz * v - AREA.z0) / 2);
+        const i = Math.floor((x + nz * u + nx * v - AREA.x0) / GC),
+          j = Math.floor((z - nx * u + nz * v - AREA.z0) / GC);
         if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
       }
     }
@@ -957,6 +966,31 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     wall(-3, -0.85, -3, 0.5);
     wall(3, -0.85, 3, 0.5);
   }
+  // ── входы в метро: лестница вниз вдоль улицы, спиной к середине станции ──
+  const metro = C.metro.map((L) => {
+    const cx = L.reduce((s, q) => s + q[0], 0) / L.length, cz = L.reduce((s, q) => s + q[1], 0) / L.length;
+    return L.map(([x, z]) => {
+      const e = beside(x, z, 1), s = (x - cx) * e.ux + (z - cz) * e.uz < 0 ? -1 : 1, nx = e.ux * s, nz = e.uz * s;
+      extra.add('metro', x, 0, z, nx, nz, 1, '#ffffff');
+      for (let u = -4; u <= 4; u += 1) {
+        for (let v = -5; v <= 7; v += 1) {
+          const i = Math.floor((x + nz * u + nx * v - AREA.x0) / GC),
+            j = Math.floor((z - nx * u + nz * v - AREA.z0) / GC);
+          if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
+        }
+      }
+      const wall = (u0, v0, u1, v1) => {
+        const [ax, az] = [x + nz * u0 + nx * v0, z - nx * u0 + nz * v0];
+        const [bx, bz] = [x + nz * u1 + nx * v1, z - nx * u1 + nz * v1];
+        hard.push({ ax, az, bx, bz, y0: -5, y1: 3, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 9 });
+      };
+      wall(-2.4, -4, 2.4, -4);
+      wall(-2.4, -4, -2.4, 3.6);
+      wall(2.4, -4, 2.4, 3.6);
+      wall(-2.4, 2.4, 2.4, 2.4);
+      return { x: x + nx * 4.6, z: z + nz * 4.6, nx, nz };
+    });
+  });
   for (const [x, z] of EXTRA.humps) {
     const e = beside(x, z, 2);
     extra.add('hump', e.x, 0, e.z, e.ux, e.uz, e.w - 0.3, '#ffffff');
@@ -978,8 +1012,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     });
     const put = (x, z, k, s = 1) => {
       const key = Math.floor(x / 60) + ',' + Math.floor(z / 60);
-      if (!trunks.has(key)) trunks.set(key, []);
-      trunks.get(key).push([x, z, 0.2]);
+      if (!trunks.has(key)) trunks.set(key, { n: [], c: null });
+      trunks.get(key).n.push(x, z, 0.2);
       trees.addCity(+x.toFixed(2), +z.toFixed(2), k, s, Math.floor(r() * 3), r() * 6.28);
       treeCount++;
     };
@@ -1019,7 +1053,16 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       }
     }
     // аллеи вдоль улиц: ряд лип или клёнов с каждой стороны, местами второй
-    const clear = (x, z) => zebras.every((o) => Math.hypot(o.x - x, o.z - z) > o.w / 2 + 5);
+    const zeb = new Map(), zk = (x, z) => Math.floor(x / 20) * 4096 + Math.floor(z / 20);
+    for (const o of zebras) {
+      for (const i of [-20, 0, 20]) {
+        for (const j of [-20, 0, 20]) {
+          const k = zk(o.x + i, o.z + j);
+          (zeb.get(k) || zeb.set(k, []).get(k)).push(o);
+        }
+      }
+    }
+    const clear = (x, z) => (zeb.get(zk(x, z)) || []).every((o) => Math.hypot(o.x - x, o.z - z) > o.w / 2 + 5);
     for (const q of roads) {
       if (q.c !== 1 && (q.c !== 2 || q.w < 6)) continue;
       const main = r() < 0.6 ? 'linden' : 'maple', second = r() < 0.5;
@@ -1115,7 +1158,14 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     }
     for (let i = Math.floor((x - 70) / 60); i <= Math.floor((x + 70) / 60); i++) {
       for (let j = Math.floor((z - 70) / 60); j <= Math.floor((z + 70) / 60); j++) {
-        for (const c of trunks.get(i + ',' + j) || []) {
+        const T = trunks.get(i + ',' + j);
+        if (!T) continue;
+        if (!T.c) { // список раскладываем, только когда игрок рядом
+          T.c = [];
+          for (let k = 0; k < T.n.length; k += 3) T.c.push([T.n[k], T.n[k + 1], T.n[k + 2]]);
+          T.n = null;
+        }
+        for (const c of T.c) {
           mine.add(c);
           near.circles.push(c);
         }
@@ -1133,7 +1183,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
   }
   m1 = null;
   const way = (x, z, ch) => {
-    const i = Math.floor((x - AREA.x0) / 2), j = Math.floor((z - AREA.z0) / 2);
+    const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
     return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : ways[(j * gw + i) * 2 + ch] / 255;
   };
   let n = 0;
@@ -1146,6 +1196,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     canal,
     zebras,
     stores,
+    metro,
+    stops: C.stops,
     made,
     trees: treeCount,
     extra,

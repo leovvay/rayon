@@ -27,7 +27,16 @@ const W = 5.6, H = 0.62, Y = 2.86;
 
 // список мест: стена магазина или длинного дома, которая смотрит на дорогу или стоянку
 export function shopSpots(B, doors, hit) {
-  const r = rng(771), out = [];
+  const r = rng(771), out = [], by = new Map(), key = (x, z) => Math.floor(x / 6) * 4096 + Math.floor(z / 6);
+  for (const o of doors) (by.get(key(o[0], o[1])) || by.set(key(o[0], o[1]), []).get(key(o[0], o[1]))).push(o);
+  const taken = (x, z) => {
+    for (const i of [-6, 0, 6]) {
+      for (const j of [-6, 0, 6]) {
+        if (by.get(key(x + i, z + j))?.some((o) => Math.hypot(o[0] - x, o[1] - z) < 5.2)) return true;
+      }
+    }
+    return false;
+  };
   B.forEach((h) => {
     if (!h.surf) return;
     const store = h.st === 3 && h.lv < 5, house = h.st < 2 && h.lv > 4 && r() < 0.34;
@@ -46,7 +55,7 @@ export function shopSpots(B, doors, hit) {
       const c = Math.max(1, Math.floor((w.l - 1) / (house ? 11 : 8.2)));
       for (let i = 0; i < c && left; i++) {
         const k = (i + 0.5) / c, x = w.p[0] + (w.q[0] - w.p[0]) * k, z = w.p[1] + (w.q[1] - w.p[1]) * k;
-        if (doors.some((o) => Math.hypot(o[0] - x, o[1] - z) < 5.2)) continue;
+        if (taken(x, z)) continue;
         // на жилом доме ниже, чтобы вывеску не закрывал балкон второго этажа
         out.push({ x, y: house ? -0.42 : 0, z, nx: w.nx, nz: w.nz, k: Math.floor(r() * NAMES.length) });
         left--;
