@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EXTRA } from '../core/config.js';
 import { clamp } from '../core/utils.js';
 import { BUS, makeBus } from './bus.js';
 
@@ -7,17 +8,17 @@ import { BUS, makeBus } from './bus.js';
 const GAP = 3.2;
 
 // самая длинная прямая цепочка большой улицы через двор
-export function mainRoad(city) {
-  const parts = city.roads.filter((r) => r.c === 0).map((r) => r.p.map((q) => [q[0], q[1], r.w]));
+export function mainRoad(city, near = [-100, 190], top = 0, most = 40) {
+  const parts = city.roads.filter((r) => r.c <= top).map((r) => r.p.map((q) => [q[0], q[1], r.w]));
   const same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.5;
   const start = parts.reduce((m, p) => {
-    const d = Math.min(...p.map((q) => Math.hypot(q[0] + 100, q[1] - 190)));
+    const d = Math.min(...p.map((q) => Math.hypot(q[0] - near[0], q[1] - near[1])));
     return d < m.d ? { d, p } : m;
   }, { d: 1e9 }).p;
   let P = start.slice();
   const used = new Set([start]);
   for (const end of [0, 1]) {
-    for (let n = 0; n < 40; n++) {
+    for (let n = 0; n < most; n++) {
       const tip = P.at(-1), pre = P.at(-2), a = Math.atan2(tip[1] - pre[1], tip[0] - pre[0]);
       let best = null;
       for (const q of parts) {
@@ -38,10 +39,76 @@ export function mainRoad(city) {
   return P;
 }
 
+// Дорога из двух половин с газоном посередине: ведём её по середине газона, четвёртое число это
+// расстояние от середины до середины своей половины. Едут справа, поэтому каждая сторона попадает на свою половину сама.
+function halves(P, city) {
+  const L = [], near = city.roads.filter((r) => r.c === 0 && r.ln);
+  let left = 0;
+  for (let i = 1; i < P.length; i++) {
+    const [ax, az, w] = P[i - 1],
+      [bx, bz] = P[i],
+      l = Math.hypot(bx - ax, bz - az),
+      ux = (bx - ax) / l,
+      uz = (bz - az) / l;
+    if (l < 0.01) continue;
+    let s = left;
+    for (; s < l; s += 22) L.push({ x: ax + ux * s, z: az + uz * s, ux, uz, w, o: null });
+    left = s - l;
+  }
+  for (const r of near) {
+    for (let i = 1; i < r.p.length; i++) {
+      const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
+      for (const q of L) {
+        if (Math.abs(q.x - (ax + bx) / 2) > l / 2 + 45 || Math.abs(q.z - (az + bz) / 2) > l / 2 + 45) continue;
+        if (Math.abs(q.ux * dz - q.uz * dx) > 0.3 * l) continue; // не параллельно
+        const t = ((q.x - ax) * dx + (q.z - az) * dz) / (l * l);
+        if (t < -0.05 || t > 1.05) continue;
+        const o = (ax + dx * t - q.x) * -q.uz + (az + dz * t - q.z) * q.ux;
+        if (Math.abs(o) > 5.5 && Math.abs(o) < 44 && (q.o === null || Math.abs(o) < Math.abs(q.o))) q.o = o;
+      }
+    }
+  }
+  const known = L.filter((q) => q.o !== null);
+  if (!known.length) return P;
+  const side = Math.sign(known.reduce((s, q) => s + Math.sign(q.o), 0)) || 1;
+  for (const q of L) {
+    if (q.o === null || Math.sign(q.o) !== side) q.g = 0;
+    else q.g = Math.abs(q.o);
+  }
+  // короткий пропуск это перекрёсток: берём ширину у соседей. Длинный значит, что половины сошлись в одну дорогу
+  for (let i = 0; i < L.length; i++) {
+    if (L[i].g) continue;
+    let k = i;
+    while (k < L.length && !L[k].g) k++;
+    const a = L[i - 1]?.g, b = L[k]?.g;
+    if (a && b && k - i < 7) { for (let e = i; e < k; e++) L[e].g = a + ((b - a) * (e - i + 1)) / (k - i + 1); }
+    i = k;
+  }
+  return L.map((q, i) => {
+    const N = L.slice(Math.max(0, i - 4), i + 5), g = N.reduce((s, e) => s + e.g, 0) / N.length;
+    return [q.x - q.uz * side * g / 2, q.z + q.ux * side * g / 2, q.w, g / 2];
+  });
+}
+// улицы, по которым ездят. Движение живёт на одной, ближней к игроку; wire: над ней троллейбусные провода
+const memo = new WeakMap();
+export function streetLines(city) {
+  let L = memo.get(city);
+  if (!L) {
+    L = [{ P: mainRoad(city), wire: true }];
+    for (const [near, wire] of EXTRA.lines) L.push({ P: halves(mainRoad(city, near, 0, 120), city), wire });
+    memo.set(city, L);
+  }
+  return L;
+}
+
 export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, D, shops, stops, people, lite, api }) {
-  const P = mainRoad(city), S = [0], A = api.p;
-  for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
-  const LEN = S.at(-1);
+  const A = api.p,
+    lines = streetLines(city).map(({ P }) => {
+      const S = [0];
+      for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      return { P, S, LEN: S.at(-1) };
+    });
+  let { P, S, LEN } = lines[0], line = lines[0], halts, LO, HI;
   const raw = (s) => {
     s = clamp(s, 0, LEN - 0.01);
     let i = 1, end = S.length - 1;
@@ -51,12 +118,14 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       else end = mid;
     }
     const k = (s - S[i - 1]) / (S[i] - S[i - 1]);
-    return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k];
+    const a = P[i - 1], b = P[i], h = a[3] || 0;
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, h + ((b[3] || 0) - h) * k];
   };
   // точка на полосе и куда смотрит нос
   const at = (s, dir, off) => {
     const a = raw(s - 5), b = raw(s + 5), m = raw(s), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const ux = ((b[0] - a[0]) / l) * dir, uz = ((b[1] - a[1]) / l) * dir;
+    off += m[2];
     return {
       x: (m[0] * 2 + a[0] + b[0]) / 4 - uz * off,
       z: (m[1] * 2 + a[1] + b[1]) / 4 + ux * off,
@@ -73,14 +142,54 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     }
     return best;
   };
-  const halts = stops.map(([x, z]) => {
-    const q = project(x, z);
-    return { x, z, s: q.s, dir: q.side, off: q.d };
-  });
-
-  // дальше этих концов никто не ездит: там разворот, игрок туда почти не заходит
-  const LO = Math.max(5, Math.min(...halts.map((h) => h.s)) - 420),
-    HI = Math.min(LEN - 5, Math.max(...halts.map((h) => h.s)) + 420);
+  for (const q of [...lines.slice(1), lines[0]]) { // дворовая улица последняя: с неё и начинаем
+    ({ P, S, LEN } = q);
+    q.halts = (q === lines[0] ? stops : city.stops).map(([x, z]) => {
+      const e = project(x, z);
+      return { x, z, s: e.s, dir: e.side, off: e.d - raw(e.s)[2], d: e.d };
+    });
+    if (q !== lines[0]) q.halts = q.halts.filter((h) => h.off > 3 && h.off < 24 && h.s > 40 && h.s < LEN - 40);
+    // дальше этих концов никто не ездит: там разворот, игрок туда почти не заходит
+    q.LO = q === lines[0] ? Math.max(5, Math.min(...q.halts.map((h) => h.s)) - 420) : 8;
+    q.HI = q === lines[0] ? Math.min(LEN - 5, Math.max(...q.halts.map((h) => h.s)) + 420) : LEN - 8;
+  }
+  ({ halts, LO, HI } = line);
+  // игрок ушёл на другую большую улицу: весь поток переезжает к нему, пока его не видно
+  const change = () => {
+    const far = (q) => {
+      ({ P, S, LEN } = q);
+      return project(A.x, A.z);
+    };
+    let best = null, was = null;
+    for (const q of lines) {
+      const e = far(q);
+      if (q === line) was = e;
+      if (!best || e.d < best.e.d) best = { q, e };
+    }
+    if (best.q !== line && was.d > 230 && best.e.d < 210) {
+      line = best.q;
+      let k = 0;
+      for (const c of all) {
+        if (c.own || c.o?.by || c.o === api.mine() || c.inside) continue;
+        const lo = line.LO + 5, hi = line.HI - 5, step = 135 + 48 * (k >> 1) + (c.bus ? 30 : 0);
+        c.dir = k % 2 ? 1 : -1;
+        c.s = clamp(best.e.s - c.dir * step, lo, hi);
+        k++;
+        c.off = c.lane;
+        c.v = c.max * 0.6;
+        c.stop = c.last = null;
+        c.open = c.wait = 0;
+        c.out = false;
+      }
+      for (const f of crowd) {
+        if (f.st === 'ride') {
+          f.st = 'in';
+          f.t = 20;
+        }
+      }
+    }
+    ({ P, S, LEN, halts, LO, HI } = line);
+  };
 
   // ── машины и автобусы ──
   const all = [];
@@ -153,7 +262,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     ...shops.portals.slice(0, 5).map((q) => [q.a[0], q.a[2]]),
     ...D.entrances.map((e) => [e.x ?? e[0], e.z ?? e[1]]).filter((q) => Math.hypot(q[0], q[1] - 80) < 170),
   ].filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]));
-  const stopsNear = halts.filter((h) => Math.hypot(h.x, h.z) < 330);
+  const stopsNear = lines[0].halts.filter((h) => Math.hypot(h.x, h.z) < 330);
   const seatAt = (h, i) => { // место в ряду перед остановкой
     const q = h.row ??= at(h.s, h.dir, h.off - 1.7), u = ((i % 5) - 2) * 1.05, v = i > 4 ? 0.8 : 0;
     return { x: q.x + Math.sin(q.a) * u - Math.cos(q.a) * v, z: q.z + Math.cos(q.a) * u + Math.sin(q.a) * v, a: q.a };
@@ -548,12 +657,20 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     },
     seize,
     jack,
-    halts,
+    get halts() {
+      return halts;
+    },
     crowd,
     at,
-    LEN,
-    LO,
-    HI,
+    get LEN() {
+      return LEN;
+    },
+    get LO() {
+      return LO;
+    },
+    get HI() {
+      return HI;
+    },
     update(dt, t) {
       dt = Math.min(dt, 0.1);
       clock += dt;
@@ -563,6 +680,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       }
       if ((midT -= dt) < 0) {
         midT = 0.5;
+        change();
         const q = project(A.x, A.z);
         mid = q.d < 170 ? q : null;
       }
