@@ -4019,6 +4019,7 @@ function loop(ms) {
   if (!playing && !touch && !editor.on && ms - last < 45) return; // на стартовом экране и в паузе хватает 20 кадров: вкладка в фоне не должна греть компьютер
   const raw = (ms - last) / 1000;
   last = ms;
+  const started = resolution && cfg.auto ? performance.now() : 0;
   profile?.begin(raw);
   try {
     frame(clamp(raw, 0.001, 0.05));
@@ -4031,7 +4032,7 @@ function loop(ms) {
   if (playing && document.visibilityState === 'visible' && raw < 1.5) {
     slow += (raw - slow) * Math.min(0.5, raw * 1.8);
     if (cfg.auto && resolution) {
-      const next = resolution.step(raw, pr, cap());
+      const next = resolution.step(raw, (performance.now() - started) / 1000, pr, cap());
       if (next !== pr) {
         pr = next;
         size();
