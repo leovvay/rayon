@@ -1,16 +1,25 @@
 import * as THREE from 'three';
 import { relief } from '../world/terrain.js';
+import { advanced } from './occluders.js';
+import { makeOcclusion } from './occlusion.js';
 
 // Неподвижные детали хранят границы уже с высотой рельефа.
 // Поправку на положение игрока применяем к шести плоскостям один раз на кадр.
 export function makeVisibility(...layers) {
+  const world = typeof layers[0] === 'function' ? {} : layers.shift();
+  const occlusion = advanced ? makeOcclusion(world, layers[0]) : null;
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), last = new THREE.Matrix4();
-  const view = { frustum, eye: null, range: 1, shadow: null };
+  // occluded, как и frustum, принимает границы с абсолютной высотой рельефа.
+  // Тени проверяет сам слой: даже скрытая от камеры деталь может отбрасывать тень.
+  const view = { frustum, eye: null, range: 1, shadow: null, occluded: null };
   let height;
   return (cam, range = 1, shadow = null) => {
     if (cam) {
       vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-      if (view.eye && shadow === view.shadow && view.range === range && height === relief.e0 && vp.equals(last)) return;
+      if (
+        view.eye && shadow === view.shadow && view.range === range && height === relief.e0 && vp.equals(last) &&
+        !occlusion?.changed()
+      ) return view;
       last.copy(vp);
       height = relief.e0;
       frustum.setFromProjectionMatrix(vp);
@@ -19,6 +28,8 @@ export function makeVisibility(...layers) {
     view.eye = cam?.position;
     view.range = range;
     view.shadow = shadow;
+    view.occluded = cam && occlusion ? occlusion.prepare(cam, frustum) : null;
     for (const select of layers) select(view);
+    return view;
   };
 }

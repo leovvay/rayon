@@ -301,6 +301,17 @@ export function buildFlat(st, world, T, basis, bays, my = {}) {
     }
   }
   g.applyMatrix4(basis);
+  // Комнаты в осях фасада. Портал задаём в плоскости стены:
+  // [от, до, низ, верх]. Для обеих квартир берём реальные окна из bays.
+  const windowAt = ({ o: [a, b, c, d] }) => [[a, c, f + b, f + d]];
+  const storey = { y0: f, y1: f + H };
+  const passage = [[px, x1, f, f + H]], entry = [[x1 + 0.35, x1 + 1.3, f, f + 2.1]];
+  g.userData.rooms = [
+    { ...storey, x0, x1, z0: Zk, z1: Zf, front: windowAt(A), back: passage },
+    { ...storey, x0: x1, x1: x2, z0: Zc, z1: Zf, front: windowAt(B), back: entry },
+    { ...storey, x0: px, x1, z0: Zc, z1: Zk, front: passage, back: passage, left: [[st.D0, st.D1, f, f + 2.1]] },
+    { ...storey, x0: px, x1: x2, z0: Zb, z1: Zc, front: [...passage, ...entry] },
+  ];
 
   // физика: стены и крупная мебель
   const s = (xa, za, xb, zb) => st.s(xa, za, xb, zb, f - 0.5, f + 2, true),
