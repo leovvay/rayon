@@ -187,6 +187,11 @@ export function makePhone({ box, audio, talk, nav, bus, say, api }) {
           `${Math.round(Math.hypot(o.x - api.p.x, o.z - api.p.z))} м`,
           () => taxi(o),
         ]),
+        ...nav.places.filter((o) => o.kind === 'metro').map((o) => [
+          'метро',
+          `${(Math.hypot(o.x - api.p.x, o.z - api.p.z) / 1000).toFixed(1).replace('.', ',')} км`,
+          () => taxi({ x: o.x + 4, z: o.z + 4 }),
+        ]),
       ],
     }),
     музыка: () => ({

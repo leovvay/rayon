@@ -264,7 +264,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     };
   const ar = city.area;
   let whole = null;
-  const base = () => (whole ||= paint(0, Q.by(0.7, 0.7, 0.4, 0.3), ar.x0, ar.z0, ar.x1, ar.z1, true));
+  const base = () => (whole ||= paint(0, Q.by(0.45, 0.4, 0.26, 0.2), ar.x0, ar.z0, ar.x1, ar.z1, true));
   // рисует кусок карты в уже настроенных координатах (метры). n: сколько новых плиток можно сделать за раз,
   // bare: общую карту под плитками ради этого вызова не создаём
   const ground = (g, x0, z0, x1, z1, fine, n = 1, bare = false) => {
@@ -301,6 +301,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     tune: ['#d8a43a', 'мастерская'],
     nos: ['#4fa3ff', 'нитро'],
     garage: ['#c9b48a', 'гаражи'],
+    metro: ['#e6343a', 'метро'],
     cop: ['#5b8cff', 'патруль'],
     me: ['#ffffff', 'ты'],
     med: ['#e2382e', 'скорая'],
