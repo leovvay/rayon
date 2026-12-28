@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { canvas, clamp, lerp, loft, merge, mini, rng, smooth, tex, tileNoise } from '../core/utils.js';
+import { Q } from '../core/quality.js';
+import { FLAT } from '../render/flat-shading.js';
+import { canvas, clamp, lerp, loft, merge, mini, rng, smooth, tex, thin, tileNoise } from '../core/utils.js';
+import { slow } from '../core/bits.js';
+import { ask, remote } from '../core/remote.js';
+import { LOW, paged, watch } from '../render/paging.js';
 
 // Люди района. Все выдуманные: лица рисует код, ни одного настоящего фото здесь нет.
 // На человека один лист 1024×1024: сверху лицо, снизу куртка, рукав, штаны и мелочи.
@@ -223,7 +228,7 @@ const noiseC = () => {
   const S = 256,
     n = tileNoise(S, 24, 3, 4041, 0.6),
     b = tileNoise(S, 5, 4, 4042, 0.55),
-    [c, g] = canvas(S),
+    [c, g] = canvas(S, S, true),
     im = g.createImageData(S, S);
   for (let i = 0; i < S * S; i++) {
     const k = 128 + (n[i] - 0.5) * 150 + (b[i] - 0.5) * 120;
@@ -2128,11 +2133,19 @@ export function headGeometry(face, y, { hat = 'none', locks = 0, lite = false, n
   return merge(L);
 }
 const MATS = new Map();
+// Лист человека: лицо, волосы, ткань по участкам тела. Только точки, без материала: так его может нарисовать
+// фоновый поток (core/remote.js). json: описание человека текстом, остальное нули и единицы.
 // only: у игрока своя одежда, с этой картинки нужна одна голова
-export function personMaterial(o, light, lite = false, only = false) {
-  const key = JSON.stringify(o) + light + (only ? 'h' : '');
-  if (MATS.has(key)) return MATS.get(key);
-  const f = FACES[o.face], r = rng(f.seed * 97 + (light ? 1 : 0)), [c, g] = canvas(1024);
+// low: лёгкая копия листа, полная подкачивается вблизи (render/paging.js)
+const personPix = slow((json, light, lite, only, low) => {
+  const o = JSON.parse(json);
+  // лист нарисован в точках для 1024; на телефоне и слабом железе рисуем сразу мельче, а не уменьшаем готовый
+  // своё лицо персонажа (faceFor) приезжает целиком: в таблице у потока его нет
+  const f = typeof o.face === 'object' ? o.face : FACES[o.face],
+    r = rng(f.seed * 97 + (light ? 1 : 0)),
+    size = low ? LOW : lite ? Q.by(512, 512, 256, 256) : Q.by(1024, 1024, 512, 512),
+    [c, g] = canvas(size, size, true);
+  g.scale(size / 1024, size / 1024);
   paintFace(g, f, r);
   if (o.mask) veil(g, o);
   const gran = light && !f.m && f.old > 0.6,
@@ -2227,26 +2240,54 @@ export function personMaterial(o, light, lite = false, only = false) {
       g.fill();
     }
   }
-  let out = c;
-  if (lite) {
-    const [c2, g2] = canvas(512);
-    g2.imageSmoothingQuality = 'high';
-    g2.drawImage(c, 0, 0, 512, 512);
-    out = c2;
-    c.width = c.height = 0;
-  }
-  const t = mini(tex(out, { repeat: false })),
-    m = new THREE.MeshStandardMaterial({
-      map: t,
-      bumpMap: t,
-      bumpScale: 0.6,
-      roughness: o.k === 'leather' && !light ? 0.5 : 0.84,
-      side: THREE.DoubleSide,
-      envMapIntensity: 1.1,
-    });
-  MATS.set(key, m);
+  const data = g.getImageData(0, 0, size, size).data;
+  c.width = c.height = 0;
+  return { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), w: size, h: size };
+}, 'person');
+const OWN0 = FACES.length; // дальше в таблице идут лица, собранные в редакторе персонажа: их знает только страница
+const pixKey = (o, light, lite, only) => [
+  JSON.stringify(o.face >= OWN0 ? { ...o, face: FACES[o.face] } : o),
+  light ? 1 : 0,
+  lite ? 1 : 0,
+  only ? 1 : 0,
+];
+export function personMaterial(o, light, lite = false, only = false) {
+  const key = matKey(o, light, only);
+  if (MATS.has(key)) return MATS.get(key);
+  // прохожему сначала лёгкий лист; своему персонажу (only) сразу полный: он всегда перед глазами
+  const a = pixKey(o, light, lite, only), low = lowNow(only);
+  const px = personPix.take(...a, low), t = new THREE.DataTexture(px.data, px.w, px.h);
+  // те же свойства, что были у картинки с холста: строки сверху вниз, сглаживание, без повтора
+  t.flipY = true;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = Math.min(8, Q.aniso);
+  t.needsUpdate = true;
+  mini(thin(t));
+  if (low) paged(t, () => ask('person', [...a, 0]), () => personPix.take(...a, 0));
+  const m = new THREE.MeshStandardMaterial({
+    map: t,
+    bumpMap: FLAT ? null : t, // рельеф ткани это ещё три чтения картинки на точку
+    bumpScale: 0.6,
+    roughness: o.k === 'leather' && !light ? 0.5 : 0.84,
+    side: THREE.DoubleSide,
+    envMapIntensity: 1.1,
+  });
+  MATS.set(key, watch(m, t));
   return m;
 }
+// то же кусочками: лист рисует фоновый поток, а мы его ждём (yield*). want заказывает лист заранее
+const matKey = (o, light, only) => JSON.stringify(o) + light + (only ? 'h' : '');
+const lowNow = (only) => (!only && remote.on ? 1 : 0);
+personMaterial.steps = function* (o, light, lite = false, only = false) {
+  if (!MATS.has(matKey(o, light, only))) yield* personPix.steps(...pixKey(o, light, lite, only), lowNow(only));
+  return personMaterial(o, light, lite, only);
+};
+personMaterial.want = (o, light, lite = false, only = false) => {
+  if (!MATS.has(matKey(o, light, only))) personPix.want(...pixKey(o, light, lite, only), lowNow(only));
+};
 export function makePerson(o, { light = false, sit = false, lite = false } = {}) {
   const f = FACES[o.face],
     gran = light && f.old > 0.95 && !f.m,

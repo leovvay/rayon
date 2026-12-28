@@ -1,31 +1,86 @@
 // Финальный проход: экспозиция, резкость, виньетка и зерно плёнки поверх готового кадра.
+// На самом слабом железе (и там, где видеокарта не умеет рисовать в картинку с запасом яркости) прохода нет:
+// кадр идёт сразу на экран, а экспозицию и кривую плёнки каждый материал считает сам.
 import { MOOD } from '../core/config.js';
+import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { TOON, TOONPOST } from './comic-style.js';
+import { eachShader } from '../world/terrain.js';
 
-export function makeFilm({ cam, touch }) {
-  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: touch || TOON ? 2 : 4 });
+const uniforms = (cam, t = null, z = null) => ({
+  t: { value: t },
+  uR: { value: new THREE.Vector2() },
+  uT: { value: 0 },
+  uE: { value: MOOD.exposure },
+  uS: { value: MOOD.saturation },
+  uG: { value: MOOD.grain },
+  uP: { value: new THREE.Vector2(1, 1) },
+  uK: { value: 0.4 },
+  uA: { value: 0 },
+  uB: { value: 1 },
+  tZ: { value: z },
+  uIV: { value: cam.matrixWorld },
+  uTn: { value: new THREE.Vector2(1, 1) },
+});
+
+// Кадр сразу на экран. Та же кривая, что в плёночном проходе, но без резкости, виньетки и зерна;
+// вместо зерна едва заметный шум, чтобы небо в восьми битах не шло полосами.
+function direct({ R, cam }) {
+  const U = uniforms(cam), film = { value: new THREE.Vector2(MOOD.saturation, 0) };
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+    'vec3 CustomToneMapping( vec3 color ) { return color; }',
+    `uniform vec2 uFilm;
+vec3 CustomToneMapping( vec3 c ) {
+  c *= toneMappingExposure; c = c * (1. + c * .10) / (1. + c * .36);
+  c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
+  float l = dot(c, vec3(.3, .59, .11));
+  c = mix(vec3(l), c, uFilm.x);
+  c = mix(c, c * c * (3. - 2. * c), .42);
+  c += mix(vec3(.006, .010, .013), vec3(-.004, -.002, .004), l);
+  return c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;
+}`,
+  );
+  // свои шейдеры (небо, стёкла, дым, огни) пишут цвет сами: кривую применяем после них
+  eachShader.push((s, m) => {
+    s.uniforms.uFilm = film;
+    if (!m.isShaderMaterial || m.isRawShaderMaterial || /tonemapping_fragment/.test(s.fragmentShader)) return;
+    s.fragmentShader = s.fragmentShader.replace(/void\s+main\s*\(\s*\)/, 'void mainRaw()') +
+      '\nvoid main() { mainRaw();\n#include <tonemapping_fragment>\n}';
+  });
+  R.toneMapping = THREE.CustomToneMapping;
+  const out = {
+    direct: true,
+    post: { uniforms: U },
+    w: 1,
+    h: 1,
+    size(w, h, pr) {
+      out.w = Math.round(w * pr);
+      out.h = Math.round(h * pr);
+    },
+    draw(scene, camera) {
+      R.toneMappingExposure = U.uE.value * U.uB.value;
+      film.value.x = U.uS.value;
+      R.setRenderTarget(null);
+      R.render(scene, camera);
+    },
+  };
+  return out;
+}
+
+export function makeFilm({ R, cam, touch }) {
+  if (Q.direct) return direct({ R, cam });
+  // на слабом устройстве без сглаживания: оно удваивает память кадра и работу на каждой точке
+  const rt = new THREE.WebGLRenderTarget(4, 4, {
+    type: THREE.HalfFloatType,
+    samples: Q.weak ? 0 : touch || TOON ? 2 : 4,
+  });
   // глубину читает только комикс. Без него незачем каждый кадр сохранять её на видеокарте
   rt.resolveDepthBuffer = !!TOON;
   if (TOON) rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
   const post = new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    uniforms: {
-      t: { value: rt.texture },
-      uR: { value: new THREE.Vector2() },
-      uT: { value: 0 },
-      uE: { value: MOOD.exposure },
-      uS: { value: MOOD.saturation },
-      uG: { value: MOOD.grain },
-      uP: { value: new THREE.Vector2(1, 1) },
-      uK: { value: 0.4 },
-      uA: { value: 0 },
-      uB: { value: 1 },
-      tZ: { value: rt.depthTexture },
-      uIV: { value: cam.matrixWorld },
-      uTn: { value: new THREE.Vector2(1, 1) },
-    },
+    uniforms: uniforms(cam, rt.texture, rt.depthTexture),
     vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: `${
       TOON ? TOONPOST : ''
@@ -60,5 +115,23 @@ export function makeFilm({ cam, touch }) {
     q.frustumCulled = false;
     pScene.add(q);
   }
-  return { pCam, pScene, post, rt };
+  const out = {
+    direct: false,
+    post,
+    rt,
+    w: 4,
+    h: 4,
+    size(w, h, pr) {
+      rt.setSize(out.w = Math.round(w * pr), out.h = Math.round(h * pr));
+      post.uniforms.uP.value.set(1 / rt.width, 1 / rt.height);
+      post.uniforms.uR.value.set(w * Math.min(devicePixelRatio, 1.5), h * Math.min(devicePixelRatio, 1.5));
+    },
+    draw(scene, camera) {
+      R.setRenderTarget(rt);
+      R.render(scene, camera);
+      R.setRenderTarget(null);
+      R.render(pScene, pCam);
+    },
+  };
+  return out;
 }

@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { relief } from './terrain.js';
+import { lean } from '../render/geometry.js';
+import { Q } from '../core/quality.js';
 
 // Вершины общие для всех полос, индексы внутри полосы идут с запада на восток.
 // При повороте камеры сдвигаются границы drawRange, сами буферы остаются на GPU.
+// глубина полосы в метрах: каждая видимая полоса это вызов отрисовки, слабому устройству их нужно меньше
+const DEEP = Q.by(24, 36, 36, 48);
 export function groundStrips(scene, geo, mat) {
   const pos = geo.attributes.position, idx = geo.index.array, rows = new Map(), strips = [];
   const Y = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) Y[i] = pos.getY(i) + relief.at(pos.getX(i), pos.getZ(i));
   for (let i = 0; i < idx.length; i += 3) {
-    const x = Math.floor(pos.getX(idx[i]) / 12), z = Math.floor(pos.getZ(idx[i]) / 24);
+    const x = Math.floor(pos.getX(idx[i]) / 12), z = Math.floor(pos.getZ(idx[i]) / DEEP);
     let row = rows.get(z);
     if (!row) rows.set(z, row = new Map());
     let tile = row.get(x);
@@ -31,6 +35,8 @@ export function groundStrips(scene, geo, mat) {
     }
     g.setIndex(new THREE.BufferAttribute(indices, 1));
     g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    g.boundingBox = box;
+    lean(g); // сетка земли неподвижна: после загрузки на видеокарту копия в памяти не нужна
     const mesh = new THREE.Mesh(g, mat);
     mesh.frustumCulled = mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;

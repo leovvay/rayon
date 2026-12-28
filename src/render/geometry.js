@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Q } from '../core/quality.js';
 
 // Только для готовых неподвижных сеток. В разрушаемых предметах номера
 // исходных вершин ещё нужны, чтобы извлекать обломки.
@@ -51,4 +53,132 @@ export function indexed(geo) {
     geo.setAttribute(name, new THREE.BufferAttribute(data, s, a.normalized));
   }
   return geo.setIndex(new THREE.BufferAttribute(count < 65535 ? new Uint16Array(ids) : ids, 1));
+}
+
+// То же, что indexed, но ищет двойника среди всех вершин, а не только среди недавних: таблица на всю сетку.
+// Для крупных лепных моделей (машины): у них каждая вершина записана заново в каждом из шести соседних
+// треугольников, и слияние сжимает сетку в несколько раз, ничего не меняя на вид.
+// Не для того, что режут по номерам вершин (разрушаемые вещи).
+export function weld(geo) {
+  const pos = geo.attributes.position, attrs = Object.values(geo.attributes);
+  if (
+    geo.index || !pos || pos.count < 24 ||
+    attrs.some((a) =>
+      !(a.array instanceof Float32Array) || a.isInstancedBufferAttribute || a.isInterleavedBufferAttribute
+    )
+  ) return geo;
+  const n = pos.count,
+    bits = attrs.map((a) => new Uint32Array(a.array.buffer, a.array.byteOffset, a.array.length)),
+    size = attrs.map((a) => a.itemSize),
+    mask = 2 ** Math.ceil(Math.log2(n * 2)) - 1,
+    table = new Int32Array(mask + 1).fill(-1),
+    ids = new Uint32Array(n),
+    unique = new Uint32Array(n);
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    let h = 0;
+    for (let a = 0; a < bits.length; a++) {
+      const s = size[a], q = bits[a];
+      for (let j = 0; j < s; j++) h = Math.imul(h ^ q[i * s + j], 0x9e3779b1) + 0x7f4a7c15 | 0;
+    }
+    h = (h ^ h >>> 15) & mask;
+    for (;;) {
+      const p = table[h];
+      if (p < 0) {
+        table[h] = i;
+        ids[i] = count;
+        unique[count++] = i;
+        break;
+      }
+      let same = true;
+      for (let a = 0; a < bits.length && same; a++) {
+        const s = size[a], q = bits[a];
+        for (let j = 0; j < s; j++) {
+          if (q[i * s + j] !== q[p * s + j]) {
+            same = false;
+            break;
+          }
+        }
+      }
+      if (same) {
+        ids[i] = ids[p];
+        break;
+      }
+      h = (h + 1) & mask;
+    }
+  }
+  if (count > n * 0.9) return geo;
+  for (const [name, a] of Object.entries(geo.attributes)) {
+    const s = a.itemSize, src = a.array, data = new Float32Array(count * s);
+    for (let i = 0; i < count; i++) {
+      const start = unique[i] * s;
+      for (let j = 0; j < s; j++) data[i * s + j] = src[start + j];
+    }
+    geo.setAttribute(name, new THREE.BufferAttribute(data, s, a.normalized));
+  }
+  return geo.setIndex(new THREE.BufferAttribute(count <= 65535 ? new Uint16Array(ids) : ids, 1));
+}
+
+// Склейка на весь район не отсекается ничем: рисуется целиком, куда бы ни смотрел игрок.
+// Режем её по клеткам местности. Кусок за кадром или вдали видеокарта не получает.
+// glue[i]: с какой деталью i должна остаться в одном куске (разрушаемая вещь из нескольких деталей).
+// Возвращает куски: geo и at (с какой вершины в куске начинается каждая деталь).
+const mid = new THREE.Vector3();
+export function chunks(parts, { cell = 64, glue = null } = {}) {
+  const cells = new Map(), keys = [];
+  parts.forEach((g, i) => {
+    const lead = glue ? glue[i] : -1;
+    if (lead >= 0 && lead < i) {
+      keys.push(keys[lead]);
+      return;
+    }
+    if (!g.boundingBox) g.computeBoundingBox();
+    g.boundingBox.getCenter(mid);
+    keys.push(Math.floor(mid.x / cell) * 4096 + Math.floor(mid.z / cell));
+  });
+  keys.forEach((k, i) => {
+    let c = cells.get(k);
+    if (!c) cells.set(k, c = []);
+    c.push(i);
+  });
+  return [...cells.values()].map((list) => {
+    const at = new Map();
+    let n = 0;
+    for (const i of list) {
+      at.set(i, n);
+      n += parts[i].attributes.position.count;
+    }
+    const geo = mergeGeometries(list.map((i) => parts[i]), false);
+    geo.computeBoundingSphere();
+    return { geo, at };
+  });
+}
+// дальше скольких метров неподвижную сетку не рисуем; на слабом устройстве ближе
+export function reach(mesh, far) {
+  mesh.userData.lod = [0, far * Q.detail];
+  if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+  mesh.boundingSphere = mesh.geometry.boundingSphere;
+  // такая сетка стоит на месте: её матрицу считаем один раз
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
+
+// Неподвижной сетке копия в оперативной памяти не нужна: как только данные ушли на видеокарту, отпускаем её.
+// Не годится для того, что читают позже: разрушаемые вещи, стены под лучи выстрелов, вмятины на машинах,
+// фигуры людей (их грубые копии строятся на ходу). Потерю контекста игра лечит перезагрузкой страницы.
+function drop() {
+  this.array = null;
+}
+export function lean(geo) {
+  if (!geo.boundingSphere) geo.computeBoundingSphere();
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  for (const k in geo.attributes) {
+    const a = geo.attributes[k];
+    // буферы экземпляров и всё, что переписывают на ходу, остаются
+    if (a.isInstancedBufferAttribute || a.isInterleavedBufferAttribute || a.usage !== THREE.StaticDrawUsage) continue;
+    a.onUpload(drop);
+  }
+  if (geo.index && geo.index.usage === THREE.StaticDrawUsage) geo.index.onUpload(drop);
+  return geo;
 }

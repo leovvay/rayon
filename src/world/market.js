@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { Q } from '../core/quality.js';
+import { reach } from '../render/geometry.js';
+import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { rigid } from './terrain.js';
 
 // Рыночек у магазина: ряд палаток с овощами, цветами, одеждой и рассадой вдоль тротуара.
@@ -42,7 +44,7 @@ function tag(text, seed) {
   g.fillStyle = '#a3201c';
   g.font = '800 56px "Marker Felt", "Comic Sans MS", cursive';
   g.fillText(price + ' р', 128, 106);
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 }
 
 function tent(a, b) { // полосатый тент со свесом
@@ -53,7 +55,7 @@ function tent(a, b) { // полосатый тент со свесом
   }
   g.fillStyle = 'rgba(40,36,28,.14)';
   for (let x = 0; x < 256; x += 7) g.fillRect(x, (x * 13) % 50, 5, 14);
-  return tex(c);
+  return lighter(tex(c));
 }
 
 export function buildMarket(scene, world, G, lite) {
@@ -196,7 +198,13 @@ export function buildMarket(scene, world, G, lite) {
   }
   const m = new THREE.Mesh(merge(solid), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   m.castShadow = m.receiveShadow = true;
-  group.add(m, ...signs);
+  // ценники читаются только вплотную: дальше полусотни метров их не рисуем
+  const tags = new THREE.Group(), mid = new THREE.Vector3();
+  for (const q of signs) mid.addScaledVector(q.position, 1 / signs.length);
+  tags.userData.ball = new THREE.Sphere(mid, Math.max(0, ...signs.map((q) => q.position.distanceTo(mid))));
+  tags.userData.lod = [0, 50];
+  tags.add(...signs);
+  group.add(m, tags);
   const heap = new THREE.InstancedMesh(ball, new THREE.MeshStandardMaterial({ roughness: 0.5 }), fruits.length),
     t = new THREE.Matrix4(),
     c = new THREE.Color();
@@ -212,6 +220,7 @@ export function buildMarket(scene, world, G, lite) {
   far.instanceColor = heap.instanceColor;
   far.boundingSphere = heap.boundingSphere;
   far.userData.lod = [14, 60];
+  reach(m, 220);
   group.add(heap, far);
   scene.add(group);
   return out;

@@ -1,6 +1,6 @@
 import { relief } from './terrain.js';
 import * as THREE from 'three';
-import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 
 // Гаражи у стоянки: как на панораме 2026 года.
 const spots = (g, r, n, w, h, c, a0 = 0.05, a1 = 0.25, s0 = 1, s1 = 14) => {
@@ -48,7 +48,7 @@ function leaves(base, draw, seed) { // ворота: две створки
       g.fillRect(x, y, 10, 26);
     }
   }
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 }
 const door1 = () =>
   leaves('#565d66', (g, r, W, H) => {
@@ -155,7 +155,7 @@ function notes() {
   });
   sheet(216, 22, 208, 240, -0.02, '#e0dccb', () => words(['МАШИНЫ', 'НЕ', 'СТАВИТЬ'], 50, '#8e2a22'));
   sheet(452, 34, 176, 230, 0.025, '#d5d6cf', () => words(['ВЫЕЗД', 'ИЗ ГАРАЖА'], 38, '#33383c'));
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 }
 function brick() {
   const [c, g] = canvas(256, 256), r = rng(21);
@@ -175,7 +175,7 @@ function brick() {
     }
   }
   spots(g, r, 60, 256, 256, ['#3c3526', '#5b523c'], 0.03, 0.14, 4, 26);
-  return tex(c);
+  return lighter(tex(c));
 }
 // железный гараж с краю: мастерская и скупка. Заезжаешь носом внутрь. x от A до B, z от улицы Z0 до задней стенки Z1
 const A = -1.62, B = 3.78, Z0 = 0.3, Z1 = -6.5, HB = 2.95, DA = -1.1, DB = 3.26, DH = 2.62;
@@ -198,7 +198,7 @@ const board = () => {
   g.fillText('без лишних вопросов', 612, 118, 370);
   spots(g, r, 160, 1024, 176, ['#000000', '#5b3a22'], 0.03, 0.14, 1, 9);
   drips(g, r, 30, 1024, 0, 176, '#3a2a1c');
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 };
 const ribs = (base, low) => { // профлист изнутри: понизу крашеная полоса
   const [c, g] = canvas(512, 256), r = rng(77);
@@ -216,7 +216,7 @@ const ribs = (base, low) => { // профлист изнутри: понизу �
   }
   spots(g, r, 130, 512, 256, ['#000000', '#5b3a22'], 0.02, 0.1, 1, 12);
   drips(g, r, 16, 512, 0, 200, '#3a2a1c');
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 };
 const slab = () => { // наливной пол: пятна масла, следы шин, разметка
   const [c, g] = canvas(512, 640), r = rng(12);
@@ -236,7 +236,7 @@ const slab = () => { // наливной пол: пятна масла, след
   g.lineWidth = 7;
   g.strokeRect(74, 48, 364, 560);
   spots(g, r, 120, 512, 640, '#6d6f70', 0.2, 0.6, 1, 8);
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 };
 function bay(g, { G, P, seg, mesh, world, u, n }) {
   const w = B - A, l = Z0 - Z1, cx = (A + B) / 2, cz = (Z0 + Z1) / 2, k = '#1c1f23', k2 = '#2a2e33', S = [];
@@ -439,7 +439,8 @@ export function buildGarages(scene, ring, M, world) {
     plane(D, H, L, H / 2, -D / 2, Math.PI / 2),
     plane(L - x0, H, (x0 + L) / 2, H / 2, -D, Math.PI),
   );
-  for (const q of W) mesh(q.index ? q.toNonIndexed() : q, bm);
+  // куски стены одним мешем: по отдельности это была дюжина вызовов отрисовки на ряд гаражей
+  mesh(merge(W.map((q) => (q.index ? q.toNonIndexed() : q))), bm);
   for (const [p, q, f] of doors) {
     mesh(
       new THREE.PlaneGeometry(q - p, dh).translate((p + q) / 2, dh / 2, -0.06),

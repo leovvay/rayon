@@ -1,8 +1,10 @@
-import { indexed } from '../render/geometry.js';
+import { chunks, indexed, lean, reach } from '../render/geometry.js';
 import { TOON } from '../render/comic-style.js';
+import { FLAT } from '../render/flat-shading.js';
 import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { EXTRA } from '../core/config.js';
+import { Q as QL } from '../core/quality.js';
 import { relief } from './terrain.js';
 import { groundStrips } from './ground-strips.js';
 import { GOALS, PITCH } from '../gameplay/sport.js';
@@ -93,7 +95,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
     walk[i] = Math.min(1, (d[i * 4 + 1] / 255) * 1.6);
   }
   // протоптанная земля: рисуем после, чтобы деревья на ней остались
-  const cT = canvas(Q), gT = cT[1], kT = Q / (HALF * 2), uT = (v) => (v + HALF) * kT;
+  const cT = canvas(Q, Q, true), gT = cT[1], kT = Q / (HALF * 2), uT = (v) => (v + HALF) * kT;
   gT.lineCap = gT.lineJoin = 'round';
   // футбольное поле вытоптано у ворот, в центре и по оси
   const bald = [
@@ -152,7 +154,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   };
   // под большими улицами всё ровно: там разметка и бордюр
   const flatM = (() => {
-    const [cf, gf] = canvas(Q), k = Q / (HALF * 2), u = (v) => (v + HALF) * k;
+    const [cf, gf] = canvas(Q, Q, true), k = Q / (HALF * 2), u = (v) => (v + HALF) * k;
     gf.fillStyle = '#000';
     gf.fillRect(0, 0, Q, Q);
     gf.strokeStyle = '#fff';
@@ -180,7 +182,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   })();
   // тропа на склоне промыта дождём: ложбинка
   const wash = (() => {
-    const [cw, gw] = canvas(Q), k = Q / (HALF * 2);
+    const [cw, gw] = canvas(Q, Q, true), k = Q / (HALF * 2);
     gw.fillStyle = '#000';
     gw.fillRect(0, 0, Q, Q);
     gw.strokeStyle = '#fff';
@@ -238,19 +240,24 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
       }
     }
   }
+  // крупной сетке мелкие кочки не передать: на самом слабом железе они ниже, чтобы вещи не висели над землёй
+  if (QL.low) { for (let i = 0; i < H.length; i++) H[i] *= 0.6; }
   const samp = (A, x, z) => {
     const u = Math.min(Q - 2, Math.max(0, ((x + HALF) / (2 * HALF)) * Q - 0.5)),
       v = Math.min(Q - 2, Math.max(0, ((z + HALF) / (2 * HALF)) * Q - 0.5));
     const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * Q + i;
     return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + Q] * (1 - a) + A[k + Q + 1] * a) * b;
   };
-  const height = (x, z) => samp(H, x, z), roadAt = (x, z) => samp(road, x, z), walkAt = (x, z) => samp(walk, x, z);
+  // Пока двор строится, дороги и тропы читаем из дробных карт. В игре остаются байтовые (см. конец функции):
+  // исходник всё равно восьмибитный холст, а три карты по четыре мегабайта держать незачем.
+  let maps = [road, walk, trod], unit = [1, 1, 1];
+  const height = (x, z) => samp(H, x, z),
+    roadAt = (x, z) => samp(maps[0], x, z) * unit[0],
+    walkAt = (x, z) => samp(maps[1], x, z) * unit[1];
 
-  // сетка: мелкая у дома, крупная к краям
-  const ax = [];
-  for (let v = 0; v < HALF; v += lite ? (v < 85 ? 0.9 : v < 230 ? 1.7 : 3) : v < 85 ? 0.65 : v < 230 ? 1.3 : 2.4) {
-    ax.push(v);
-  }
+  // сетка: мелкая у дома, крупная к краям. Чем слабее устройство, тем крупнее клетка
+  const ax = [], step = QL.by(lite ? [0.9, 1.7, 3] : [0.65, 1.3, 2.4], [0.9, 1.7, 3], [1.2, 2.2, 3.6], [1.7, 3.2, 5]);
+  for (let v = 0; v < HALF; v += v < 85 ? step[0] : v < 230 ? step[1] : step[2]) ax.push(v);
   ax.push(HALF);
   const A = [...ax.slice(1).reverse().map((v) => -v), ...ax], m = A.length, I = [];
   let P = new Float32Array(m * m * 3);
@@ -263,7 +270,8 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   }
   const more = [];
   let vn = m * m; // у лестниц сетка гуще
-  const nq = A.slice(1).map((v, i) => Math.ceil((v - A[i]) / 0.42)),
+  const fine = QL.by(0.42, 0.42, 0.6, 0.85),
+    nq = A.slice(1).map((v, i) => Math.ceil((v - A[i]) / fine)),
     fineC = new Uint8Array((m - 1) * (m - 1)),
     isF = (i, j) => i >= 0 && j >= 0 && i < m - 1 && j < m - 1 && fineC[j * (m - 1) + i] === 1,
     add = (x, z) => {
@@ -336,7 +344,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   }
 
   // вторая карта: затемнение у стен, проталины у стволов, лес
-  const Z = 2048, KZ = Z / (HALF * 2), [c3, g3] = canvas(Z), qx = (v) => (v + HALF) * KZ;
+  const Z = QL.by(2048, 2048, 1024, 1024), KZ = Z / (HALF * 2), [c3, g3] = canvas(Z), qx = (v) => (v + HALF) * KZ;
   g3.fillStyle = '#000';
   g3.fillRect(0, 0, Z, Z);
   const poly = (p) => {
@@ -347,7 +355,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   g3.globalCompositeOperation = 'lighter';
   for (const w of D.woods) {
     g3.fillStyle = g3.shadowColor = '#0000ff';
-    g3.shadowBlur = 14;
+    g3.shadowBlur = (14 * Z) / 2048;
     poly(w);
     g3.fill();
   }
@@ -456,7 +464,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
         diffuseColor.rgb = c;
         rut *= uWin; icy = mix(.25, icy, uWin); float hard = max(road * max(max(rut, icy), 1. - uWin), walk * .5);
         gN = vec3(0., 0., 1.);${
-            TOON ? '' : `
+            TOON || FLAT ? '' : `
         vec3 nS = uWin > 0. ? TG(tSn, 1. / 4.1).xyz * 2. - 1. : gN, nG = texture2D(tGn, w / 2.3).xyz * 2. - 1., nA = paved ? TG(tAn, 1. / 2.4).xyz * 2. - 1. : gN;
         gN = mix(mix(nS, nG, bare * (1. - road)), nA * vec3(.6, .6, 1.), hard) * (1. - puddle * .96);`
           }
@@ -505,18 +513,31 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
       }
     }
   }
-  if (L.length) {
-    const k = new THREE.Mesh(indexed(merge(L)), M.concrete);
+  for (const { geo } of chunks(L, { cell: 100 })) {
+    const k = reach(new THREE.Mesh(lean(indexed(geo)), M.concrete), 150);
     k.receiveShadow = true;
     scene.add(k);
+  }
+  {
+    const scale = [255, 255, 255 / 1.3];
+    maps = maps.map((A, k) => {
+      const o = new Uint8Array(A.length);
+      for (let i = 0; i < A.length; i++) o[i] = Math.min(255, Math.round(A[i] * scale[k]));
+      return o;
+    });
+    unit = scale.map((k) => 1 / k);
   }
   return {
     cull,
     height,
     roadAt,
     walkAt,
-    trodAt: (x, z) => samp(trod, x, z),
+    trodAt: (x, z) => samp(maps[2], x, z) * unit[2],
     thaw,
-    finish: () => (aux.needsUpdate = true),
+    // всё дорисовано: после отправки на видеокарту холст (16 МБ) больше не нужен
+    finish: () => {
+      aux.once = true;
+      aux.needsUpdate = true;
+    },
   };
 }

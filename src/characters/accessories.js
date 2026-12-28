@@ -1,5 +1,6 @@
 // Шапки, шарфы, цепи, очки, перчатки и сумки владельца. Форма моя, ткань и логотипы с его фото
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { box, clamp, lerp, loft, merge, paint } from '../core/utils.js';
 import { asset } from '../core/assets.js';
 import { BAGS } from './bag-shapes.js';
@@ -12,12 +13,12 @@ const memo = (f, m = new Map()) => (...a) => {
     return m.get(k);
   },
   V = (x, y, z) => new THREE.Vector3(x, y, z);
-const LITE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const LITE = Q.lite;
 const pic = memo((k) => {
   const t = new THREE.Texture(), im = new Image();
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = Math.min(8, Q.aniso);
   im.onload = () => {
     t.image = im;
     t.needsUpdate = true;

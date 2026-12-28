@@ -1,4 +1,5 @@
 import { detail, lodStep } from '../render/lod.js';
+import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { rigid } from '../world/terrain.js';
 import { box, clamp, lerp, merge, paint, rng, rod } from '../core/utils.js';
@@ -786,8 +787,15 @@ export async function makeLife(
     sitters.push(f);
   }
   const all = [...folk, ...sitters];
-  const suit = await prepareWardrobe(all, lite, progress, api.cam);
-  const FAR = lite ? 60 : 95;
+  // где человек стоит в начале: по этому решаем, кого слепить к входу, а кого позже
+  const where = (f) => {
+    if (f.stand) return [f.stand.x, f.stand.z];
+    if (f.path) return f.path.P[Math.max(0, f.path.S.findIndex((v) => v >= f.s))] || f.path.P[0];
+    return [f.g.position.x, f.g.position.z];
+  };
+  const suit = await prepareWardrobe(all, lite, progress, api.p, where);
+  // дальше FAR людей не рисуем; STEP: с какого расстояния модель грубее на ступень
+  const FAR = Q.by(95, 60, 45, 32), STEP = Q.by([22, 22, 70], [18, 18, 45], [6, 14, 32], [0, 7, 18]);
   for (const f of all) {
     spots.push({
       f,
@@ -847,10 +855,12 @@ export async function makeLife(
     for (let i = 0; i < 4; i++) {
       const k = turn++ % all, f = k < folk.length ? folk[k] : sitters[k - folk.length];
       if (f.gone || !f.g.visible) continue;
-      const q = f.g.position, d = Math.hypot(api.cam.x - q.x, api.cam.z - q.z), far = d > (f.far ? 19 : 22);
-      if (far === !!f.far && f.trim === f.body) continue;
+      const q = f.g.position, d = Math.hypot(api.cam.x - q.x, api.cam.z - q.z), was = f.far || 0;
+      let far = 0; // обратно на подробную модель переходим чуть ближе, чтобы на границе не мигало
+      while (far < 3 && d > STEP[far] * (was > far ? 0.86 : 1)) far++;
+      if (far === was && f.trim === f.body) continue;
       f.far = far;
-      if (detail(f.g, far ? 2 : 0)) f.trim = f.body;
+      if (detail(f.g, far)) f.trim = f.body;
       else f.trim = null;
     }
   }
@@ -1097,6 +1107,7 @@ export async function makeLife(
     }
   };
   function knock(f, vx, vz, how = 'punch') {
+    if (f.late || !f.head) return false; // человека ещё дошивают (npc/wardrobe.js): ронять пока некого
     const v = Math.hypot(vx, vz) || 1, p = f.g.position;
     if (f.o.safe) {
       if (f.mood) return false;

@@ -1,6 +1,6 @@
-import { indexed } from '../render/geometry.js';
+import { indexed, lean, reach } from '../render/geometry.js';
 import * as THREE from 'three';
-import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { inside } from './collision.js';
 import { roof } from './building.js';
 
@@ -508,7 +508,7 @@ const showT = {},
     q.addColorStop(0.62, 'rgba(220,235,245,0)');
     g.fillStyle = q;
     g.fillRect(0, 0, w, h);
-    const map = tex(c, { repeat: false });
+    const map = lighter(tex(c, { repeat: false }));
     return new THREE.MeshStandardMaterial({
       map,
       emissiveMap: map,
@@ -536,18 +536,25 @@ export function signMat(k) {
   return new THREE.MeshBasicMaterial({ map: SIGN[k](), color: '#b8b6ae' });
 }
 
+let paneGlass = null; // одно стекло на все магазины: окна с общим материалом рисуются одним вызовом
 export function buildCustom(scene, b, M, world, G) {
   const P = b.p,
     r = rng(b.id),
     solid = [],
     walls = [],
-    glass = new THREE.MeshStandardMaterial({ color: '#39434a', roughness: 0.12, metalness: 0.3, envMapIntensity: 1.5 });
+    panes = new Map(),
+    glass = paneGlass ||= new THREE.MeshStandardMaterial({
+      color: '#39434a',
+      roughness: 0.12,
+      metalness: 0.3,
+      envMapIntensity: 1.5,
+    });
   const put = (F, ...a) => solid.push(box(...a).applyMatrix4(F.m)),
     rodF = (F, ...a) => solid.push(rod(...a).applyMatrix4(F.m)),
+    // окна и вывески копим по материалам и склеиваем в flush
     plane = (F, w, h, s, y, n, mat) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).translate(s, y, n).applyMatrix4(F.m), mat);
-      scene.add(m);
-      return m;
+      const g = new THREE.PlaneGeometry(w, h).translate(s, y, n).applyMatrix4(F.m);
+      (panes.get(mat) || panes.set(mat, []).get(mat)).push(g);
     };
   const door = (F, s, w = 1.7) => {
     put(F, w + 0.2, 2.5, 0.1, s, 1.25, 0.12, '#2b2e30');
@@ -583,11 +590,12 @@ export function buildCustom(scene, b, M, world, G) {
   const flush = () => {
     for (const [L, m] of [[walls, M.concrete], [solid, M.prop]]) {
       if (L.length) {
-        const q = new THREE.Mesh(indexed(merge(L)), m);
+        const q = reach(new THREE.Mesh(lean(indexed(merge(L))), m), 330);
         q.castShadow = q.receiveShadow = true;
         scene.add(q);
       }
     }
+    for (const [m, L] of panes) scene.add(reach(new THREE.Mesh(lean(L.length > 1 ? merge(L) : L[0]), m), 260));
   };
 
   if (b.id === 118) {

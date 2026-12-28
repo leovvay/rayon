@@ -30,6 +30,11 @@ function resolve(spec, from) {
   return new URL(spec, new URL(from, root)).href.slice(root.href.length);
 }
 
+// Фоновый поток лепки (src/core/remote.js) получает тот же код, что и страница: второй раз в файл его не кладём.
+// Модули, которые нужны потоку, записаны как функции с именем в $f: страница их вызывает сама, а для потока
+// берёт их текст (у функции он есть) и склеивает из него отдельный сценарий.
+const WORKER = 'src/core/sculptor.js';
+
 // Модуль превращается в функцию, которая кладёт свои экспорты в общий объект $m
 function wrap(path, code, entry) {
   const out = new Map(), mod = (spec) => `$m[${JSON.stringify(resolve(spec, path))}]`;
@@ -53,12 +58,12 @@ function wrap(path, code, entry) {
       out.set(name, name);
       return `${kind} ${name}`;
     });
-  const js = entry
-    ? `(async () => {${body}\n})();`
-    : `$m[${JSON.stringify(path)}] = (() => {${body}\nreturn { ${
-      [...out].map(([k, v]) => `${k}: ${v}`).join(', ')
-    } };})();`;
-  return { js, out };
+  // fn: сама функция модуля. js: как он вызывается на странице
+  const fn = entry
+    ? `async () => {${body}\n}`
+    : `() => {${body}\nreturn { ${[...out].map(([k, v]) => `${k}: ${v}`).join(', ')} };}`;
+  const js = entry ? `(${fn})();` : `$m[${JSON.stringify(path)}] = (${fn})();`;
+  return { js, fn, out };
 }
 
 // Комментарии на русском в игру не попадают
@@ -111,11 +116,23 @@ export async function bundle() {
   map.relief = JSON.parse(await read('data/relief.json'));
   map.city = JSON.parse(await read('data/city.json'));
   map.streets = await read('data/streets.json').then(JSON.parse, () => 0); // без файла названия придуманные
+  const main = await collect(), work = await collect(WORKER), K = JSON.stringify;
+  // что нужно потоку, кроме его собственного файла: в том же порядке, в каком модули зависят друг от друга
+  const shared = [...work.keys()].filter((k) => k !== WORKER);
+  const page = [...main].map(([k, m]) => (work.has(k) ? `$m[${K(k)}] = ($f[${K(k)}] = ${m.fn})();` : m.js));
+  // модуль нужен только потоку: на странице он лежит текстом функции и не выполняется
+  const only = [...work].filter(([k]) => !main.has(k)).map(([k, m]) => `$f[${K(k)}] = ${m.fn};`);
   const js = [
-    '"use strict";const $m = {};',
-    `globalThis.DISTRICT = ${JSON.stringify(map)};`,
-    `globalThis.RAYON_ASSETS = ${JSON.stringify(await images('assets/'))};`,
-    ...[...(await collect()).values()].map((m) => m.js),
+    '"use strict";const $m = {}, $f = {};',
+    `globalThis.RAYON_WORKER = () => '"use strict";const $m = {};\\n' + ${
+      K(shared)
+    }.map((k) => '$m[' + JSON.stringify(k) + '] = (' + $f[k] + ')();').join('\\n') + '\\n(' + $f[${
+      K(WORKER)
+    }] + ')();';`,
+    `globalThis.DISTRICT = ${K(map)};`,
+    `globalThis.RAYON_ASSETS = ${K(await images('assets/'))};`,
+    ...only,
+    ...page,
   ].join('\n').replace(/<\/script/gi, '<\\/script');
   const css = await read('src/style.css');
   return (await read('src/index.html'))

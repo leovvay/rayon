@@ -1,7 +1,7 @@
 import { N } from './daytime.js';
 import * as THREE from 'three';
 import { HOME, LOOK, MOOD } from '../core/config.js';
-import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 
 const FH = LOOK.floorH;
 // ковёр: красный, с медальоном
@@ -54,7 +54,7 @@ function rug() {
     g.fillStyle = 'rgba(0,0,0,.09)';
     g.fillRect(0, y, 512, 1);
   }
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 }
 
 // Квартира. Те же локальные оси, что у подъезда; bays: окна фасада правее лестницы.

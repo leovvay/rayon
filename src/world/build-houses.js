@@ -1,6 +1,7 @@
 // Дома: контуры с карты превращаются в панельки с подъездами, лоджиями и крышами. Плюс гаражи и сарай.
 import { box, clamp, lerp, merge, paint, rng } from '../core/utils.js';
 import { StaticInstances } from '../render/instances.js';
+import { Q } from '../core/quality.js';
 import { CUSTOM } from './landmarks.js';
 import { EXTRA, HOME, LOOK, STYLE } from '../core/config.js';
 import * as THREE from 'three';
@@ -11,7 +12,7 @@ import { buildShed } from './props.js';
 import { buildStairwell } from './stairwell.js';
 import { distSeg } from './collision.js';
 import { facadeDetails } from './facade-details.js';
-import { makeKit, orient, porchGeo, roof, simplify, wall } from './building.js';
+import { makeKit, orient, porchGeo, roof, roofs, simplify, wall } from './building.js';
 import { padRing } from '../vehicles/skateboard.js';
 
 export async function buildHouses({ D, M, T, breath, scene, world }) {
@@ -24,7 +25,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
   const roofY = (fl) => LOOK.plinthH + fl * LOOK.floorH + 0.88;
   let flatBays = [];
   const walks = [], hedges = [], lowFences = [], benches = [], porches = [], homeRings = [];
-  const arches = [];
+  const arches = [], tops = [];
   const service = D.roads.filter((r) => !['footway', 'path', 'steps', 'cycleway'].includes(r.k));
   const roadDist = (x, z) => {
     let d = 1e9;
@@ -88,7 +89,9 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
         world.seg(P(c + 1.42), b, -5, top);
       } else world.seg(a, b, -5, top);
     }
-    if (!opt.far && opt.kind !== 'plaster') facadeDetails(B, w, M, rng(Math.round(a[0] * 31 + b[1] * 17)), opt);
+    if (!opt.far && !Q.low && opt.kind !== 'plaster') {
+      facadeDetails(B, w, M, rng(Math.round(a[0] * 31 + b[1] * 17)), opt);
+    }
     for (const y of w.bays) if (y.st) addPorch(w.at, y.s + 1.5, y.st.main, opt.style?.porch);
     return w;
   };
@@ -156,7 +159,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
       const ring = [a, b, K[j], K[j + 1]];
       homeRings.push(ring);
       world.surf(ring, roofY(fl));
-      roof(ring, LOOK.plinthH + fl * LOOK.floorH + 1.0, M, g, { vents: 3, r });
+      roof(ring, LOOK.plinthH + fl * LOOK.floorH + 1.0, M, tops, { vents: 3, r });
       const nx = -(b[1] - a[1]) / len(a, b), nz = (b[0] - a[0]) / len(a, b);
       hedges.push([[a[0] + nx * 1.5, a[1] + nz * 1.5], [b[0] + nx * 1.5, b[1] + nz * 1.5]]);
     }
@@ -264,17 +267,23 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
       arches.push([P(s0), P(s1), tn, style?.arch]);
     });
     B.next();
-    roof(ring, LOOK.plinthH + floors * LOOK.floorH + 1.0, M, g, { vents: flat ? Math.round(ring.length / 2) : 1, r });
+    roof(ring, LOOK.plinthH + floors * LOOK.floorH + 1.0, M, tops, {
+      vents: flat ? Math.round(ring.length / 2) : 1,
+      r,
+    });
   }
   for (const p of porches) {
     const key = p.main ? 'main' : p.col || '';
     B.add('porch:' + key, () => ({
       geo: key === 'main' ? porch[1] : key ? porchGeo(false, key) : porch[0],
+      far: porchGeo(key === 'main', key === 'main' ? undefined : key || undefined, true),
+      swap: 45,
       mat: M.prop,
       cast: true,
       receive: true,
     }), p.m);
   }
+  roofs(scene, tops, M);
   const facades = B.build(scene);
   await breath(18);
   const stair = buildStairwell(scene, world, T, mainAt.m, HOME.floors[HOME.mainEntrance - 1], flatBays[0].e - 1.15),

@@ -33,7 +33,7 @@ function clear(lamps, cars, G, world) {
 }
 
 export async function placeSmall(
-  { D, G, M, autos, backs, benches, breath, drive, lowFences, porches, r, scene, shops, touch, world },
+  { D, G, M, autos, backs, benches, breath, drive, lowFences, porches, r, scene, shops, lite, world },
 ) {
   const lamps = [];
   drive.forEach((d, i) => {
@@ -59,7 +59,7 @@ export async function placeSmall(
   for (const b of D.benches) if (Math.hypot(...b) < 200) benches.push({ x: b[0], z: b[1], a: r() * 6 });
   const bins = D.bins.map((b) => [b[0], b[1], 0.4]);
   await breath(52);
-  const real = buildReal({ scene, M, world, G, touch });
+  const real = buildReal({ scene, M, world, G, lite });
   porches.filter((p) => !p.col && new THREE.Vector3().setFromMatrixPosition(p.m).length() < 75).forEach((p) => {
     const v = new THREE.Vector3(-1.75, 0, 7.4).applyMatrix4(p.m),
       q = new THREE.Vector3(-0.78, 0, 2.72).applyMatrix4(p.m),

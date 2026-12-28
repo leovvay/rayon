@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { EXTRA } from '../core/config.js';
+import { chunks, lean, reach } from '../render/geometry.js';
 
 // То, что стоит во дворе на самом деле: сверено по панораме 2026 года, нарисовано заново от руки.
 const RED = '#b23a22', ORG = '#d8622a', BLU = '#2c4f9a', YEL = '#d9b32e', GRN = '#3f7a4a';
@@ -15,7 +16,7 @@ export const REAL = {
   wall: [[-101.6, 104.4], [-107.5, 100.6], [-114, 97.6]], // подпорная стенка у лестницы к арке
 };
 
-export function buildReal({ scene, M, world, G, touch }) {
+export function buildReal({ scene, M, world, G, lite }) {
   const L = [],
     C = [],
     r = rng(2026),
@@ -326,10 +327,11 @@ export function buildReal({ scene, M, world, G, touch }) {
   };
   for (const [A, m] of [[L, M.prop], [C, M.bare]]) {
     A.flushTo = () => {
-      if (!A.length) return;
-      const q = new THREE.Mesh(merge(A), m);
-      q.castShadow = q.receiveShadow = true;
-      scene.add(q);
+      for (const { geo } of chunks(A, { cell: 110 })) {
+        const q = reach(new THREE.Mesh(lean(geo), m), 180);
+        q.castShadow = q.receiveShadow = true;
+        scene.add(q);
+      }
     };
   }
   // задняя сторона жёлтого дома: высокие крыльца магазинчиков и ограждение вдоль газона

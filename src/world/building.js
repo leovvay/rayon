@@ -2,8 +2,12 @@ import * as THREE from 'three';
 import { inside } from './collision.js';
 import { HOME, LOOK } from '../core/config.js';
 import { box, lerp, merge, paint, rng, rod } from '../core/utils.js';
+import { Q } from '../core/quality.js';
+import { chunks, lean } from '../render/geometry.js';
 
 const FH = LOOK.floorH, PL = LOOK.plinthH;
+// плоский фасад для самого слабого железа: стекло лежит на стене, рамы дорисовывает шейдер стекла
+const FLAT = Q.low, GZ = FLAT ? 0.012 : -0.13;
 // тип секции: ширина и проёмы [x0,y0,x1,y1]
 const mid = (w, ow, y, h) => [(w - ow) / 2, y, (w + ow) / 2, y + h];
 const BAY = {
@@ -15,9 +19,10 @@ const BAY = {
   log: { w: 3.4, o: [] },
 };
 
-// панель с проёмами и откосами
-function panelGeo(w, h, opens, reveal = 0.17) {
-  const P = [], N = [], A = [], R = [];
+// панель с проёмами и откосами. flat: проёмы не вырезаем, окно ляжет поверх плоской стены
+// (самое слабое железо: два треугольника на панель вместо двадцати четырёх)
+function panelGeo(w, h, opens, reveal = 0.17, flat = false) {
+  const P = [], N = [], A = [], R = [], cut = flat ? [] : opens;
   const quad = (a, b, c, d, n, rev) => {
     for (const p of [a, b, c, a, c, d]) {
       P.push(...p);
@@ -26,16 +31,16 @@ function panelGeo(w, h, opens, reveal = 0.17) {
       R.push(rev);
     }
   };
-  const xs = [...new Set([0, w, ...opens.flatMap((o) => [o[0], o[2]])])].sort((a, b) => a - b);
-  const ys = [...new Set([0, h, ...opens.flatMap((o) => [o[1], o[3]])])].sort((a, b) => a - b);
+  const xs = [...new Set([0, w, ...cut.flatMap((o) => [o[0], o[2]])])].sort((a, b) => a - b);
+  const ys = [...new Set([0, h, ...cut.flatMap((o) => [o[1], o[3]])])].sort((a, b) => a - b);
   for (let i = 0; i < xs.length - 1; i++) {
     for (let j = 0; j < ys.length - 1; j++) {
       const cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2;
-      if (opens.some((o) => cx > o[0] && cx < o[2] && cy > o[1] && cy < o[3])) continue;
+      if (cut.some((o) => cx > o[0] && cx < o[2] && cy > o[1] && cy < o[3])) continue;
       quad([xs[i], ys[j], 0], [xs[i + 1], ys[j], 0], [xs[i + 1], ys[j + 1], 0], [xs[i], ys[j + 1], 0], [0, 0, 1], 0);
     }
   }
-  for (const [a, b, c, d] of opens) {
+  for (const [a, b, c, d] of cut) {
     const z = -reveal;
     quad([a, b, z], [c, b, z], [c, b, 0], [a, b, 0], [0, 1, 0], 1);
     quad([a, d, 0], [c, d, 0], [c, d, z], [a, d, z], [0, -1, 0], 1);
@@ -155,6 +160,17 @@ function loggiaBase(ribbed) {
   }
   return merge(L);
 }
+// та же лоджия издали: рёбер, ромбов и филёнок уже не разглядеть, экран гладкий
+function loggiaFar(ribbed) {
+  const L = [
+    box(LW, 0.16, LD, LW / 2, 0.08, LD / 2, '#b7b4ae'),
+    box(0.1, FH, LD, 0.05, FH / 2, LD / 2, '#b9b5ad'),
+    box(0.1, FH, LD, LW - 0.05, FH / 2, LD / 2, '#b9b5ad'),
+    box(LW - 0.1, 0.92, 0.1, LW / 2, 0.62, LD - 0.015, '#ffffff'),
+  ];
+  if (ribbed !== 1) L.push(box(LW, 0.06, 0.14, LW / 2, 1.09, LD - 0.01, '#cfccc6'));
+  return merge(L);
+}
 function loggiaGlaze(kind) {
   const c = '#ffffff',
     z = LD - 0.05,
@@ -176,19 +192,20 @@ export function makeKit(M) {
   const kit = { panel: {}, frame: {}, frameOld: {}, glass: {}, sill: {} };
   for (const k in BAY) {
     const b = BAY[k];
-    kit.panel[k] = panelGeo(b.w, FH, b.o);
+    kit.panel[k] = panelGeo(b.w, FH, b.o, 0.17, FLAT);
     if (!b.o.length) continue;
     kit.frame[k] = merge(b.o.map((o) => frameGeo(o, b.cols, false)));
     kit.frameOld[k] = merge(b.o.map((o) => frameGeo(o, b.cols, true)));
     kit.sill[k] = merge(b.o.map(sillGeo));
-    kit.glass[k] = quadGeo(b.o[0], -0.13);
-    if (b.o[1]) kit.glass[k + 'b'] = quadGeo(b.o[1], -0.13);
+    kit.glass[k] = quadGeo(b.o[0], GZ);
+    if (b.o[1]) kit.glass[k + 'b'] = quadGeo(b.o[1], GZ);
   }
-  kit.stairTop = panelGeo(3, 1.4, [[0.72, 0.65, 2.28, 1.21]]);
+  kit.stairTop = panelGeo(3, 1.4, [[0.72, 0.65, 2.28, 1.21]], 0.17, FLAT);
   kit.door = panelGeo(3, PL + 1.4, [[0.75, 0.16, 2.25, 2.34]], 0.3);
   kit.plinth = panelGeo(3.2, PL, []);
   kit.para = panelGeo(3.2, 1.0, []);
   kit.logBase = [0, 1, 2].map(loggiaBase);
+  kit.logFar = [0, 1, 2].map(loggiaFar);
   kit.ribs = ribGeo(FH);
   kit.ribsP = ribGeo(1.0);
   kit.ribsD = ribGeo(PL + 0.02);
@@ -203,7 +220,7 @@ export function makeKit(M) {
     q.translate(s ? LW - 0.02 : 0.02, 1.93, LD / 2);
     lg.push(q);
   }
-  kit.logGlass = lg;
+  kit.logGlass = merge(lg); // перед и два бока одной сеткой: это один вызов отрисовки вместо трёх
   kit.ac = merge([box(0.8, 0.55, 0.3, 0, 0, 0.2, '#c8c8c4'), box(0.42, 0.42, 0.02, -0.12, 0, 0.36, '#55585a')]);
   kit.dish = (() => {
     const g = paint(new THREE.SphereGeometry(0.42, 14, 6, 0, 6.3, 0, 0.75), '#c9c9c5');
@@ -261,7 +278,8 @@ export function wall(B, { kit, M }, a, b, opt) {
       new THREE.Color(1 + r.range(-0.015, 0.015), 1, 1 + r.range(-0.03, 0.02)),
     );
   };
-  const F = '|' + kind + (far ? 'f' : '') + (soft ? 's' : '');
+  // дальние дома кладём в те же пачки, что и ближние: сетка и материал у них одни, а вызовов отрисовки вдвое меньше
+  const F = '|' + kind + (soft ? 's' : '');
 
   // раскладка секций
   const bays = [];
@@ -351,7 +369,7 @@ export function wall(B, { kit, M }, a, b, opt) {
         B.add('door' + F, () => ({ geo: kit.door, mat }), at(s, base), vary(tint));
         B.add('stairTop' + F, () => ({ geo: kit.stairTop, mat }), at(s, base + PL + 1.4), vary(tint));
         if (!bay.st.main) B.add('glS1' + F, () => ({ geo: kit.glass.stairb, mat: M.glass }), m, null, 11);
-        if (!far) {
+        if (!far && !FLAT) {
           B.add('frS1', () => ({ geo: frameGeo(BAY.stair.o[1], 1, false), mat: M.bare, lod: 75 }), m, C.set('#8b8a85'));
         }
         continue;
@@ -364,14 +382,21 @@ export function wall(B, { kit, M }, a, b, opt) {
         const rib = st ? st.rib : r() < 0.45 ? 1 : 0, gz = Math.floor(r() * 3);
         B.add(
           'lb' + rib,
-          () => ({ geo: kit.logBase[rib], mat: M.concrete, lod: 260 }),
+          () => ({
+            geo: kit.logBase[rib],
+            far: kit.logFar[rib],
+            swap: [70, 100, 110][rib],
+            mat: M.concrete,
+            lod: 260,
+            keep: true,
+          }),
           m,
           vary(r.pick(st?.screen || SCREEN), st ? 0.025 : 0.06),
         );
         if (r() > 0.06) {
           const tile = 12 + Math.floor(r() * 4), wood = gz === 1 || r() < 0.25;
-          kit.logGlass.forEach((g, i) => B.add('lgl' + i, () => ({ geo: g, mat: M.glass }), m, null, tile));
-          if (!far) {
+          B.add('lgl', () => ({ geo: kit.logGlass, mat: M.glass }), m, null, tile);
+          if (!far && !FLAT) {
             B.add(
               'lg' + gz,
               () => ({ geo: kit.logGlaze[gz], mat: M.bare, lod: 75 }),
@@ -401,11 +426,11 @@ export function wall(B, { kit, M }, a, b, opt) {
       const tile = k === 'stair' ? 11 : isHero ? 10 : r() < 0.035 ? 8 + Math.floor(r() * 2) : Math.floor(r() * 8);
       const skip = k === 'stair' && bay.st.main;
       if (!skip) {
-        const fr = far && k !== 'stair';
+        const fr = (far || FLAT) && k !== 'stair';
         B.add('g' + k + (fr ? 'F' : ''), () => ({ geo: kit.glass[k], mat: fr ? M.glassFar : M.glass }), m, null, tile);
         if (k === 'stair') B.add('gsb', () => ({ geo: kit.glass.stairb, mat: M.glass }), m, null, 11);
       }
-      if (far) continue;
+      if (far || FLAT) continue;
       const old = r() < LOOK.oldWindowShare && !isHero;
       B.add(
         (old ? 'fo' : 'f') + k,
@@ -445,6 +470,7 @@ export function simplify(ring) { // убрать точки на прямой
   });
 }
 
+// group: куда положить крышу. Массив: крыши копятся и потом склеиваются кусками по местности (roofs)
 export function roof(ring, y, M, group, { vents = 0, r, edge = '#6e6f70' }) {
   const sh = new THREE.Shape(ring.map((p) => new THREE.Vector2(p[0], -p[1])));
   const top = paint(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, y - 0.12, 0), '#77787a');
@@ -473,13 +499,27 @@ export function roof(ring, y, M, group, { vents = 0, r, edge = '#6e6f70' }) {
       );
     }
   }
+  if (Array.isArray(group)) {
+    group.push(merge(L));
+    return;
+  }
   const m = new THREE.Mesh(merge(L), M.concrete);
   m.castShadow = true;
   group.add(m);
 }
+// крыши всего района: вместо сетки на дом несколько крупных кусков
+export function roofs(scene, list, M) {
+  for (const { geo } of chunks(list, { cell: 150 })) {
+    const m = new THREE.Mesh(lean(geo), M.concrete);
+    m.castShadow = true;
+    m.matrixAutoUpdate = false;
+    scene.add(m);
+  }
+}
 
 // крыльцо: стены, козырёк из профлиста, ступени. Локально: x вдоль фасада, z наружу
-export function porchGeo(mainOpen, col) {
+// far: то же крыльцо для дали, без волны профлиста и прутьев решётки
+export function porchGeo(mainOpen, col, far = false) {
   const pk = col || LOOK.canopy, wl = col ? '#a5a39e' : LOOK.porch, solid = [], W = 4.1, D = 2.3, y = 2.62;
   if (!col) { // слева мусорокамера со своей дверью, вход правее, за столбом
     const st = '#3c4146', x0 = -1.92, x1 = -0.72;
@@ -499,8 +539,10 @@ export function porchGeo(mainOpen, col) {
       box(1.1, 0.06, 0.08, -1.32, 2.25, D - 0.05, '#2c3034'),
     );
     const gx = W / 2 - 0.12, g = '#17191b';
-    for (let i = 0; i < 9; i++) solid.push(box(0.025, 2.5, 0.025, gx, 1.36, 0.12 + (i * (D - 0.4)) / 8, g));
-    for (const h of [0.35, 0.95, 1.55, 2.15, 2.55]) {
+    for (let i = 0; i < 9; i += far ? 4 : 1) {
+      solid.push(box(0.025, 2.5, 0.025, gx, 1.36, 0.12 + (i * (D - 0.4)) / 8, g));
+    }
+    for (const h of far ? [0.35, 2.55] : [0.35, 0.95, 1.55, 2.15, 2.55]) {
       solid.push(box(0.025, 0.03, D - 0.36, gx, h, 0.1 + (D - 0.4) / 2, g)); // чёрная решётка справа
     }
   } else {solid.push(
@@ -509,7 +551,11 @@ export function porchGeo(mainOpen, col) {
     );}
   solid.push(box(W, 0.14, D + 0.1, 0, y + 0.05, D / 2, '#8d8a86'));
   const n = 58, H = 0.3, hy = y - 0.03 + H / 2; // профлист по кромке
-  for (let i = 0; i < n; i++) {
+  if (far) {
+    solid.push(box(W + 0.1, H, 0.05, -0.05, hy, D + 0.075, pk));
+    for (const sx of [-1, 1]) solid.push(box(0.05, H, D, sx * (W / 2 + 0.025), hy, D / 2, pk));
+  }
+  for (let i = 0; i < n && !far; i++) {
     solid.push(
       box(
         (W + 0.1) / n * 0.62,
@@ -524,7 +570,7 @@ export function porchGeo(mainOpen, col) {
   }
   const sn = Math.round(n * D / W);
   for (const sx of [-1, 1]) {
-    for (let i = 0; i < sn; i++) {
+    for (let i = 0; i < sn && !far; i++) {
       solid.push(
         box(0.05, H, (D / sn) * 0.62, sx * (W / 2 + 0.04 - (i % 2) * 0.035), hy, (D * (i + 0.5)) / sn, pk),
       );

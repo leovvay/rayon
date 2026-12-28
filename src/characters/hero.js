@@ -1,4 +1,6 @@
 import { CHOP, GUN } from '../gameplay/arsenal.js';
+import { Q } from '../core/quality.js';
+import { slow } from '../core/bits.js';
 import * as THREE from 'three';
 import { box, canvas, clamp, lerp, loft, merge, normalTex, paint, rng, smooth, tex, tileNoise } from '../core/utils.js';
 import { headParts } from './heads.js';
@@ -69,7 +71,7 @@ const memo = (f, m = new Map()) => (...a) => {
   if (!m.has(k)) m.set(k, f(...a));
   return m.get(k);
 };
-const LITE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
+const LITE = Q.lite,
   V3 = (x, y, z) => new THREE.Vector3(x, y, z),
   BALD = FACES.findIndex((f) => f.seed === 31);
 const AO = {
@@ -78,8 +80,8 @@ const AO = {
     Math.min(y > 0.8 ? hoodie(x, y, z) : 1, y < 1.05 ? pants(x, y, z) : 1, Math.hypot(x, (y - 1.72) * 0.75, z) - 0.088),
 };
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
-// форма лепится один раз и потом общая для всех персонажей
-export const parts = memo(() => {
+// форма лепится один раз и потом общая для всех персонажей; лепить её может фоновый поток (core/remote.js)
+export const parts = slow(() => {
   const h = LITE ? 0.0165 : 0.011,
     skinC = (x, y, z, k) => {
       const w = noiseless(x, y, z);
@@ -115,7 +117,7 @@ export const parts = memo(() => {
       ao: { r: [[0.012, 0.4], [0.03, 0.25]], f: cuff },
     }),
   };
-});
+}, 'heroParts');
 // широкий хват: бутылка, цевьё
 const wide1 = memo((s) => {
   const f = fist(s, true);
@@ -264,7 +266,7 @@ const maskGeo = memo(() => {
 });
 // винил снят с фото самой маски; рельеф складок и строчек считаем из неё же
 const vinylM = memo(() => {
-  const S = LITE ? 512 : 1024, [c, g] = canvas(S);
+  const S = LITE ? 512 : 1024, [c, g] = canvas(S, S, true);
   g.fillStyle = '#49562a';
   g.fillRect(0, 0, S, S);
   g.clearRect(0, 0, 1, 1);
@@ -508,7 +510,56 @@ const cordGeo = memo(() => { // шнурки капюшона лежат на г
   return merge(L);
 });
 
-// всё тяжёлое для этого вида заранее и кусочками, потом makeHero собирает готовое
+// Своя голова персонажа: что нарисовать на листе лица (personMaterial). null: голова целиком под маской или тканью
+function ownHead(look) {
+  const hatK = HATS[look[13]][2],
+    base = hatK && HATBASE(hatK),
+    HD = hatK ? ['', { hat: base }] : HEADS[look[0]],
+    hc = HOODS[look[1]][1],
+    hatC = HATC[look[10]][1],
+    tn = look[4],
+    fid = FACE[look[3]];
+  if (base === 'bala' || HD[1]?.hat === 'balaclava') return null;
+  const o = {
+    face: HD[1]
+      ? faceFor(fid, { skin: SKIN[tn][1], hair: HAIR[look[5]][1], beard: look[6], cut: look[7] })
+      : faceFor(BALD, { skin: SKIN[tn][1] }),
+    k: 'wool',
+    coat: '#333333',
+    leg: '#222222',
+    shoe: '#111111',
+    hat: 'bald',
+    hc: '#222222',
+    w: 1,
+    h: 1,
+    nog: 1,
+    ...HD[1],
+    ...(HD[1]?.hat === 'hood' ? { hc: hc || '#5b5038' } : HD[1] && hatC && !hatK ? { hc: hatC } : {}),
+  };
+  if (o.hat === 'none' || o.hat === 'bald') o.hc = '#222222';
+  if (o.hat === 'hood') {
+    o.hat = 'bald';
+    o.hc = '#222222';
+  }
+  return o;
+}
+// Всё тяжёлое для этого вида заранее и кусочками, потом makeHero собирает готовое.
+// Сначала всё разом заказываем фоновым потокам (core/remote.js): это orderHero, её можно позвать и заранее.
+// Потом ждём ответов: считается на других ядрах.
+export function orderHero(src) {
+  const look = cleanLook(src),
+    hk = look[12] ? TEES[look[12]][2] : HOODS[look[1]][2],
+    pk = PANTS[look[2]][2],
+    shoe = SHOES[look[11]]?.[3],
+    face = ownHead(look);
+  parts.want();
+  if (!hk) hoodieTex.want(!!HOODS[look[1]][1], LITE);
+  if (!pk) pantsTex.want(!!PANTS[look[2]][1], LITE);
+  if (shoe) shoeOf.want(shoe);
+  if (hk) coatGeo.want(hk);
+  if (pk) legGeo.want(pk);
+  if (face) personMaterial.want(face, false, false, true);
+}
 export function* warmHero(src) {
   const look = cleanLook(src),
     hatK = HATS[look[13]][2],
@@ -517,10 +568,20 @@ export function* warmHero(src) {
     pk = PANTS[look[2]][2],
     shoe = SHOES[look[11]]?.[3],
     bd = look[9] - 3,
-    G = parts();
-  if (!hk) topMat(HOODS[look[1]][1]);
+    face = ownHead(look);
+  orderHero(src);
+  const G = yield* parts.steps();
+  if (!hk) {
+    yield* hoodieTex.steps(!!HOODS[look[1]][1], LITE);
+    topMat(HOODS[look[1]][1]);
+  }
   yield;
-  if (!pk) legMat(PANTS[look[2]][1]);
+  if (!pk) {
+    yield* pantsTex.steps(!!PANTS[look[2]][1], LITE);
+    legMat(PANTS[look[2]][1]);
+  }
+  yield;
+  if (face) yield* personMaterial.steps(face, false, false, true);
   yield;
   if (shoe) yield* shoeOf.steps(shoe);
   shoeGeo(look[11]);
@@ -644,27 +705,8 @@ export function makeHero(T, src = null) {
   if (base === 'bala') { /* голова целиком под тканью */ }
   else if (HD[1]?.hat === 'balaclava') mesh(balaGeo(hatC || '#17181a'), balaM(), head);
   else {
-    const o = {
-      face: HD[1]
-        ? faceFor(fid, { skin: SKIN[tn][1], hair: HAIR[look[5]][1], beard: look[6], cut: look[7] })
-        : faceFor(BALD, { skin: SKIN[tn][1] }),
-      k: 'wool',
-      coat: '#333333',
-      leg: '#222222',
-      shoe: '#111111',
-      hat: 'bald',
-      hc: '#222222',
-      w: 1,
-      h: 1,
-      nog: 1,
-      ...hd,
-    };
-    if (o.hat === 'none' || o.hat === 'bald') o.hc = '#222222';
-    if (o.hat === 'hood') {
-      o.hat = 'bald';
-      o.hc = '#222222';
-      mesh(upGeo(), hk ? gear(hk, 'up') : upMat(hc), head);
-    }
+    const o = ownHead(look);
+    if (hd.hat === 'hood') mesh(upGeo(), hk ? gear(hk, 'up') : upMat(hc), head);
     own = personMaterial(o, false, false, true);
     const hm = mesh(headOf(o.face, o.hat, long ? 2 : 0), own, head);
     if (HD[1] && hd.hat !== 'hood') hm.position.y = -0.03;

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { S } from '../core/seasons.js';
 import { LOOK, MOOD } from '../core/config.js';
 import { N } from '../world/daytime.js';
+import { FLAT } from './flat-shading.js';
+import { flavor } from '../world/terrain.js';
 
 // туман плотнее к верхним этажам: «низкое небо»
 THREE.ShaderChunk.fog_vertex = `
@@ -30,13 +32,25 @@ function patch(mat, uniforms, { vhead = '', vtail = '', fhead = '', color = '', 
     Object.assign(s.uniforms, uniforms, { uWin: S.win });
     s.vertexShader = VHEAD + vhead + '\n' +
       s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>' + VTAIL + vtail);
+    // простой свет: мелкий рельеф поверхности не считаем, это лишнее чтение картинки на каждую точку
     s.fragmentShader = FHEAD + fhead + '\n' + s.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + color)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + rough)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + normal);
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (FLAT ? '' : normal));
   };
   mat.customProgramCacheKey = () => key;
   return mat;
+}
+
+// Общие материалы двора носят и сетки, принимающие тени, и нет. Вторым даём свою копию (см. flavor в world/terrain.js),
+// иначе на каждой смене three.js заново собирает описание шейдера.
+export function splitShared(scene, M) {
+  const shared = new Set([M.prop, M.bare, M.concrete, M.wood, M.brick]);
+  scene.traverse((o) => {
+    if (o.isMesh && !o.isInstancedMesh && !o.receiveShadow && shared.has(o.material)) {
+      o.material = flavor(o.material, 'dry');
+    }
+  });
 }
 
 export function makeMaterials(T) {

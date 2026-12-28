@@ -1,5 +1,6 @@
 // Расставляем машины: у подъезда, на стоянках, у гаражей. Списки машин лежат в core/config.js.
 import { EXTRA } from '../core/config.js';
+import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { canvas, rng, tex } from '../core/utils.js';
 import { inside } from './collision.js';
@@ -7,7 +8,7 @@ import { makeAutos } from '../vehicles/cars.js';
 import { makeFx } from '../gameplay/shards.js';
 import { rigid } from './terrain.js';
 
-export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, touch, world }) {
+export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, lite, world }) {
   const r = rng(1234);
   let carP = { x: 14, z: -33, a: 1.2 };
   if (mainAt && drive.length) {
@@ -148,7 +149,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
   // поток на большой улице; номера в списке у всех одинаковые, поэтому и на телефоне их столько же
   for (let i = 0; i < 9; i++) {
     const o = {
-      type: ['sedan', 'taxi', 'geely', touch ? 'van' : 'buhg', 'lada', 'taxi', 'pickup', 'hatch', 'cargo'][i],
+      type: ['sedan', 'taxi', 'geely', lite ? 'van' : 'buhg', 'lada', 'taxi', 'pickup', 'hatch', 'cargo'][i],
       color: [1, 5].includes(i) ? '#f2b807' : HUES[(i * 5 + 1) % HUES.length],
     };
     list.push({ x: 5000 + i * 9, z: 5100, a: 0, y: 0, dirt: 0.6, snow: 0.3, flow: true, ...o });
@@ -163,13 +164,13 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       ['quiet', 'sedan', '#08090b'],
       ['army', 'buhv', army],
       ['tigr', 'tigr', army],
-      ...(touch ? [] : [['uaz', 'uaz', '#f1f5fb']]),
+      ...(lite ? [] : [['uaz', 'uaz', '#f1f5fb']]),
     ];
   LAW.forEach(([kit, type, color], i) =>
     list.push({ x: 5000, z: 5030 + i * 9, a: 0, y: 0, type, color, tag: 'patrol', kit, dirt: 0.15, snow: 0.35 })
   );
   const fx = makeFx(scene, world),
-    autos = makeAutos({ scene, world, fx, list, thaw: (...a) => G.thaw(...a), near: touch ? 7 : 12 }),
+    autos = makeAutos({ scene, world, fx, list, thaw: (...a) => G.thaw(...a), near: Q.by(12, 7, 6, 5) }),
     blackCar = autos.cars[0];
   autos.cars.forEach((o) => {
     if (o.tag === 'audi') o.name = 'Audi';

@@ -1,4 +1,5 @@
-import { indexed } from '../render/geometry.js';
+import { indexed, lean } from '../render/geometry.js';
+import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
@@ -111,7 +112,7 @@ function facades(size) {
     g.fillRect(x + 90 * k, y + 78 * k, 3 * k, 170 * k);
   };
   for (let L = 0; L < 6; L++) {
-    const [c, g] = canvas(size);
+    const [c, g] = canvas(size, size, true);
     g.fillStyle = ['#c9c6bf', '#c8bfae', '#cfc8b8', '#b9bdbf', '#cdc3b2', '#a5a6a4'][L];
     g.fillRect(0, 0, size, size);
     if (L === 1 || L === 4) {
@@ -213,7 +214,7 @@ function facades(size) {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
+  t.anisotropy = Math.min(8, Q.aniso);
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.ClampToEdgeWrapping;
   t.needsUpdate = true;
@@ -232,7 +233,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   const gw = Math.round(W2 / 2),
     gh = Math.round(H2 / 2),
     layer = (draw) => {
-      const [c, g] = canvas(gw, gh);
+      const [c, g] = canvas(gw, gh, true);
       g.fillStyle = '#000';
       g.fillRect(0, 0, gw, gh);
       g.lineCap = g.lineJoin = 'round';
@@ -261,7 +262,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       c.width = c.height = 0;
       return data;
     };
-  const m1 = layer((d) => {
+  let m1 = layer((d) => {
     for (const b of B) {
       d.fill(b.p, '#f00');
       d.line([...b.p, b.p[0]], 5, '#f00');
@@ -521,7 +522,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       for (let j = 2; j < p.length; j++) b.I.push(i, i + j - 1, i + j);
     };
   // листы рисуем сразу: по ним видно, где балконы застеклены
-  const facadeMap = facades(lite ? 512 : 1024),
+  const facadeMap = facades(lite ? Q.by(512, 512, 512, 256) : 1024),
     loggia = facadeMap.userData.loggia,
     extra = cityDetails(scene, lite),
     doors = [];
@@ -761,7 +762,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     const x = AREA.x0 + (Math.floor(k / 100) + 0.5) * CELL,
       z = AREA.z0 + ((k % 100) + 0.5) * CELL,
       one = (g, m) => {
-        const o = new THREE.Mesh(g, m);
+        const o = new THREE.Mesh(lean(g), m);
         g.computeBoundingSphere();
         o.matrixAutoUpdate = false;
         o.updateMatrix();
@@ -960,6 +961,17 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     world.surfs.push(...near.surfs);
     world.circles.push(...near.circles);
   }
+  // после расстановки от карты нужны только дороги и тротуары: два числа на клетку вместо четырёх, 7 МБ → 3.7
+  const ways = new Uint8Array(gw * gh * 2);
+  for (let i = 0; i < gw * gh; i++) {
+    ways[i * 2] = m1[i * 4 + 1];
+    ways[i * 2 + 1] = m1[i * 4 + 2];
+  }
+  m1 = null;
+  const way = (x, z, ch) => {
+    const i = Math.floor((x - AREA.x0) / 2), j = Math.floor((z - AREA.z0) / 2);
+    return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : ways[(j * gw + i) * 2 + ch] / 255;
+  };
   let n = 0;
   return {
     area: AREA,
@@ -973,8 +985,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     extra,
     parts,
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
-    roadAt: (x, z) => at(m1, x, z, 1) / 255,
-    walkAt: (x, z) => at(m1, x, z, 2) / 255,
+    roadAt: (x, z) => way(x, z, 0),
+    walkAt: (x, z) => way(x, z, 1),
     wet: (x, z) => A.water.some((p) => inside(x, z, p)),
     clamp(p) {
       p.x = clamp(p.x, AREA.x0 + 40, AREA.x1 - 40);

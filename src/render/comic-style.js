@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 
 // Рисовка «комикс» в духе Borderlands: жирный контур, штриховка чернилами в тенях, тени ступеньками, сочный цвет. Заодно легче: без отражений и мелкого рельефа.
 const pick = () => {
@@ -10,7 +11,10 @@ const pick = () => {
     return false;
   }
 };
-export const TOON = typeof location !== 'undefined' && pick();
+// контур рисуется по глубине кадра, а на самом слабом железе кадр идёт сразу на экран: там комикса нет
+// фоновому потоку (core/remote.js) рисовку сообщает страница: от неё зависит, нужны ли картам неровностей данные
+export const TOON = Q.given ? !!Q.given.toon : typeof location !== 'undefined' && !Q.direct && pick();
+Q.share.toon = TOON;
 export const setStyle = (v) => {
   try {
     localStorage.setItem('rayon.style', v);

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { drain } from '../core/bits.js';
+import { Q } from '../core/quality.js';
+import { drain, slow } from '../core/bits.js';
+import { ask, remote } from '../core/remote.js';
+import { paged } from '../render/paging.js';
 import { canvas, clamp, lerp, mini, rng, smooth, thin, tileNoise } from '../core/utils.js';
 
 // Тело чувака лепится как из глины: формула расстояния до поверхности, по ней сетка, складки и мягкие веса костей.
@@ -476,6 +479,7 @@ export const sneakerPart = (
 // ── сетка по формуле ──
 export const skinOf = (...a) => drain(skinSteps(...a));
 export function* skinSteps(f, lo, hi, h, { ao = null, col = null } = {}) {
+  h *= Q.mesh; // на слабом устройстве клетка крупнее: треугольников меньше в квадрате, лепить быстрее в кубе
   const n = [0, 1, 2].map((i) => Math.ceil((hi[i] - lo[i]) / h) + 1),
     [nx, ny, nz] = n,
     D = new Float32Array(nx * ny * nz),
@@ -625,7 +629,7 @@ export const pantsW = (X, y) => {
 // ── краска: рисуем по фото вещей, без самих фото ──
 // лист: верхняя половина перед, нижняя спина. В альфе высота ткани: швы, резинка, строчка
 export function sheet(W, H, xr, y1, yr) {
-  const [c, g] = canvas(W, H), [ch, h] = canvas(W, H);
+  const [c, g] = canvas(W, H, true), [ch, h] = canvas(W, H, true);
   h.fillStyle = 'rgb(128,128,128)';
   h.fillRect(0, 0, W, H);
   const kx = W / xr, ky = H / 2 / yr;
@@ -662,7 +666,8 @@ export function sheet(W, H, xr, y1, yr) {
       line(h, Q, 0.0018, 'rgb(170,170,170)', [0.003, 0.0016]);
     }
   };
-  const pack = () => {
+  // готовые точки листа: цвет и в альфе высота ткани. Их может нарисовать и фоновый поток (core/remote.js)
+  const pixels = () => {
     // getImageData уже даёт отдельный буфер. Высоту пишем прямо в его альфу.
     const a = g.getImageData(0, 0, W, H).data;
     c.width = c.height = 0;
@@ -670,21 +675,54 @@ export function sheet(W, H, xr, y1, yr) {
     ch.width = ch.height = 0;
     const o = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
     for (let i = 0; i < o.length; i += 4) o[i + 3] = b[i];
-    const t = new THREE.DataTexture(o, W, H);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.magFilter = THREE.LinearFilter;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = true;
-    t.anisotropy = 8;
-    t.needsUpdate = true;
-    return thin(t);
+    return { data: o, w: W, h: H };
   };
-  return { g, h, W, H, each, line, seam, pack };
+  return { g, h, W, H, each, line, seam, pixels };
+}
+// картинка ткани из точек листа
+export function sheetTex(px) {
+  const t = new THREE.DataTexture(px.data, px.w, px.h);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = Math.min(8, Q.aniso);
+  t.needsUpdate = true;
+  return thin(t);
+}
+// Картинка одежды, которую рисует paint(...) и отдаёт точками. tex(...) считает сразу, tex.steps(...) ждёт
+// фоновый поток, tex.want(...) заказывает заранее. name: под этим именем рисунок знает поток.
+// page: у каждого прохожего своя такая картинка. Тогда paint получает последним аргументом «рисуй лёгкую копию»,
+// и картинка сначала лёгкая, а полная подкачивается, когда вещь рисуют вблизи (render/paging.js).
+export function sheetOf(paint, name, page = false) {
+  const pix = slow(paint, name),
+    made = new Map(),
+    low = () => (remote.on ? 1 : 0),
+    tex = (...a) => {
+      const k = a.join();
+      if (!made.has(k)) {
+        if (!page) made.set(k, sheetTex(pix.take(...a)));
+        else {
+          const l = low(), t = sheetTex(pix.take(...a, l));
+          if (l) paged(t, () => ask(name, [...a, 0]), () => pix.take(...a, 0));
+          made.set(k, t);
+        }
+      }
+      return made.get(k);
+    };
+  tex.steps = function* (...a) {
+    if (!made.has(a.join())) yield* (page ? pix.steps(...a, low()) : pix.steps(...a));
+    return tex(...a);
+  };
+  tex.want = (...a) => {
+    if (!made.has(a.join())) page ? pix.want(...a, low()) : pix.want(...a);
+  };
+  return tex;
 }
 function wash(S, pal, seed) { // разводы ручной покраски
   const Q = 512,
-    [c, g] = canvas(Q),
+    [c, g] = canvas(Q, Q, true),
     a = tileNoise(Q, 3, 6, seed, 0.56),
     b = tileNoise(Q, 5, 6, seed + 9, 0.6),
     e = tileNoise(Q, 9, 5, seed + 17, 0.6),
@@ -738,8 +776,11 @@ const memo = (f, m = new Map()) => (...a) => {
   if (!m.has(k)) m.set(k, f(...a));
   return m.get(k);
 };
-export const hoodieTex = memo((plain, lite) => {
-  const q = lite ? 1024 : 2048, S = sheet(q, q, 1.24, 1.6, 0.8), r = rng(5151), { g, h, line, seam, each } = S;
+export const hoodieTex = sheetOf((plain, lite) => {
+  const q = lite ? Q.by(1024, 1024, 512, 512) : 2048,
+    S = sheet(q, q, 1.24, 1.6, 0.8),
+    r = rng(5151),
+    { g, h, line, seam, each } = S;
   if (plain) {
     wash(S, { c: [[205, 205, 205], [186, 186, 186], [222, 222, 222], [174, 174, 174]], at: () => [0, 0, 0] }, 900);
   } else {wash(S, {
@@ -855,10 +896,13 @@ export const hoodieTex = memo((plain, lite) => {
       for (let i = 0; i < 5; i++) a.fillRect(0.169, 0.917 + i * 0.006, 0.006, 0.003);
     }, back);
   }
-  return S.pack();
-});
-export const pantsTex = memo((plain, lite) => {
-  const S = sheet(lite ? 512 : 1024, lite ? 1024 : 2048, 0.62, 1.1, 1.1), r = rng(6161), { line, seam, each } = S;
+  return S.pixels();
+}, 'hoodie');
+export const pantsTex = sheetOf((plain, lite) => {
+  const k = lite ? Q.by(1, 1, 2, 2) : 0.5, // во сколько раз лист мельче полного
+    S = sheet(1024 / k / 2, 2048 / k / 2, 0.62, 1.1, 1.1),
+    r = rng(6161),
+    { line, seam, each } = S;
   if (plain) {
     wash(S, { c: [[205, 205, 205], [186, 186, 186], [222, 222, 222], [170, 170, 170]], at: () => [0, 0, 0] }, 930);
   } else {wash(S, {
@@ -924,8 +968,8 @@ export const pantsTex = memo((plain, lite) => {
       seam([[0, 1.0], [0, 0.8]]);
     }, back);
   }
-  return S.pack();
-});
+  return S.pixels();
+}, 'pants');
 const weave = memo(() => {
   const S = 128, d = new Uint8Array(S * S * 4), n = tileNoise(S, 32, 2, 4711);
   for (let y = 0; y < S; y++) {

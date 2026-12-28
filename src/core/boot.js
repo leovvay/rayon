@@ -1,26 +1,15 @@
 // Загрузка: какое у человека устройство, проценты на экране и что делать, если игра упала на старте.
+import { Q } from './quality.js';
+import * as old from './polyfill.js'; // чего не хватает старым браузерам
+
+// страница ждёт этой отметки: если её нет, браузер не понял сам язык игры, и об этом надо сказать (см. src/index.html)
+globalThis.RAYON_UP = 1;
+
 export const $ = (id) => document.getElementById(id);
-export const touch = matchMedia('(pointer: coarse)').matches;
+export const touch = Q.touch;
 if (touch) document.body.classList.add('touch');
-// слабый телефон: старая модель по экрану, мало памяти, или в прошлый раз игра не догрузилась и вкладку закрыло. Хорошим телефонам качество не режем
-export const weak = touch && (() => {
-  let died = 0;
-  try {
-    died = +(localStorage.getItem('rayon.boot') || 0);
-    localStorage.setItem('rayon.boot', died + 1);
-  } catch { /* хранилища нет */ }
-  const a = Math.min(screen.width, screen.height),
-    b = Math.max(screen.width, screen.height),
-    ios = /iPhone|iPod/.test(navigator.userAgent),
-    old = ios && (b < 812 || (a === 414 && b === 896) || (a === 375 && b === 812)),
-    u = new URLSearchParams(location.search).get('lite');
-  let set = '';
-  try {
-    set = localStorage.getItem('rayon.quality') || '';
-  } catch { /* хранилища нет */ }
-  return u === '1' || set === 'lite' ||
-    (u !== '0' && set !== 'full' && (died > 0 || old || (navigator.deviceMemory || 8) <= 4));
-})();
+// слабое устройство: картинки меньше, тени проще. Как это решается, написано в core/quality.js
+export const weak = Q.weak;
 // двор собираем частями с короткими паузами: видно, сколько осталось, а телефон успевает освобождать память
 export const boot = { on: true };
 for (const k of ['keydown', 'mousedown', 'click', 'wheel', 'pointerdown', 'touchstart', 'touchend']) {
@@ -57,17 +46,28 @@ for (const k of ['keydown', 'mousedown', 'click', 'wheel', 'pointerdown', 'touch
   addEventListener('error', trip);
   addEventListener('unhandledrejection', trip);
 }
+let rested = 0;
 export const breath = (n, ms = 90) => {
   $('go').textContent = `собираю двор: ${n}%`;
+  boot.tidy?.(); // готовые картинки сразу на видеокарту, пока их холсты не накопились в памяти
   if (!touch) return document.hidden ? null : new Promise((q) => setTimeout(q, 0));
+  // только что уступали, работы с тех пор почти не было: ждать кадр ещё раз незачем
+  const worked = performance.now() - rested;
+  if (worked < 20) return null;
   // Оставляем браузеру время убрать временные холсты и отдать данные GPU.
   // На быстром устройстве продолжаем с кадром, в фоновой вкладке сработает таймер.
   return new Promise((done) => {
-    const id = setTimeout(done, ms);
-    const next = () => {
-      clearTimeout(id);
+    const end = () => {
+      rested = performance.now();
       done();
     };
-    requestAnimationFrame(weak ? () => requestAnimationFrame(next) : next);
+    const id = setTimeout(end, ms);
+    const next = () => {
+      clearTimeout(id);
+      end();
+    };
+    // слабому телефону после тяжёлого куска даём целый свободный кадр. После лёгкого хватает того, что кадр
+    // с новой цифрой нарисован: продолжаем сразу за ним, а не ждём следующего
+    requestAnimationFrame(weak ? () => (worked > 300 ? requestAnimationFrame(next) : setTimeout(next, 0)) : next);
   });
 };

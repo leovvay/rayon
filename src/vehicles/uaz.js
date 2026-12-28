@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { box, clamp, lerp, merge, paint, rod, smooth } from '../core/utils.js';
+import { box, canvas, clamp, lerp, merge, paint, rod, smooth } from '../core/utils.js';
+import { Q } from '../core/quality.js';
+
+const COARSE = Q.by(1, 1, 1.6, 2.2); // во сколько раз крупнее режем листы кузова
+// сколько отрезков на скруглённый угол и на фаску: у этих моделей сотни деталей со скруглениями,
+// и на слабом устройстве девять десятых их вершин всё равно сливаются при упрощении
+export const ROUND = Q.by(8, 8, 4, 3), BEVEL = Q.by(2, 2, 1, 1);
 
 // УАЗ Hunter по фото: белый, чёрные рамки дверей, окна с круглыми углами, штампованные диски, запаска на задней двери.
 // Панели вырезаны по чертежу и мелко разбиты, чтобы железо мялось. x вперёд, y вверх, +z направо.
@@ -41,6 +47,9 @@ export const hole = (s, ...L) => {
 };
 // режем длинные рёбра пополам: соседние треугольники режут общее ребро одинаково, щелей нет
 export function tess(g, L) {
+  // на слабом устройстве режем крупнее: модель потом всё равно упрощается, а лепится она втрое быстрее
+  // и не занимает по ходу двадцать мегабайт
+  L *= COARSE;
   const q = g.index ? g.toNonIndexed() : g, A = q.attributes.position.array, out = [], S = [];
   for (let i = 0; i < A.length; i += 9) {
     S.push([[A[i], A[i + 1], A[i + 2]], [A[i + 3], A[i + 4], A[i + 5]], [A[i + 6], A[i + 7], A[i + 8]]]);
@@ -109,8 +118,8 @@ export const slab = (s, depth, b, f, c, L = 0.13) =>
         bevelThickness: b,
         bevelSize: b,
         bevelOffset: -b,
-        bevelSegments: 2,
-        curveSegments: 8,
+        bevelSegments: BEVEL,
+        curveSegments: ROUND,
       }).translate(0, 0, b),
       L,
     ),
@@ -146,7 +155,9 @@ export const rbox = (w, h, d, x, y, z, c, r = 0.02) =>
 export function uazWheel(R = RAD, rim = '#bcc0c2') {
   const L = [],
     ring = (P, c, n = 40) =>
-      L.push(paint(new THREE.LatheGeometry(P.map((p) => new V2(...p)), n).rotateX(Math.PI / 2), c)),
+      L.push(
+        paint(new THREE.LatheGeometry(P.map((p) => new V2(...p)), Math.round(n * ROUND / 8)).rotateX(Math.PI / 2), c),
+      ),
     k = R / 0.375;
   ring(
     [
@@ -225,7 +236,7 @@ export function uazGeometry(o) {
       return L;
     };
   const pane = (id, s, f, c = '#fff') => {
-    const g = bend(tess(new THREE.ShapeGeometry(s, 8), 0.22), f, c);
+    const g = bend(tess(new THREE.ShapeGeometry(s, ROUND), 0.22), f, c);
     g.computeBoundingBox();
     panes.push({
       id,
@@ -477,10 +488,7 @@ export function uazGeometry(o) {
   );
   // буквы: рисуем на листе, снимаем строками. s: 1 правый борт, -1 левый
   const word = (t, h, xc, yc, s) => {
-    const c = document.createElement('canvas'), N = 56;
-    c.width = 460;
-    c.height = N;
-    const g = c.getContext('2d', { willReadFrequently: true });
+    const N = 56, g = canvas(460, N, true)[1];
     g.font = `600 ${N}px "Arial Narrow", Arial, sans-serif`;
     g.fillText(t, 2, N * 0.86);
     const d = g.getImageData(0, 0, 460, N).data, T = [], k = h / (N * 0.72), w = g.measureText(t).width;

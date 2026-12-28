@@ -48,6 +48,7 @@ export function buildTrails(scene, detail, G, D, mats, trees, blocked, small = f
     geo: new THREE.DodecahedronGeometry(1, 0),
     mat: new THREE.MeshStandardMaterial({ roughness: 0.95 }),
     receive: true,
+    lod: 70, // камень с кулак: дальше его не видно, а их сотни
   });
   for (const [x, z, s, a, k] of stones) {
     m.compose(at(x, G.height(x, z) - s * 0.05, z), q.setFromEuler(e.set(a, a * 1.7, 0)), at(s, s * 0.62, s * k));

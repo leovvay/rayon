@@ -19,17 +19,26 @@ export function smashList(world) {
     mark(kind, arr, i0, s0, o) {
       all.push({ kind, arr, i0, i1: arr.length, segs: world.segs.slice(s0), hp: KIND[kind].hp, ...o });
     },
-    // сетка готова: переводим номера частей в номера вершин
-    bake(arr, mesh) {
-      const at = [0];
-      for (const g of arr) at.push(at.at(-1) + g.attributes.position.count);
+    // детали одной вещи должны попасть в один кусок сетки: вся вещь идёт за своей первой деталью
+    glue(arr) {
+      const lead = new Int32Array(arr.length).fill(-1);
+      for (const e of all) if (e.arr === arr) lead.fill(e.i0, e.i0, e.i1);
+      return lead;
+    },
+    // кусок сетки готов: переводим номера частей в номера вершин. at: с какой вершины куска начинается деталь
+    bake(arr, mesh, at) {
       for (const e of all) {
-        if (e.arr !== arr) continue;
+        if (e.arr !== arr || !(e.i0 < e.i1 ? at.has(e.i0) : !e.mesh)) continue;
         e.mesh = mesh;
         e.cuts = [];
-        for (let i = e.i0; i <= e.i1; i++) e.cuts.push(at[i]);
-        delete e.arr;
+        for (let i = e.i0; i < e.i1; i++) e.cuts.push(at.get(i));
+        const last = e.i1 - 1;
+        e.cuts.push(e.i0 < e.i1 ? at.get(last) + arr[last].attributes.position.count : 0);
       }
+    },
+    // все куски готовы: исходные детали больше не держим
+    done(arr) {
+      for (const e of all) if (e.arr === arr) delete e.arr;
     },
   };
 }

@@ -1,8 +1,8 @@
 // Буханка (патруля и военная) и военный джип. Кузов: лист, обёрнутый вокруг скруглённой коробки,
 // с вырезами под окна и колёса. x вперёд, y вверх, +z направо.
 import * as THREE from 'three';
-import { box, lerp, merge, paint, rod, smooth } from '../core/utils.js';
-import { bend, flip, hole, poly, rbox, rect, slab, tess, uazWheel } from './uaz.js';
+import { box, canvas, lerp, merge, paint, rod, smooth } from '../core/utils.js';
+import { bend, flip, hole, poly, rbox, rect, ROUND, slab, tess, uazWheel } from './uaz.js';
 
 const V3 = THREE.Vector3, BK = '#141516';
 
@@ -88,7 +88,8 @@ function windows(L, w, { D, panes, gum = 0.03 }) {
     });
     const r = slab(hole(poly(big), small), 0.022, 0.006, (x, y, z) => w.at(x, y, z - 0.008), BK, 0.2);
     D.push(r, flip(r));
-    const g = bend(tess(new THREE.ShapeGeometry(poly(P), 8), 0.2), (x, y) => w.at(x, y, -0.008), '#fff'), l = flip(g);
+    const g = bend(tess(new THREE.ShapeGeometry(poly(P), ROUND), 0.2), (x, y) => w.at(x, y, -0.008), '#fff'),
+      l = flip(g);
     if (id === 'ws' || id === 'rs') (by[id] ||= []).push(g, l);
     else {
       (by[id + 'r'] ||= []).push(g);
@@ -113,10 +114,7 @@ const band = (w, a, b, y0, y1, c, D) => {
   D.push(g, flip(g));
 };
 export const letters = (t, h, xc, yc, z0, c, D, at) => {
-  const cv = document.createElement('canvas'), N = 56;
-  cv.width = 460;
-  cv.height = N;
-  const g = cv.getContext('2d', { willReadFrequently: true });
+  const N = 56, g = canvas(460, N, true)[1];
   g.font = `600 ${N}px "Arial Narrow", Arial, sans-serif`;
   g.fillText(t, 2, N * 0.86);
   const d = g.getImageData(0, 0, 460, N).data, k = h / (N * 0.72), w = g.measureText(t).width;

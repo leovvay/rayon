@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { clamp, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
 import { seg, skinOf, smin } from '../characters/body.js';
 import { rigid } from '../world/terrain.js';
 
 // Бездомные кошки и собаки: гуляют, сидят, удирают, дают себя погладить. Их можно пнуть, подстрелить, сбить, поднять и швырнуть.
-const LITE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
+const LITE = Q.lite,
   V = (x, y, z) => new THREE.Vector3(x, y, z),
   memo = (f, m = new Map()) => (...a) => {
     const k = a.join();

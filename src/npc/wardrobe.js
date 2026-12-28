@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { box, merge, rod } from '../core/utils.js';
 import { S } from '../core/seasons.js';
-import { later } from '../core/bits.js';
+import { later, together } from '../core/bits.js';
+import { remote } from '../core/remote.js';
+import { need } from '../render/paging.js';
+import { Q } from '../core/quality.js';
 import { makeHero, warmHero } from '../characters/hero.js';
 import { makePerson, personSteps } from '../characters/figure.js';
 
@@ -21,7 +24,8 @@ const satchel = (o) => {
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
 };
 
-export async function prepareWardrobe(all, lite, progress, cam) {
+// where(f): где человек окажется в начале игры, [x, z]
+export async function prepareWardrobe(all, lite, progress, cam, where) {
   // одежда по сезону: летом легко, в остальное время тепло; второй набор шьётся, когда понадобится
   const things = {
       phone: () => merge([box(0.012, 0.13, 0.066, 0, 0, 0, '#0d0e10')]),
@@ -68,22 +72,64 @@ export async function prepareWardrobe(all, lite, progress, cam) {
     f.grip = q.grip;
     f.hold3 = q.hold3;
   };
-  // Готовим сразу настоящие фигуры. Уступаем кадр после тяжёлой лепки,
-  // а уже знакомые костюмы можно надеть по нескольку за раз.
-  let start = performance.now();
-  for (let i = 0; i < all.length; i++) {
-    suit(all[i], true);
-    if (performance.now() - start > 12 || i === all.length - 1) {
-      await progress((i + 1) / all.length);
-      start = performance.now();
-    }
+  // К входу лепим только тех, кого видно с порога: лепка людей была самой долгой частью загрузки.
+  // Остальные появляются уже в игре, ближние раньше. Кого игра вводит сама (милиция, скорая), тех готовим сразу.
+  const NEAR = Q.by(60, 50, 40, 32) ** 2, wait = [];
+  // человек готов (или понадобился раньше очереди): ставим на место и одеваем
+  const arrive = (f, ready = null) => {
+    if (!f.late) return;
+    f.late = false;
+    Object.defineProperty(f, 'gone', { value: false, writable: true, enumerable: true, configurable: true });
+    f.g.position.y = f.y0;
+    if (f.c && f.stand) [f.c[0], f.c[1]] = [f.stand.x, f.stand.z];
+    suit(f, true, ready);
+  };
+  for (const f of all) {
+    // сидящих на лавках не откладываем: остальной код считает, что они есть всегда
+    if (f.gone || f.o.look || f.sit) continue;
+    const [x, z] = where(f);
+    f.far0 = (x - cam.x) ** 2 + (z - cam.z) ** 2;
+    if (f.far0 <= NEAR) continue;
+    f.late = true;
+    // пока человека нет, его нет нигде: ни под ногами (круг столкновений), ни среди «ближайших прохожих»
+    f.y0 = f.g.position.y;
+    f.g.position.y = -500;
+    if (f.c) f.c[0] = 1e6;
+    // Для остальной игры он «ушёл». Постовых милиция возвращает сама: тогда лепим сразу, не дожидаясь очереди.
+    let gone = true;
+    Object.defineProperty(f, 'gone', {
+      enumerable: true,
+      configurable: true,
+      get: () => gone,
+      set(v) {
+        gone = v;
+        if (!v) arrive(f);
+      },
+    });
+    wait.push(f);
   }
+  const first = all.filter((f) => !f.late);
+  // Готовим сразу настоящие фигуры, всех разом: сетки и листы ткани считают фоновые потоки (core/remote.js),
+  // каждый своего человека, а страница только собирает готовое. Без потоков то же самое идёт по очереди на месте.
+  for (const f of first) if (f.o.look) suit(f, true);
+  const mine = first.filter((f) => !f.o.look),
+    made = await together(mine.map((f) => personSteps(f.o, { light: summer(f), sit: f.sit, lite })), progress);
+  // кто стоит у самого входа, тому сразу полные листы ткани и лица (render/paging.js): в первом кадре он уже резкий
+  const CLOSE = 26 ** 2;
+  mine.forEach((f, i) => {
+    suit(f, true, made[i]);
+    if (f.far0 <= CLOSE) {
+      made[i].g.traverse((o) => {
+        if (o.material?.map?.page) need(o.material.map);
+      });
+    }
+  });
   // Старый костюм остаётся в кадре до готовности нового. При быстром
-  // переключении сезона отменяем единственную ещё не завершённую задачу.
-  let cancel;
+  // переключении сезона отменяем ещё не завершённые задачи.
+  let cancel = [];
   S.on(() => {
-    cancel?.();
-    cancel = null;
+    for (const stop of cancel) stop();
+    cancel = [];
     const queue = [];
     for (const f of all) {
       if (f.gone) continue;
@@ -93,20 +139,36 @@ export async function prepareWardrobe(all, lite, progress, cam) {
     }
     const distance = (f) => f.g.position.distanceToSquared(cam);
     queue.sort((a, b) => distance(b) - distance(a));
-    const next = () => {
+    // потоков несколько: столько же людей переодеваем одновременно; i: номер такой цепочки
+    const next = (i) => {
       const f = queue.pop();
       if (!f) {
-        cancel = null;
+        cancel[i] = () => {};
         return;
       }
       const it = personSteps(f.o, { light: summer(f), sit: f.sit, lite });
-      cancel = later(it, (ready) => {
+      cancel[i] = later(it, (ready) => {
         if (ready && !f.gone) suit(f, false, ready);
-        next();
+        next(i);
       });
     };
-    next();
+    for (let i = Math.max(1, remote.size); i--;) next(i);
   });
+  // дальние: по одному, в свободное от кадра время (core/bits.js)
+  wait.sort((a, b) => b.far0 - a.far0);
+  const more = () => {
+    let f = wait.pop();
+    while (f && !f.late) f = wait.pop(); // кого-то уже слепили по требованию
+    if (!f) return;
+    const light = summer(f);
+    later(personSteps(f.o, { light, sit: f.sit, lite }), (ready) => {
+      if (ready && f.late && summer(f) !== light) wait.push(f); // пока шили, сменили время года
+      else if (ready) arrive(f, ready);
+      more();
+    });
+  };
+  // потоков несколько: столько же людей шьём одновременно
+  for (let i = Math.max(1, remote.size); i--;) more();
   const late = all.filter((f) => f.o.look);
   const dress = setInterval(() => {
     const f = late.shift();
