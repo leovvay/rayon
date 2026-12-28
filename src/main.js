@@ -10,6 +10,7 @@ import { box, canvas, clamp, drain, rng, tex } from './core/utils.js';
 import { buildGround } from './world/ground.js';
 import { together, work } from './core/bits.js';
 import { remote, settled, start as startThreads } from './core/remote.js';
+import { makeProfile } from './render/profile.js';
 import { pageInfo, pageStep } from './render/paging.js';
 import { makeHero, orderHero, warmHero } from './characters/hero.js';
 import { orderTextures } from './render/textures.js';
@@ -4006,17 +4007,21 @@ const pose = (x, y, z, a, b, fl = true) => {
   vel.set(0, 0, 0);
 };
 if (q) pose(...q.split(',').map(Number));
+const profile = makeProfile(R);
 let errN = 0;
 function loop(ms) {
   requestAnimationFrame(loop);
   if (!playing && !touch && !editor.on && ms - last < 45) return; // на стартовом экране и в паузе хватает 20 кадров: вкладка в фоне не должна греть компьютер
   const raw = (ms - last) / 1000;
   last = ms;
+  profile?.begin(raw);
   try {
     frame(clamp(raw, 0.001, 0.05));
   } catch (e) {
     if (errN++ < 5) console.error(e);
     film.draw(scene, cam);
+  } finally {
+    profile?.end();
   } // одна ошибка не должна останавливать картинку
   if (playing && document.visibilityState === 'visible' && raw < 1.5) {
     slow += (raw - slow) * Math.min(0.5, raw * 1.8);
@@ -4137,6 +4142,7 @@ cv.addEventListener('webglcontextlost', (e) => {
   if (n < 3) setTimeout(() => location.reload(), 1600);
 });
 window.district = {
+  profile,
   remote,
   pageInfo,
   homes,
