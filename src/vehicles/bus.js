@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
+import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 
 // Городской автобус и троллейбус: двенадцать метров, низкий пол, три двери справа.
 // Местные оси: вперёд +x, вверх +y, вправо +z.
@@ -34,7 +34,7 @@ function side(seed, right) {
   g.fillStyle = '#15191b';
   for (let x = 0; x < 1024; x += 128) g.fillRect(x - 5, 0, 10, 160);
   if (right) g.fillRect(0, 0, 1024, 6);
-  return tex(c, { repeat: false });
+  return lighter(tex(c, { repeat: false }));
 }
 
 function board(route, wide) {

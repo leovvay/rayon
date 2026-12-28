@@ -1,12 +1,37 @@
 import * as THREE from 'three';
-import { canvas, clamp, lerp, tex } from '../core/utils.js';
-import { coarse } from '../render/lod.js';
-import { relief } from '../world/terrain.js';
-import { carGeometry, carPaint, SPECS } from './car-models.js';
+import { canvas, clamp, lerp, merge, paint as colored, tex } from '../core/utils.js';
+import { coarse, compact } from '../render/lod.js';
+import { lean, weld } from '../render/geometry.js';
+import { Q } from '../core/quality.js';
+import { flavor, relief } from '../world/terrain.js';
+import { carPaint, SPECS } from './car-models.js';
+import { CELL, shape } from './car-shapes.js';
+import { ask } from '../core/remote.js';
 import { bodyKit, CAMB, hold, HUE, NEON, POWER, read, RISE, tunedWheel, write } from './tuning.js';
 
 // Все машины двора. Далёкие рисуются пачкой, ближние становятся настоящими: салон, стёкла, колёса, вмятины, езда.
 const V3 = THREE.Vector3;
+// Сетки, которые после сборки никто не читает, держим лишь на видеокарте;
+// кузов и детали остаются в памяти, по ним лепятся вмятины. Колесо тоже остаётся: настоящей машине вдали
+// его упрощают на ходу (thinner).
+const ready = (g) => {
+  // Грубые копии делят вершины с полной сеткой. Размеры берём с неё сейчас: когда вершины уйдут
+  // на видеокарту, посчитать их будет уже не из чего, и отрисовка упадёт.
+  for (const L of g.lods) {
+    L.forEach((q, i) => {
+      const full = g.lods[0][i];
+      if (!full.boundingSphere) full.computeBoundingSphere();
+      q.boundingSphere ||= full.boundingSphere;
+    });
+  }
+  for (const q of [g.glass, g.whole, g.lights, g.inside, g.steer, ...g.panes.map((q) => q.geo)]) {
+    if (q) lean(q);
+  }
+  return g;
+};
+// клетка упрощения каждого набора и до скольких метров (в квадрате) он годится
+const SIGHT = Q.by(700, 700, 450, 320); // с какого расстояния машину видно вообще
+const STEP = Q.by([30, 85, 170], [22, 60, 120], [14, 40, 80], [9, 25, 55]).map((d) => d * d);
 export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   const FAR = NEAR + 6,
     shadeM = (() => {
@@ -39,7 +64,20 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       off: new THREE.MeshStandardMaterial({ color: '#5a0d0b', roughness: 0.3 }),
       on: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 0.02, 0.012) }),
     },
-    G = (t) => (geo[t] ||= carGeometry(SPECS[t]));
+    // Модель типа считает фоновый поток (car-shapes.js). order(t) заказывает её заранее, G(t) отдаёт готовую,
+    // а если ответа ещё нет, лепит на месте: физике и стёклам сетка нужна сразу.
+    jobs = {},
+    order = (t, urgent = false) => {
+      if (geo[t]) return;
+      const job = ask('car', [t], urgent);
+      if (!job || jobs[t]) return;
+      jobs[t] = job;
+      job.then.push(() => {
+        delete jobs[t];
+        if (!job.error && !geo[t]) geo[t] = ready(job.value);
+      });
+    },
+    G = (t) => (geo[t] ||= ready(shape(t)));
   const glass = new THREE.MeshStandardMaterial({
       color: '#0b0e10',
       roughness: 0.05,
@@ -61,6 +99,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   const pane = (o, id, on) => (o.tint && (id !== 'ws' || o.tint > 1) ? dark : on ? thin : glass);
   let dimK = 1;
   let seen = null; // изнутри стекло почти не видно
+  const stale = new Set(); // чьи стёкла надо пересобрать перед кадром
   const charD = new THREE.MeshStandardMaterial({
       vertexColors: true,
       color: '#4a423c',
@@ -152,30 +191,34 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
 
   // пачки
   const tilt = new THREE.Quaternion(), batch = {};
-  for (const t of new Set(list.map((c) => c.type))) {
-    const mine = cars.filter((o) => o.type === t),
+  // Модель типа лепим не при загрузке, а когда первая такая машина попала в кадр (не больше одной за кадр),
+  // остальные дошиваем по одной в фоне. Лепка всего парка сразу была самой долгой частью загрузки,
+  // а патрульные и армейские машины до погони вообще стоят за картой.
+  const build = (b) => {
+    const t = b.t,
       g = G(t),
       mats = [
         carPaint('#fff', SPECS[t].wb ? { dirt: 0.1, snow: 0.35, wb: 1 } : { dirt: 0.75, snow: 0.75 }),
         glassFar,
-        det,
-        lamp.off,
+        flavor(det, 'i'), // у пачки своя копия: тот же материал носят и настоящие машины вблизи
+        flavor(lamp.off, 'i'),
       ];
-    // три набора: вблизи полная модель, дальше грубее. Клетка упрощения везде около одной точки экрана
-    const n = mine.length, src = [g.paint, g.glass, g.whole, g.lights];
-    const sets = [0, 0.034, 0.09].map((cell) => {
+    // четыре набора: вблизи полная модель, дальше грубее. Клетка упрощения везде около одной точки экрана
+    const n = b.mine.length;
+    b.sets = g.lods.map((src) => {
       const at = () =>
           new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16).setUsage(THREE.DynamicDrawUsage),
         body = at(),
         win = at(),
         tone = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
       const L = src.map((q, i) => {
-        const im = new THREE.InstancedMesh(cell ? coarse(q, cell) : q, mats[i], 1);
+        const im = new THREE.InstancedMesh(q, mats[i], 1);
         im.instanceMatrix = i === 1 ? win : body;
         if (!i) im.instanceColor = tone;
         im.count = 0;
         im.visible = false;
         im.frustumCulled = false; // кого рисовать, решает cull
+        im.matrixAutoUpdate = false; // сама пачка стоит на месте, двигаются экземпляры
         im.userData.live = true;
         im.castShadow = i === 0;
         scene.add(im);
@@ -184,22 +227,30 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       return { L, body, win, tone, n: 0 };
     });
     g.paint.computeBoundingSphere();
-    const b = batch[t] = {
-      sets,
+    b.r = g.paint.boundingSphere.radius * 1.3 + g.paint.boundingSphere.center.length();
+    b.was.fill(-2);
+    b.dirty = true;
+  };
+  for (const t of new Set(list.map((c) => c.type))) {
+    const mine = cars.filter((o) => o.type === t), n = mine.length, S = SPECS[t];
+    batch[t] = {
+      t,
+      sets: null, // модели пока нет
       M: new Float32Array(n * 16),
       C: new Float32Array(n * 3),
       off: new Uint8Array(n), // едет или стоит рядом настоящая машина, в пачке её нет
       bare: new Uint8Array(n), // сгорела, стёкол нет
       was: new Int8Array(n).fill(-2),
-      r: g.paint.boundingSphere.radius * 1.3 + g.paint.boundingSphere.center.length(),
+      // пока модели нет, границы прикидываем по размерам из описания, с запасом
+      r: (Math.hypot(S.f - S.r, 2 * S.W) / 2 + 1.5) * 1.3 + 1,
       dirty: true,
+      mine,
     };
     mine.forEach((o, i) => {
       o.slot = i;
       paint(o, o.color);
       place(o);
     });
-    b.mine = mine;
   }
   function paint(o, c) {
     const b = batch[o.type];
@@ -210,6 +261,14 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere();
   function cull(cam, shadow = null) {
     if (cam) fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    // стёкла, которые с прошлого кадра разбили или сменили вид
+    if (stale.size) {
+      for (const f of stale) f();
+      stale.clear();
+    }
+    // дальше этого машин не видно: на слабом устройстве даль короче, и модели дальних типов не лепятся вовсе
+    const far2 = cam ? (SIGHT * api.range()) ** 2 : 0;
+    let built = false, waiting = 0;
     for (const b of Object.values(batch)) {
       let same = !b.dirty;
       b.mine.forEach((o, i) => {
@@ -218,12 +277,18 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
           if (!cam) k = 0;
           else {
             const p = o.pos, d2 = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2;
+            if (d2 > far2 && d2 > 4e4) { // далеко и тени оттуда не достанет: дальше не считаем
+              if (b.was[i] !== -1) same = (b.was[i] = -1, false);
+              return;
+            }
             ball.center.set(p.x, p.y + relief.at(p.x, p.z), p.z);
             ball.radius = b.r;
             if (shadow && shadow.intersectsSphere(ball)) k = 0;
             else {
               ball.center.y -= relief.e0;
-              if (d2 < 700 ** 2 && fr.intersectsSphere(ball)) k = d2 < 30 ** 2 ? 0 : d2 < 85 ** 2 ? 1 : 2;
+              if (d2 < far2 && fr.intersectsSphere(ball)) {
+                k = d2 < STEP[0] ? 0 : d2 < STEP[1] ? 1 : d2 < STEP[2] ? 2 : 3;
+              }
             }
           }
         }
@@ -232,6 +297,22 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
           same = false;
         }
       });
+      if (!b.sets) {
+        // модели этого типа ещё нет: лепим, если такая машина в кадре, но не больше одной модели за кадр
+        b.dirty = true;
+        if (!cam || !b.was.some((k) => k >= 0)) continue;
+        waiting++;
+        if (!geo[b.t]) {
+          // модель считает фоновый поток: кадр его не ждёт, машина появится, как только придёт ответ.
+          // Потоков нет: лепим сами, как раньше, по одной за кадр
+          order(b.t, true);
+          if (jobs[b.t] || built) continue;
+        }
+        build(b);
+        built = true;
+        waiting--;
+        continue; // расставим на следующем кадре: was сброшен
+      }
       if (same) continue;
       b.dirty = false;
       for (const s of b.sets) s.n = 0;
@@ -253,7 +334,39 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         if (s.n) s.body.needsUpdate = s.win.needsUpdate = s.tone.needsUpdate = true;
       }
     }
+    // все нужные в кадре модели на месте: один раз перепекаем тени, в первый проход этих машин ещё не было
+    if (built || late) late = waiting > 0 || (api.shadows?.(), false);
   }
+  // В фоне: по одной модели за раз, сначала тех машин, что ближе к игроку. Пока человек на стартовом экране,
+  // лепим подряд, кадр за кадром: рывков там не видно. В игре не чаще раза в секунду, чтобы не дёргало.
+  // На слабом устройстве заранее лепим только то, что стоит рядом: модель занимает пару мегабайт,
+  // а патруль и армия до погони стоят за картой и могут не понадобиться вовсе. Подъедут: слепятся по ходу.
+  let late = false, spare = 0;
+  const AHEAD = Q.by(Infinity, Infinity, 260, 170) ** 2;
+  const prebuild = (dt, eye) => {
+    if ((spare -= dt) > 0) return;
+    spare = api.idle() ? 0 : 1;
+    let best = null, near = AHEAD;
+    for (const b of Object.values(batch)) {
+      if (b.sets) continue;
+      for (const o of b.mine) {
+        const d = (o.pos.x - eye.x) ** 2 + (o.pos.z - eye.z) ** 2;
+        if (d < near) [near, best] = [d, b];
+      }
+    }
+    if (!best) return;
+    if (!geo[best.t]) {
+      order(best.t);
+      if (jobs[best.t]) { // поток считает: заглянем через кадр
+        spare = 0;
+        return;
+      }
+    }
+    build(best);
+  };
+  // На обычном устройстве весь парк заказываем потокам сразу: к первому кадру модели готовы, и в игре
+  // ни одна машина не лепится на глазах. Слабому столько памяти жалко: там по мере надобности.
+  if (!Q.weak) { for (const t in batch) order(t); }
   cull(null);
   function place(o, hide) {
     {
@@ -306,12 +419,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     l.salon = add(g.inside, o.wreck ? charI : inMat);
     if (o.dent) l.salon.scale.z = 0.9;
     l.lights = add(g.lights, o.wreck ? charI : o.tag === 'black' ? lamp.on : lamp.off);
-    for (const q of g.panes) {
-      const e = add(q.geo, pane(o, q.id));
-      e.renderOrder = 2;
-      e.visible = !o.broken.has(q.id);
-      l.panes[q.id] = e;
-    }
+    l.panes = panesOf(o, g, add);
     l.steer = new THREE.Group();
     l.steer.position.set(...g.steerAt);
     l.steer.rotation.z = 0.42;
@@ -387,7 +495,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       l.body.add(l.far);
     }
     if (l.far) l.far.visible = shut;
-    for (const e of Object.values(l.panes)) e.layers.mask = shut ? 0 : 1;
+    l.panes.hide(shut);
   }
   // ── что поставили в мастерской ──
   const glowT = (() => {
@@ -452,6 +560,60 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       u.wide = own ? [0, 0, 0.008, 0.02][t[3]] : 0; // широкие стоят чуть наружу
     }
     for (const [id, e] of Object.entries(l.panes)) if (seen !== o) e.material = pane(o, id, o.manned);
+  }
+  // У машины с десяток стёкол, и каждое было своим мешем: шесть машин рядом давали шестьдесят вызовов отрисовки
+  // ради пары тысяч треугольников. Пока все стёкла целы и одного вида, рисуем их одним общим мешем (он же у пачки).
+  // Разбили стекло или часть затонирована: эта машина возвращается к отдельным стёклам.
+  // Наружу отдаём то же, что и раньше: у каждого стекла есть visible и material.
+  function panesOf(o, g, add) {
+    const P = {}, st = {}, each = {}, all = g.glass && g.panes.length > 1 ? add(g.glass, glass) : null;
+    let off = false; // издали стёкла заменяет одно тёмное (см. выше): тогда наши прячем слоем
+    if (all) all.renderOrder = 2;
+    const sync = () => {
+      const m0 = st[g.panes[0].id].mat, one = !!all && g.panes.every((q) => st[q.id].vis && st[q.id].mat === m0);
+      if (all) {
+        all.visible = one;
+        if (one) all.material = m0;
+      }
+      for (const q of g.panes) {
+        const s = st[q.id];
+        if (one) {
+          if (each[q.id]) each[q.id].visible = false;
+          continue;
+        }
+        const e = each[q.id] ||= Object.assign(add(q.geo, s.mat), { renderOrder: 2 });
+        e.visible = s.vis;
+        e.material = s.mat;
+      }
+      for (const e of [all, ...Object.values(each)]) if (e) e.layers.mask = off ? 0 : 1;
+    };
+    Object.defineProperty(P, 'hide', {
+      value: (v) => {
+        off = v;
+        sync();
+      },
+    });
+    for (const q of g.panes) {
+      const s = st[q.id] = { vis: !o.broken.has(q.id), mat: pane(o, q.id) };
+      P[q.id] = {
+        get visible() {
+          return s.vis;
+        },
+        set visible(v) {
+          s.vis = v;
+          stale.add(sync);
+        },
+        get material() {
+          return s.mat;
+        },
+        set material(m) {
+          s.mat = m;
+          stale.add(sync);
+        },
+      };
+    }
+    if (g.panes.length) sync();
+    return P;
   }
   function demote(o) {
     if (!o.live || o.used) return;
@@ -602,7 +764,16 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     }
     api.sound('glass', W(o, lx, ly, 0));
   }
-  const api = { plow: () => 1, sound: () => {}, shake: () => {}, mine: () => null, hurt: () => {}, shadows: () => {} };
+  const api = {
+    plow: () => 1,
+    sound: () => {},
+    shake: () => {},
+    mine: () => null,
+    hurt: () => {},
+    shadows: () => {},
+    idle: () => false, // игрок ещё на стартовом экране
+    range: () => 1, // доля дальности прорисовки, её задаёт игра
+  };
   function crash(o, u, z, nx, nz, imp) { // удар: местная точка и направление внутрь
     if (imp < 1.6) return;
     if (o.big) { // автобусу всё нипочём: гремит и трясётся
@@ -930,7 +1101,9 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       api.shadows();
     },
     show(v) {
-      for (const b of Object.values(batch)) for (const s of b.sets) for (const im of s.L) im.visible = v && s.n > 0;
+      for (const b of Object.values(batch)) {
+        for (const s of b.sets || []) for (const im of s.L) im.visible = v && s.n > 0;
+      }
     },
     cull,
     // место в салоне: водитель, рядом, сзади слева и справа
@@ -1045,7 +1218,33 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       }
       return null;
     },
+    // Перед входом в игру: слепить ещё одну модель из тех, что стоят рядом, сначала тяжёлые (уазик, «гелик»).
+    // В игре каждая лепка это замерший кадр, на телефоне до полусекунды, а при загрузке её не видно.
+    // Возвращает false, когда рядом всё готово или набрано left моделей.
+    soon(eye, left) {
+      if (left <= 0) return 0;
+      let best = null, top = -1;
+      for (const b of Object.values(batch)) {
+        if (b.sets) continue;
+        let d = Infinity;
+        for (const o of b.mine) d = Math.min(d, Math.hypot(o.pos.x - eye.x, o.pos.z - eye.z));
+        // тяжёлую модель на обычном устройстве лепим заранее, где бы она ни стояла: это десятая секунды простоя,
+        // и лучше при загрузке, чем посреди погони. Слабому хватает тех, что рядом: остальных он может и не увидеть
+        const heavy = /uaz|buh|tigr/.test(SPECS[b.t].face || '');
+        if (d > 130 && (Q.weak || !heavy)) continue;
+        const k = (heavy ? 1e5 : 0) - d;
+        if (k > top) [top, best] = [k, b];
+      }
+      if (!best) return 0;
+      if (!geo[best.t]) {
+        order(best.t, true);
+        if (jobs[best.t]) return 2; // считает фоновый поток: спросите ещё раз чуть позже
+      }
+      build(best);
+      return 1;
+    },
     update(dt, cam) {
+      prebuild(dt, cam);
       for (const o of cars) {
         if (o.live && o !== api.mine() && !o.by && (o.w || o.hop || o.vy || Math.abs(o.vx) + Math.abs(o.vz) > 0.01)) {
           step(o, dt, 0, 0, false, false);
