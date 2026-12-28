@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { drain, slow } from '../core/bits.js';
-import { clamp, loft, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
+import { LOW, watch } from '../render/paging.js';
+import { canvas, clamp, loft, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
 import { FACES, gearOf, headGeometry, personMaterial, REG, UV } from './residents.js';
 import {
   armT,
@@ -21,6 +23,7 @@ import {
   seg,
   SH,
   sheet,
+  sheetOf,
   skinOf,
   skinSteps,
   smin,
@@ -39,7 +42,7 @@ const memo = (f, m = new Map()) => (...a) => {
   if (!m.has(k)) m.set(k, f(...a));
   return m.get(k);
 };
-const LITE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
+const LITE = Q.lite,
   V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const S1 = Math.sin(TH), C1 = Math.cos(TH), S2 = Math.sin(TL), C2 = Math.cos(TL), Hq = LITE ? 0.024 : 0.0165;
 
@@ -164,7 +167,7 @@ const topGeo = slow(function* (kind, sleeve, neck, fem, belly, puff, sit) {
     }),
     wt,
   );
-});
+}, 'top');
 // ── низ: штаны или голые ноги под платьем ──
 const SHIN = [[0, 0.086], [0.2, 0.078], [0.4, 0.056], [0.47, 0.054], [0.58, 0.056], [0.7, 0.046], [0.82, 0.036], [
   0.91,
@@ -187,14 +190,14 @@ const legGeo = slow(function* (bare) {
     }),
     pantsW,
   );
-});
+}, 'leg');
 const flesh = () => [0.62, 0.36, 0.28];
 const armG = slow(function* () {
   return weigh(
     yield* skinSteps(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.015 : 0.0115, { col: flesh }),
     bareW,
   );
-});
+}, 'arm');
 const handG = memo((s, shut) =>
   skinOf(
     shut ? fist(s) : hand(s),
@@ -219,7 +222,7 @@ const shoeG = slow(function* (low, hex, mono) {
       }
       : (x, y) => (y < -0.467 ? [0.012, 0.012, 0.011] : [c.r, c.g, c.b]),
   });
-});
+}, 'shoe');
 const tone = memo((hex) => {
   const a = new THREE.Color(hex), b = new THREE.Color('#cfa38c');
   return new THREE.MeshStandardMaterial({
@@ -242,6 +245,10 @@ const legMat = memo((hex, denim) =>
     denim ? 0.95 : 0.88,
   )
 );
+legMat.steps = function* (hex, denim) {
+  yield* pantsTex.steps(true, LITE);
+  return legMat(hex, denim);
+};
 
 // ── ткань верха: рисуем в метрах, перед и спина ──
 const arm = (t, u) => [SH[0] + t * S1 + u * C1, SH[1] - t * C1 + u * S1],
@@ -252,9 +259,8 @@ const arm = (t, u) => [SH[0] + t * S1 + u * C1, SH[1] - t * C1 + u * S1],
 let NC = null;
 const grain = () => {
   if (NC) return NC;
-  const n = tileNoise(256, 5, 5, 6161, 0.58), c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d'), im = g.createImageData(256, 256);
+  // зерном рисуют по листам одежды, а те читаются обратно: значит, и оно на процессоре
+  const n = tileNoise(256, 5, 5, 6161, 0.58), [c, g] = canvas(256, 256, true), im = g.createImageData(256, 256);
   for (let i = 0; i < 65536; i++) {
     const v = 128 + (n[i] - 0.5) * 210;
     im.data.set([v, v, v, 255], i * 4);
@@ -262,271 +268,283 @@ const grain = () => {
   g.putImageData(im, 0, 0);
   return (NC = c);
 };
-const topMat = memo((k, col, extra, det, seed) => {
-  const W = LITE ? 512 : 1024,
-    S = sheet(W, W, 1.24, 1.6, 1.15),
-    r = rng(seed * 31 + 7),
-    { g, h, line, seam, each } = S,
-    [cardi, long, stripe, gear, riot] = det.split('|');
-  g.fillStyle = rgb(col);
-  g.fillRect(0, 0, W, W);
-  const M = (s, P) => P.map((p) => p.map((v, i) => (i % 2 ? v : v * s))),
-    hem = +long,
-    put = (q, x, y, t, px, c) => {
-      q.save();
-      q.translate(x, y);
-      q.scale(0.001, -0.001);
-      q.font = `700 ${px}px Arial, sans-serif`;
-      q.textAlign = 'center';
-      q.textBaseline = 'middle';
-      q.fillStyle = c;
-      q.fillText(t, 0, 0);
-      q.restore();
-    },
-    rect = (q, x, y, w, l, c) => {
-      q.fillStyle = c;
-      q.fillRect(x - w / 2, y - l / 2, w, l);
-    };
-  for (const back of [0, 1]) {
-    each((a, b) => {
-      if (k === 'plaid') {
-        for (let x = -0.6; x < 0.6; x += 0.058) {
-          rect(a, x, 1, 0.021, 1.4, 'rgba(0,0,0,.36)');
-          rect(a, x + 0.029, 1, 0.004, 1.4, 'rgba(255,255,255,.26)');
+// точки листа верха рисует paint; материал из них делает topMat
+const topTex = sheetOf(
+  (k, col, extra, det, seed, low) => {
+    const W = low ? LOW : Q.by(1024, 512, 256, 256),
+      S = sheet(W, W, 1.24, 1.6, 1.15),
+      r = rng(seed * 31 + 7),
+      { g, h, line, seam, each } = S,
+      [cardi, long, stripe, gear, riot] = det.split('|');
+    g.fillStyle = rgb(col);
+    g.fillRect(0, 0, W, W);
+    const M = (s, P) => P.map((p) => p.map((v, i) => (i % 2 ? v : v * s))),
+      hem = +long,
+      put = (q, x, y, t, px, c) => {
+        q.save();
+        q.translate(x, y);
+        q.scale(0.001, -0.001);
+        q.font = `700 ${px}px Arial, sans-serif`;
+        q.textAlign = 'center';
+        q.textBaseline = 'middle';
+        q.fillStyle = c;
+        q.fillText(t, 0, 0);
+        q.restore();
+      },
+      rect = (q, x, y, w, l, c) => {
+        q.fillStyle = c;
+        q.fillRect(x - w / 2, y - l / 2, w, l);
+      };
+    for (const back of [0, 1]) {
+      each((a, b) => {
+        if (k === 'plaid') {
+          for (let x = -0.6; x < 0.6; x += 0.058) {
+            rect(a, x, 1, 0.021, 1.4, 'rgba(0,0,0,.36)');
+            rect(a, x + 0.029, 1, 0.004, 1.4, 'rgba(255,255,255,.26)');
+          }
+          for (let y = 0.4; y < 1.6; y += 0.058) {
+            rect(a, 0, y, 1.3, 0.021, 'rgba(0,0,0,.36)');
+            rect(a, 0, y + 0.029, 1.3, 0.004, 'rgba(255,255,255,.26)');
+          }
         }
-        for (let y = 0.4; y < 1.6; y += 0.058) {
-          rect(a, 0, y, 1.3, 0.021, 'rgba(0,0,0,.36)');
-          rect(a, 0, y + 0.029, 1.3, 0.004, 'rgba(255,255,255,.26)');
+        if (k === 'flower') {
+          for (let i = 0; i < 620; i++) {
+            const x = r.range(-0.6, 0.6), y = r.range(0.45, 1.55), R = r.range(0.004, 0.0095);
+            a.fillStyle = r.pick([
+              'rgba(233,223,208,.85)',
+              'rgba(201,96,106,.85)',
+              'rgba(217,176,74,.8)',
+              'rgba(127,154,104,.75)',
+            ]);
+            for (let j = 0; j < 5; j++) {
+              a.beginPath();
+              a.arc(x + Math.cos(j * 1.256) * R, y + Math.sin(j * 1.256) * R, R * 0.72, 0, 7);
+              a.fill();
+            }
+            rect(a, x, y, R * 0.7, R * 0.7, 'rgba(60,44,24,.8)');
+          }
         }
-      }
-      if (k === 'flower') {
-        for (let i = 0; i < 620; i++) {
-          const x = r.range(-0.6, 0.6), y = r.range(0.45, 1.55), R = r.range(0.004, 0.0095);
-          a.fillStyle = r.pick([
-            'rgba(233,223,208,.85)',
-            'rgba(201,96,106,.85)',
-            'rgba(217,176,74,.8)',
-            'rgba(127,154,104,.75)',
-          ]);
-          for (let j = 0; j < 5; j++) {
+        if (k === 'camo') {
+          for (let i = 0; i < 900; i++) {
+            a.fillStyle = r.pick(['#2c3022', '#5e5c3e', '#1b1d17', '#6f6a4c', '#3f4430']);
             a.beginPath();
-            a.arc(x + Math.cos(j * 1.256) * R, y + Math.sin(j * 1.256) * R, R * 0.72, 0, 7);
-            a.fill();
-          }
-          rect(a, x, y, R * 0.7, R * 0.7, 'rgba(60,44,24,.8)');
-        }
-      }
-      if (k === 'camo') {
-        for (let i = 0; i < 900; i++) {
-          a.fillStyle = r.pick(['#2c3022', '#5e5c3e', '#1b1d17', '#6f6a4c', '#3f4430']);
-          a.beginPath();
-          const x = r.range(-0.62, 0.62), y = r.range(0.45, 1.6), R = r.range(0.01, 0.036), p = r() * 6;
-          for (let j = 0; j <= 9; j++) {
-            const q = (j / 9) * 6.283, l = R * (0.7 + 0.45 * Math.sin(q * 2 + p) + 0.2 * Math.sin(q * 3 + p));
-            a.lineTo(x + Math.cos(q) * l * 1.5, y + Math.sin(q) * l * 0.8);
-          }
-          a.fill();
-        }
-      }
-      if (k === 'knit' || cardi) {
-        const box = cardi && !back ? [[-1, -0.062], [0.062, 1]] : [[-1, 1]];
-        for (const [x0, x1] of box) {
-          a.save();
-          a.beginPath();
-          a.rect(Math.max(-0.62, x0), 0.74, Math.min(0.62, x1) - Math.max(-0.62, x0), 0.9);
-          a.clip();
-          if (cardi) {
-            a.fillStyle = rgb(cardi);
-            a.fillRect(-0.62, 0.7, 1.24, 1);
-          }
-          for (let x = -0.62; x < 0.62; x += 0.009) {
-            rect(a, x, 1.1, 0.003, 1, 'rgba(0,0,0,.26)');
-            rect(b, x, 1.1, 0.003, 1, 'rgb(84,84,84)');
-          }
-          a.restore();
-        }
-        if (cardi && !back) {
-          for (const s of [-1, 1]) line(a, [[s * 0.062, 1.5], [s * 0.062, 0.74]], 0.006, 'rgba(0,0,0,.4)');
-        }
-        if (cardi && !back) {
-          for (let y = 0.82; y < 1.36; y += 0.09) {
-            a.fillStyle = '#d9cfb8';
-            a.beginPath();
-            a.arc(0.072, y, 0.0062, 0, 7);
+            const x = r.range(-0.62, 0.62), y = r.range(0.45, 1.6), R = r.range(0.01, 0.036), p = r() * 6;
+            for (let j = 0; j <= 9; j++) {
+              const q = (j / 9) * 6.283, l = R * (0.7 + 0.45 * Math.sin(q * 2 + p) + 0.2 * Math.sin(q * 3 + p));
+              a.lineTo(x + Math.cos(q) * l * 1.5, y + Math.sin(q) * l * 0.8);
+            }
             a.fill();
           }
         }
-        if (cardi) line(a, [[-0.62, 0.745], [0.62, 0.745]], 0.006, 'rgba(0,0,0,.45)');
-      }
-      for (const s of [-1, 1]) {
-        if (extra !== 'light') {
-          seam(M(s, back ? [[0.1, 1.42], [0.16, 1.3, 0.215, 1.2]] : [[0.07, 1.46], [0.13, 1.33, 0.215, 1.2]]), 0.003);
-        }
-        if (k !== 'flower') {
-          seam(M(s, [[0.198, 1.18], [0.2, hem + 0.02]]), 0);
-        }
-      }
-      seam([[-0.25, hem + 0.022], [0.25, hem + 0.022]], 0.002);
-      if (extra === 'light') {
-        for (const s of [-1, 1]) line(a, M(s, [arm(0.228, -0.09), arm(0.228, 0.09)]), 0.0018, 'rgba(0,0,0,.35)');
-        if (k === 'plaid' && !back) {
-          rect(a, 0, 1.1, 0.03, 0.8, 'rgba(0,0,0,.18)');
-          line(b, [[0.016, 1.5], [0.016, 0.7]], 0.004, 'rgb(30,30,30)');
-          for (let y = 0.87; y < 1.42; y += 0.085) {
-            a.fillStyle = '#e4dfd3';
+        if (k === 'knit' || cardi) {
+          const box = cardi && !back ? [[-1, -0.062], [0.062, 1]] : [[-1, 1]];
+          for (const [x0, x1] of box) {
+            a.save();
             a.beginPath();
-            a.arc(0, y, 0.0055, 0, 7);
-            a.fill();
+            a.rect(Math.max(-0.62, x0), 0.74, Math.min(0.62, x1) - Math.max(-0.62, x0), 0.9);
+            a.clip();
+            if (cardi) {
+              a.fillStyle = rgb(cardi);
+              a.fillRect(-0.62, 0.7, 1.24, 1);
+            }
+            for (let x = -0.62; x < 0.62; x += 0.009) {
+              rect(a, x, 1.1, 0.003, 1, 'rgba(0,0,0,.26)');
+              rect(b, x, 1.1, 0.003, 1, 'rgb(84,84,84)');
+            }
+            a.restore();
           }
-          rect(a, 0.095, 1.24, 0.09, 0.1, 'rgba(0,0,0,.14)');
-          line(a, [[0.05, 1.265], [0.14, 1.265]], 0.003, 'rgba(0,0,0,.5)');
+          if (cardi && !back) {
+            for (const s of [-1, 1]) line(a, [[s * 0.062, 1.5], [s * 0.062, 0.74]], 0.006, 'rgba(0,0,0,.4)');
+          }
+          if (cardi && !back) {
+            for (let y = 0.82; y < 1.36; y += 0.09) {
+              a.fillStyle = '#d9cfb8';
+              a.beginPath();
+              a.arc(0.072, y, 0.0062, 0, 7);
+              a.fill();
+            }
+          }
+          if (cardi) line(a, [[-0.62, 0.745], [0.62, 0.745]], 0.006, 'rgba(0,0,0,.45)');
         }
-        if (k === 'tee' && !back && seed % 3 === 1) {
-          rect(
-            a,
-            0.085,
-            1.27,
-            0.034,
-            0.012,
-            new THREE.Color(col).getHSL({}).l > 0.4 ? 'rgba(20,22,28,.8)' : 'rgba(225,222,212,.8)',
-          );
-        }
-        return;
-      }
-      // тёплая одежда: молния или пуговицы, карманы, строчка
-      if (k !== 'wool') {
-        for (const s of [-1, 1]) line(a, M(s, [arm(0.505, -0.08), arm(0.505, 0.08)]), 0.0022, 'rgba(0,0,0,.4)');
-      }
-      if (stripe) {
         for (const s of [-1, 1]) {
-          for (const u of [0.018, 0.034]) {
-            line(a, M(s, [arm(0.02, u), arm(0.55, u * 0.8)]), 0.0085, 'rgba(208,208,202,.95)');
+          if (extra !== 'light') {
+            seam(M(s, back ? [[0.1, 1.42], [0.16, 1.3, 0.215, 1.2]] : [[0.07, 1.46], [0.13, 1.33, 0.215, 1.2]]), 0.003);
+          }
+          if (k !== 'flower') {
+            seam(M(s, [[0.198, 1.18], [0.2, hem + 0.02]]), 0);
           }
         }
-      }
-      if (k === 'puffer') {
-        for (let y = hem + 0.1; y < 1.42; y += 0.1) {
-          line(a, [[-0.23, y], [0.23, y]], 0.003, 'rgba(0,0,0,.4)');
-          for (let i = 0; i < 40; i++) {
-            const x = r.range(-0.22, 0.22);
-            line(
+        seam([[-0.25, hem + 0.022], [0.25, hem + 0.022]], 0.002);
+        if (extra === 'light') {
+          for (const s of [-1, 1]) line(a, M(s, [arm(0.228, -0.09), arm(0.228, 0.09)]), 0.0018, 'rgba(0,0,0,.35)');
+          if (k === 'plaid' && !back) {
+            rect(a, 0, 1.1, 0.03, 0.8, 'rgba(0,0,0,.18)');
+            line(b, [[0.016, 1.5], [0.016, 0.7]], 0.004, 'rgb(30,30,30)');
+            for (let y = 0.87; y < 1.42; y += 0.085) {
+              a.fillStyle = '#e4dfd3';
+              a.beginPath();
+              a.arc(0, y, 0.0055, 0, 7);
+              a.fill();
+            }
+            rect(a, 0.095, 1.24, 0.09, 0.1, 'rgba(0,0,0,.14)');
+            line(a, [[0.05, 1.265], [0.14, 1.265]], 0.003, 'rgba(0,0,0,.5)');
+          }
+          if (k === 'tee' && !back && seed % 3 === 1) {
+            rect(
               a,
-              [[x, y + 0.002], [x + r.range(-0.006, 0.006), y + r.range(0.008, 0.024)]],
-              0.0016,
-              `rgba(${r() < 0.6 ? '0,0,0' : '255,255,255'},.14)`,
+              0.085,
+              1.27,
+              0.034,
+              0.012,
+              new THREE.Color(col).getHSL({}).l > 0.4 ? 'rgba(20,22,28,.8)' : 'rgba(225,222,212,.8)',
             );
           }
+          return;
         }
-      }
-      if (back) {
-        return;
-      }
-      if (k === 'wool') {
-        line(a, [[0.03, 1.3], [0.034, hem]], 0.004, 'rgba(0,0,0,.6)');
-        line(b, [[0.03, 1.3], [0.034, hem]], 0.006, 'rgb(20,20,20)');
-        for (const s of [-1, 1]) {
-          const P = M(s, [[0.055, 1.46], [0.125, 1.36], [0.092, 1.34], [0.112, 1.325], [0.026 * s, 1.17]]);
-          line(a, P, 0.0035, 'rgba(0,0,0,.55)');
-          line(b, P, 0.006, 'rgb(215,215,215)');
+        // тёплая одежда: молния или пуговицы, карманы, строчка
+        if (k !== 'wool') {
+          for (const s of [-1, 1]) line(a, M(s, [arm(0.505, -0.08), arm(0.505, 0.08)]), 0.0022, 'rgba(0,0,0,.4)');
         }
-        for (let y = 1.13; y > hem + 0.12; y -= 0.125) {
-          a.fillStyle = '#17120f';
-          a.beginPath();
-          a.arc(-0.008, y, 0.0125, 0, 7);
-          a.fill();
-          b.fillStyle = 'rgb(235,235,235)';
-          b.beginPath();
-          b.arc(-0.008, y, 0.0125, 0, 7);
-          b.fill();
-          rect(a, -0.011, y + 0.004, 0.005, 0.003, 'rgba(255,255,255,.35)');
+        if (stripe) {
+          for (const s of [-1, 1]) {
+            for (const u of [0.018, 0.034]) {
+              line(a, M(s, [arm(0.02, u), arm(0.55, u * 0.8)]), 0.0085, 'rgba(208,208,202,.95)');
+            }
+          }
         }
-        for (const s of [-1, 1]) {
-          const y = Math.max(0.94, hem + 0.12);
-          rect(a, s * 0.115, y, 0.12, 0.02, 'rgba(0,0,0,.28)');
-          line(a, [[s * 0.055, y - 0.01], [s * 0.175, y - 0.01]], 0.003, 'rgba(0,0,0,.6)');
+        if (k === 'puffer') {
+          for (let y = hem + 0.1; y < 1.42; y += 0.1) {
+            line(a, [[-0.23, y], [0.23, y]], 0.003, 'rgba(0,0,0,.4)');
+            for (let i = 0; i < 40; i++) {
+              const x = r.range(-0.22, 0.22);
+              line(
+                a,
+                [[x, y + 0.002], [x + r.range(-0.006, 0.006), y + r.range(0.008, 0.024)]],
+                0.0016,
+                `rgba(${r() < 0.6 ? '0,0,0' : '255,255,255'},.14)`,
+              );
+            }
+          }
         }
-        return;
-      }
-      rect(a, 0, 1.1, 0.026, 1.0, 'rgba(0,0,0,.3)');
-      line(b, [[0, 1.6], [0, hem]], 0.012, 'rgb(60,60,60)');
-      line(a, [[0, 1.6], [0, hem]], 0.0065, k === 'leather' ? '#6f6f6c' : '#101012');
-      line(a, [[0, 1.6], [0, hem]], 0.0034, 'rgba(196,196,190,.9)', [0.0026, 0.0018]);
-      for (const s of [-1, 1]) {
-        const P = M(s, [[0.1, 1.05], [0.15, 0.93]]);
-        line(a, P, 0.007, 'rgba(0,0,0,.6)');
-        line(b, P, 0.008, 'rgb(28,28,28)');
-        if (k === 'uni' || k === 'camo') {
-          const y = 1.235, w = 0.105, l = 0.115, x = s * 0.1;
-          a.strokeStyle = 'rgba(0,0,0,.5)';
-          a.lineWidth = 0.003;
-          a.strokeRect(x - w / 2, y - l / 2, w, l);
-          rect(a, x, y + 0.045, w, 0.034, 'rgba(0,0,0,.24)');
-          b.strokeStyle = 'rgb(30,30,30)';
-          b.lineWidth = 0.005;
-          b.strokeRect(x - w / 2, y - l / 2, w, l);
-        }
-      }
-      if (gear === 'med') {
-        const lit = '#d9dce0';
-        rect(a, 0, 1.06, 1.3, 0.05, lit);
-        rect(a, 0, 0.9, 1.3, 0.05, lit);
-        for (const s of [-1, 1]) line(a, M(s, [arm(0.36, -0.09), arm(0.36, 0.09)]), 0.045, lit);
         if (back) {
-          rect(a, 0, 1.24, 0.27, 0.085, '#f1f1ee');
-          put(a, 0, 1.24, 'СКОРАЯ', 58, '#1d2b52');
-        } else {
-          rect(a, 0.1, 1.25, 0.05, 0.016, '#f1f1ee');
-          rect(a, 0.1, 1.25, 0.016, 0.05, '#f1f1ee');
+          return;
         }
-      }
-      if (gear === 'cop') {
+        if (k === 'wool') {
+          line(a, [[0.03, 1.3], [0.034, hem]], 0.004, 'rgba(0,0,0,.6)');
+          line(b, [[0.03, 1.3], [0.034, hem]], 0.006, 'rgb(20,20,20)');
+          for (const s of [-1, 1]) {
+            const P = M(s, [[0.055, 1.46], [0.125, 1.36], [0.092, 1.34], [0.112, 1.325], [0.026 * s, 1.17]]);
+            line(a, P, 0.0035, 'rgba(0,0,0,.55)');
+            line(b, P, 0.006, 'rgb(215,215,215)');
+          }
+          for (let y = 1.13; y > hem + 0.12; y -= 0.125) {
+            a.fillStyle = '#17120f';
+            a.beginPath();
+            a.arc(-0.008, y, 0.0125, 0, 7);
+            a.fill();
+            b.fillStyle = 'rgb(235,235,235)';
+            b.beginPath();
+            b.arc(-0.008, y, 0.0125, 0, 7);
+            b.fill();
+            rect(a, -0.011, y + 0.004, 0.005, 0.003, 'rgba(255,255,255,.35)');
+          }
+          for (const s of [-1, 1]) {
+            const y = Math.max(0.94, hem + 0.12);
+            rect(a, s * 0.115, y, 0.12, 0.02, 'rgba(0,0,0,.28)');
+            line(a, [[s * 0.055, y - 0.01], [s * 0.175, y - 0.01]], 0.003, 'rgba(0,0,0,.6)');
+          }
+          return;
+        }
+        rect(a, 0, 1.1, 0.026, 1.0, 'rgba(0,0,0,.3)');
+        line(b, [[0, 1.6], [0, hem]], 0.012, 'rgb(60,60,60)');
+        line(a, [[0, 1.6], [0, hem]], 0.0065, k === 'leather' ? '#6f6f6c' : '#101012');
+        line(a, [[0, 1.6], [0, hem]], 0.0034, 'rgba(196,196,190,.9)', [0.0026, 0.0018]);
         for (const s of [-1, 1]) {
-          rect(a, s * 0.1, 1.312, 0.102, 0.026, '#0d111c');
-          put(a, s * 0.1, 1.312, s < 0 ? 'ПАТРУЛЬ' : 'П-7', 19, '#d8b13c');
+          const P = M(s, [[0.1, 1.05], [0.15, 0.93]]);
+          line(a, P, 0.007, 'rgba(0,0,0,.6)');
+          line(b, P, 0.008, 'rgb(28,28,28)');
+          if (k === 'uni' || k === 'camo') {
+            const y = 1.235, w = 0.105, l = 0.115, x = s * 0.1;
+            a.strokeStyle = 'rgba(0,0,0,.5)';
+            a.lineWidth = 0.003;
+            a.strokeRect(x - w / 2, y - l / 2, w, l);
+            rect(a, x, y + 0.045, w, 0.034, 'rgba(0,0,0,.24)');
+            b.strokeStyle = 'rgb(30,30,30)';
+            b.lineWidth = 0.005;
+            b.strokeRect(x - w / 2, y - l / 2, w, l);
+          }
         }
-        if (!riot) {
-          a.fillStyle = '#c9ccd2';
-          a.beginPath();
-          a.ellipse(0.1, 1.215, 0.014, 0.019, 0, 0, 7);
-          a.fill();
-          a.fillStyle = '#d0701f';
-          a.beginPath();
-          a.arc(0.1, 1.215, 0.007, 0, 7);
-          a.fill();
+        if (gear === 'med') {
+          const lit = '#d9dce0';
+          rect(a, 0, 1.06, 1.3, 0.05, lit);
+          rect(a, 0, 0.9, 1.3, 0.05, lit);
+          for (const s of [-1, 1]) line(a, M(s, [arm(0.36, -0.09), arm(0.36, 0.09)]), 0.045, lit);
+          if (back) {
+            rect(a, 0, 1.24, 0.27, 0.085, '#f1f1ee');
+            put(a, 0, 1.24, 'СКОРАЯ', 58, '#1d2b52');
+          } else {
+            rect(a, 0.1, 1.25, 0.05, 0.016, '#f1f1ee');
+            rect(a, 0.1, 1.25, 0.016, 0.05, '#f1f1ee');
+          }
         }
-        for (const s of [-1, 1]) {
-          const [x, y] = arm(0.13, 0.035);
-          a.fillStyle = '#b5561a';
-          a.beginPath();
-          a.ellipse(s * x, y, 0.022, 0.028, s * 0.5, 0, 7);
-          a.fill();
-          a.strokeStyle = '#d8b13c';
-          a.lineWidth = 0.0035;
-          a.stroke();
+        if (gear === 'cop') {
+          for (const s of [-1, 1]) {
+            rect(a, s * 0.1, 1.312, 0.102, 0.026, '#0d111c');
+            put(a, s * 0.1, 1.312, s < 0 ? 'ПАТРУЛЬ' : 'П-7', 19, '#d8b13c');
+          }
+          if (!riot) {
+            a.fillStyle = '#c9ccd2';
+            a.beginPath();
+            a.ellipse(0.1, 1.215, 0.014, 0.019, 0, 0, 7);
+            a.fill();
+            a.fillStyle = '#d0701f';
+            a.beginPath();
+            a.arc(0.1, 1.215, 0.007, 0, 7);
+            a.fill();
+          }
+          for (const s of [-1, 1]) {
+            const [x, y] = arm(0.13, 0.035);
+            a.fillStyle = '#b5561a';
+            a.beginPath();
+            a.ellipse(s * x, y, 0.022, 0.028, s * 0.5, 0, 7);
+            a.fill();
+            a.strokeStyle = '#d8b13c';
+            a.lineWidth = 0.0035;
+            a.stroke();
+          }
         }
-      }
-    }, back);
-  }
-  g.save();
-  g.globalCompositeOperation = 'soft-light';
-  g.globalAlpha = k === 'nylon' || k === 'leather' ? 0.4 : 0.55;
-  for (let x = 0; x < W; x += 256) for (let y = 0; y < W; y += 256) g.drawImage(grain(), x, y);
-  g.restore();
-  if (k === 'leather' || k === 'nylon') {
-    h.save();
-    h.globalAlpha = 0.45;
-    h.drawImage(grain(), 0, 0, W, W);
-    h.restore();
-  }
-  return cloth(
-    S.pack(),
-    [1.24, 1.6, 1.15],
-    '#fff',
-    [0, 0, 0],
-    { leather: 0.42, nylon: 0.58, puffer: 0.56, uni: 0.8 }[k] || 0.93,
+      }, back);
+    }
+    g.save();
+    g.globalCompositeOperation = 'soft-light';
+    g.globalAlpha = k === 'nylon' || k === 'leather' ? 0.4 : 0.55;
+    for (let x = 0; x < W; x += 256) for (let y = 0; y < W; y += 256) g.drawImage(grain(), x, y);
+    g.restore();
+    if (k === 'leather' || k === 'nylon') {
+      h.save();
+      h.globalAlpha = 0.45;
+      h.drawImage(grain(), 0, 0, W, W);
+      h.restore();
+    }
+    return S.pixels();
+  },
+  'topTex',
+  true,
+);
+const topMat = memo((k, col, extra, det, seed) => {
+  const t = topTex(k, col, extra, det, seed);
+  return watch(
+    cloth(t, [1.24, 1.6, 1.15], '#fff', [0, 0, 0], { leather: 0.42, nylon: 0.58, puffer: 0.56, uni: 0.8 }[k] || 0.93),
+    t,
   );
 });
-const headG = memo((face, hat, locks, lite) => headGeometry(face, 0, { hat, locks, lite, neck: false }));
+topMat.steps = function* (...a) {
+  yield* topTex.steps(...a);
+  return topMat(...a);
+};
+const headG = slow((face, hat, locks, lite) => {
+  return headGeometry(face, 0, { hat, locks, lite: !!lite, neck: false });
+}, 'head');
 const gearG = memo((gear) => merge(gearOf({ gear, w: 1 })));
 const neckG = memo((fem) =>
   UV(
@@ -559,6 +577,57 @@ export function makePerson(o, options) {
   return drain(personSteps(o, options));
 }
 
+// Из чего сшит человек: аргументы для всех тяжёлых кусков (сетки, листы ткани, голова)
+function plan(o, light, sit, lite) {
+  const f = FACES[o.face],
+    fem = !f.m && !o.kid,
+    gran = light && f.old > 0.6 && fem,
+    dress = light && o.dress,
+    low = (light && !o.gear) || new THREE.Color(o.shoe).getHSL({}).l > 0.4,
+    F = fem ? 1 : 0,
+    long = !light && o.long,
+    kind = light ? (dress ? 'dress' : 'tee') : long ? 'half' : 'coat',
+    TK = light ? o.sk : o.k,
+    sleeve = light ? (gran ? 'l' : 's') : 'c',
+    neck = light ? 'crew' : TK === 'wool' ? 'lapel' : 'stand',
+    hat = light ? (f.old > 0.95 && fem ? 'scarf' : 'none') : o.hat;
+  return {
+    F,
+    TK,
+    sleeve,
+    bareL: dress,
+    shoeA: [low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : 0],
+    topA: [kind, sleeve, neck, F, o.belly ? 1 : 0, TK === 'puffer' && !light ? 1 : 0, sit ? 1 : 0],
+    topM: [
+      TK,
+      light ? o.top : o.coat,
+      light ? 'light' : 'warm',
+      [
+        gran ? o.cardi || '#6d5a4e' : '',
+        HEMS[kind],
+        o.stripe && !light ? 1 : '',
+        o.gear || (o.med ? 'med' : ''),
+        o.riot ? 1 : '',
+      ].join('|'),
+      // У формы и нейлона рисунок не зависит от лица.
+      TK === 'uni' || TK === 'nylon' ? 0 : f.seed,
+    ],
+    headA: [o.face, hat, o.locks || 0, lite ? 1 : 0],
+  };
+}
+// Заказать фоновым потокам (core/remote.js) всё для этого человека заранее: потом его соберут из готового,
+// даже если собирать будут разом и на месте (makePerson)
+export function orderPerson(o, { light = false, sit = false, lite = false } = {}) {
+  const q = plan(o, light, sit, lite);
+  shoeG.want(...q.shoeA);
+  topGeo.want(...q.topA);
+  topTex.want(...q.topM);
+  legGeo.want(q.bareL ? 1 : 0);
+  if (!q.bareL) pantsTex.want(true, LITE);
+  if (q.sleeve === 's') armG.want();
+  personMaterial.want(o, light, lite);
+  headG.want(...q.headA);
+}
 // При смене сезона та же сборка идёт порциями в общей очереди лепки.
 export function* personSteps(o, { light = false, sit = false, lite = false } = {}) {
   const f = FACES[o.face],
@@ -591,6 +660,10 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
     bareL = dress,
     slimA = fem ? 0.86 : o.kid ? 0.92 : 1,
     slimL = fem ? 0.92 : 1;
+  // Что из чего сшито, известно заранее (plan). Всё тяжёлое заказываем фоновым потокам сразу, одним разом:
+  // пока мы ставим кости и ботинки, сетки и листы ткани уже считаются на других ядрах.
+  const { F, TK, sleeve, shoeA, topA, topM, headA } = plan(o, light, sit, lite);
+  orderPerson(o, { light, sit, lite });
   for (const s of [-1, 1]) {
     const sp = bone(body, s * SH[0], SH[1] - 0.98, SH[2]),
       sh = bone(sp, 0, 0, 0),
@@ -602,17 +675,19 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
     sh.rotation.z = s * (TH - rest);
     hip.rotation.z = s * TL;
     const palm = mesh(handG(s, 0), glove, el);
+    palm.userData.small = 1; // кисти и ботинки самая дальняя модель не рисует (render/lod.js)
     let fs = null;
     const grip = (on) => {
       if (on && !fs) {
         fs = mesh(handG(-s, 1), glove, el);
+        fs.userData.small = 1;
         restFist(fs, s);
         L[s].fs = fs;
       }
       if (fs) fs.visible = on;
       palm.visible = !on;
     };
-    mesh(yield* shoeG.steps(low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : 0), shoeM(), kn);
+    mesh(yield* shoeG.steps(...shoeA), shoeM(), kn).userData.small = 1;
     L[s] = { sh, el, hip, kn, grip };
   }
   IN.updateMatrixWorld(true);
@@ -625,47 +700,20 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
       ),
     );
   const wear = (q, m) => {
-      const n = new THREE.SkinnedMesh(q, m);
-      n.bind(sk, new THREE.Matrix4());
-      n.boundingSphere = SPH();
-      IN.add(n);
-      return n;
-    },
-    F = fem ? 1 : 0;
-  const long = !light && o.long,
-    kind = light ? (dress ? 'dress' : 'tee') : long ? 'half' : 'coat',
-    TK = light ? o.sk : o.k,
-    sleeve = light ? (gran ? 'l' : 's') : 'c',
-    neck = light ? 'crew' : TK === 'wool' ? 'lapel' : 'stand';
-  const top = yield* topGeo.steps(
-    kind,
-    sleeve,
-    neck,
-    F,
-    o.belly ? 1 : 0,
-    TK === 'puffer' && !light ? 1 : 0,
-    sit ? 1 : 0,
-  );
+    const n = new THREE.SkinnedMesh(q, m);
+    n.bind(sk, new THREE.Matrix4());
+    n.boundingSphere = SPH();
+    IN.add(n);
+    return n;
+  };
+  const top = yield* topGeo.steps(...topA);
+  yield;
+  wear(top, yield* topMat.steps(...topM));
   yield;
   wear(
-    top,
-    topMat(
-      TK,
-      light ? o.top : o.coat,
-      light ? 'light' : 'warm',
-      [
-        gran ? o.cardi || '#6d5a4e' : '',
-        HEMS[kind],
-        o.stripe && !light ? 1 : '',
-        o.gear || (o.med ? 'med' : ''),
-        o.riot ? 1 : '',
-      ].join('|'),
-      // У формы и нейлона рисунок не зависит от лица.
-      TK === 'uni' || TK === 'nylon' ? 0 : f.seed,
-    ),
+    yield* legGeo.steps(bareL ? 1 : 0),
+    bareL ? tone(gran ? '#a9806a' : f.skin) : yield* legMat.steps(o.leg, o.lk === 'denim'),
   );
-  yield;
-  wear(yield* legGeo.steps(bareL ? 1 : 0), bareL ? tone(gran ? '#a9806a' : f.skin) : legMat(o.leg, o.lk === 'denim'));
   if (sleeve === 's') wear(yield* armG.steps(), skin);
   for (const s of [-1, 1]) {
     L[s].sh.rotation.z = 0;
@@ -674,11 +722,10 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
     L[s].hip.scale.set(slimL, 1, slimL);
   }
   yield;
-  const M = personMaterial(o, light, lite);
+  const M = yield* personMaterial.steps(o, light, lite);
   yield;
   mesh(neckG(F), M, body);
-  const hat = light ? (f.old > 0.95 && fem ? 'scarf' : 'none') : o.hat;
-  const hd = mesh(headG(o.face, hat, o.locks || 0, lite), M, head);
+  const hd = mesh(yield* headG.steps(...headA), M, head);
   hd.position.y = 0.032;
   if (o.kid) head.scale.setScalar(1.17);
   if (!light && (!o.gear || o.gear === 'quiet') && TK === 'wool' && !(o.hat === 'scarf')) mesh(scarfG(), M, body);
@@ -750,6 +797,6 @@ const backM = memo(() => {
   g.fillText('ПАТРУЛЬ', 256, 69, 480);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = Math.min(8, Q.aniso);
   return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 });
 });

@@ -1,5 +1,6 @@
 // Вещи владельца с его фото: куртки, штаны, обувь. Ткань грузится, когда вещь надели, лишнее выкидывается
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { box, clamp, merge, paint, smooth } from '../core/utils.js';
 import {
   bareArm,
@@ -30,7 +31,7 @@ const memo = (f, m = new Map()) => (...a) => {
   if (!m.has(k)) m.set(k, f(...a));
   return m.get(k);
 };
-const LITE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const LITE = Q.lite;
 const LONG = [4, 8, 14, 15],
   COLLAR = [3, 6, 9, 18, 19],
   QUILT = [8, 10],
@@ -73,7 +74,10 @@ async function load(q) {
   try {
     const b = await bytes(asset(`clothes/${q.k}.webp`));
     const o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-    if (LITE) Object.assign(o, { resizeWidth: { s: 400, p: 256, t: 576 }[q.k[0]], resizeQuality: 'high' });
+    if (LITE) { // на слабом устройстве своя одежда ещё мельче
+      const w = Math.round({ s: 400, p: 256, t: 576 }[q.k[0]] * Q.by(1, 1, 0.75, 0.5));
+      Object.assign(o, { resizeWidth: w, resizeQuality: 'high' });
+    }
     const im = await createImageBitmap(new Blob([b], { type: 'image/webp' }), o);
     if (!store.has(q.k)) {
       im.close();
@@ -85,7 +89,7 @@ async function load(q) {
     t.premultiplyAlpha = false;
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.ClampToEdgeWrapping;
-    t.anisotropy = 8;
+    t.anisotropy = Math.min(8, Q.aniso);
     t.needsUpdate = true;
     q.map.dispose();
     q.map = t;
@@ -140,7 +144,7 @@ const h = LITE ? 0.0175 : 0.0125,
       }),
       jacketW(long),
     );
-  });
+  }, 'coat');
 const tee = slow(function* (long) {
   const f = teeOf(long);
   return weigh(
@@ -152,7 +156,7 @@ const tee = slow(function* (long) {
     }),
     jacketW(false, true),
   );
-});
+}, 'tee');
 const LSL = [3, 5, 7, 13, 17];
 export const shortTee = (k) => !!k && k[0] === 't' && !LSL.includes(num(k));
 const flesh = (x, y, z) => {
@@ -164,7 +168,7 @@ export const armGeo = slow(function* () {
     yield* skinSteps(bareArm, [-0.56, 0.86, -0.075], [0.56, 1.4, 0.065], LITE ? 0.013 : 0.0095, { col: flesh }),
     bareW,
   );
-});
+}, 'armBare');
 export const armFp = memo(() =>
   skinOf(
     (x, y, z) => Math.max(Math.hypot(x, z) - 0.0285 - 0.014 * clamp(-y / 0.4, 0, 1), y - 0.012, -0.47 - y),
@@ -184,15 +188,20 @@ coatGeo.steps = (k) => {
   const [f, ...a] = coatKind(k);
   return f.steps(...a);
 };
+coatGeo.want = (k) => {
+  const [f, ...a] = coatKind(k);
+  f.want(...a);
+};
 const legs = slow(function* (cargo) {
   const f = cargo ? pants : jeans;
   return weigh(
     yield* skinSteps(f, [-0.31, 0.015, -0.18], [0.31, 1.06, 0.18], h, { ao: { r: [[0.02, 0.3], [0.05, 0.3]], f } }),
     pantsW,
   );
-});
+}, 'legs');
 export const legGeo = (k) => legs(CARGO.includes(num(k)));
 legGeo.steps = (k) => legs.steps(CARGO.includes(num(k)));
+legGeo.want = (k) => legs.want(CARGO.includes(num(k)));
 // нашивка на левом рукаве: тёмный прямоугольник на двух пуговицах, жёлтый круг со стрелкой
 const badgeG = memo(() => {
     const L = [
@@ -448,5 +457,5 @@ export const shoeOf = slow(function* (k) {
     ao: { r: [[0.012, 0.32], [0.03, 0.22]], f },
     col: c,
   });
-});
+}, 'shoeOf');
 export const shoeRough = (k) => SHOE[k]?.[2] || 0.75;
