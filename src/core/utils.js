@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Q } from './quality.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function rng(seed) {
@@ -57,11 +58,20 @@ export function tileNoise(size, cells, octaves, seed, gain = 0.5) {
   return out;
 }
 
-export function canvas(w, h = w) {
+// Холст для рисования. read: его точки потом читают обратно (getImageData) или им рисуют по такому же холсту.
+// Такой холст рисует процессор: иначе каждое чтение ждёт видеокарту. Остальные на настольной машине рисует
+// видеокарта, и делает это в своём процессе, пока двор собирается дальше: процессору рисовать карту земли
+// 4096×4096 полсекунды, и всё это время загрузка стояла. На телефоне по-старому: там память видеокарты дороже.
+export function canvas(w, h = w, read = false) {
+  // в фоновом потоке (core/remote.js) страницы нет, холст там свой; рисует его сам поток, и точки он всегда читает
+  if (typeof document === 'undefined') {
+    const c = new globalThis.OffscreenCanvas(w, h);
+    return [c, c.getContext('2d', { willReadFrequently: true })];
+  }
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  return [c, c.getContext('2d', { willReadFrequently: true })];
+  return [c, c.getContext('2d', read || Q.touch ? { willReadFrequently: true } : undefined)];
 }
 
 // картинка уже на видеокарте: копию в памяти отпускаем, иначе телефону не хватает места.
@@ -72,7 +82,7 @@ function shrink(im) {
   const S = 96, W = im.width, H = im.height, d = new Uint8Array(S * S * 3);
   let q = im.data, w = W, h = H;
   if (!q) {
-    pen ||= canvas(S)[1];
+    pen ||= canvas(S, S, true)[1];
     pen.clearRect(0, 0, S, S);
     pen.drawImage(im, 0, 0, S, S);
     q = pen.getImageData(0, 0, S, S).data;
@@ -100,6 +110,7 @@ export const small = (t) => {
 };
 export function thin(t) {
   let ref = null;
+  t.isThin = true;
   t.onUpdate = () => {
     const im = t.source.data;
     if (!im || im.gone) return;
@@ -146,7 +157,9 @@ export function halve(t, from = 1024) {
     t.source.data = { data: o, width: w, height: h };
   } else {
     const [c, g] = canvas(w, h);
-    g.imageSmoothingQuality = 'high';
+    // ровно вдвое: обычное сглаживание и так усредняет четыре точки в одну, а «high» на слабом телефоне
+    // считает втрое дольше, и картинок таких сотня
+    g.imageSmoothingQuality = Q.weak ? 'low' : 'high';
     g.drawImage(im, 0, 0, w, h);
     t.source.data = c;
     t.once = true;
@@ -155,11 +168,35 @@ export function halve(t, from = 1024) {
   return t;
 }
 
+// Готовая картинка, которую больше не перерисовывают (витрины, вывески, росписи на стенах: их десятки).
+// На слабом устройстве она уходит на видеокарту сразу, не дожидаясь, пока попадёт в кадр: там она не больше
+// предела видеокарты, а холст в памяти (до 4 МБ каждый) освобождается. Иначе всё, мимо чего игрок
+// ещё не прошёл, лежит в памяти целиком, и телефону с гигабайтом её не хватает.
+const soon = new Set();
+export const still = (t) => {
+  if (Q.weak && t.image?.getContext) {
+    t.once = true;
+    soon.add(t);
+  }
+  return t;
+};
+// то же, и на слабом устройстве вдвое меньше: каждая такая картинка с половину экрана телефона
+export const lighter = (t) => still(Q.weak ? halve(t, 512) : t);
+// отправить готовые картинки на видеокарту: зовётся в паузах загрузки и понемногу из кадра
+export function drain(R, ms = 2) {
+  const t0 = performance.now();
+  for (const t of soon) {
+    soon.delete(t);
+    if (!t.source.data?.gone) R.initTexture(t);
+    if (performance.now() - t0 > ms) break;
+  }
+}
+
 export function tex(src, { srgb = true, repeat = true, aniso = 8 } = {}) {
   const t = new THREE.CanvasTexture(src);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  t.anisotropy = aniso;
+  t.anisotropy = Math.min(aniso, Q.aniso);
   return thin(t);
 }
 
@@ -189,7 +226,7 @@ export function dataTex(data, w, h, repeat = true) {
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
+  t.anisotropy = Math.min(8, Q.aniso);
   t.needsUpdate = true;
   return thin(t);
 }
@@ -209,12 +246,48 @@ export function paint(geo, color = '#888') {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
+// Коробок при сборке двора тысячи. Раньше каждая шла через BoxGeometry → toNonIndexed → paint: восемь массивов на штуку,
+// и на слабом телефоне это полсекунды загрузки. Пишем три массива сразу, порядок вершин тот же, что давал three.js.
+let BOX = null;
+const _m = new THREE.Matrix4();
 export function box(w, h, d, x, y, z, color, rx = 0, ry = 0, rz = 0) {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (rx) g.rotateX(rx);
-  if (ry) g.rotateY(ry);
-  if (rz) g.rotateZ(rz);
-  return paint(g.translate(x, y, z), color);
+  if (!BOX) {
+    const t = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+    BOX = [t.attributes.position.array, t.attributes.normal.array];
+  }
+  const [P0, N0] = BOX, n = P0.length, P = new Float32Array(n), N = new Float32Array(N0), C = new Float32Array(n);
+  for (let i = 0; i < n; i += 3) {
+    P[i] = P0[i] * w;
+    P[i + 1] = P0[i + 1] * h;
+    P[i + 2] = P0[i + 2] * d;
+  }
+  // повороты по очереди, как rotateX → rotateY → rotateZ у геометрии
+  for (const [a, axis] of rx || ry || rz ? [[rx, 'X'], [ry, 'Y'], [rz, 'Z']] : []) {
+    if (!a) continue;
+    const e = _m['makeRotation' + axis](a).elements;
+    for (const A of [P, N]) {
+      for (let i = 0; i < n; i += 3) {
+        const X = A[i], Y = A[i + 1], Z = A[i + 2];
+        A[i] = e[0] * X + e[4] * Y + e[8] * Z;
+        A[i + 1] = e[1] * X + e[5] * Y + e[9] * Z;
+        A[i + 2] = e[2] * X + e[6] * Y + e[10] * Z;
+      }
+    }
+  }
+  _c.set(color === undefined ? '#888' : color);
+  for (let i = 0; i < n; i += 3) {
+    P[i] += x;
+    P[i + 1] += y;
+    P[i + 2] += z;
+    C[i] = _c.r;
+    C[i + 1] = _c.g;
+    C[i + 2] = _c.b;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  return g;
 }
 const _up = new THREE.Vector3(0, 1, 0);
 export function rod(a, b, r0, color, r1 = r0, seg = 7) {
