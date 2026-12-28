@@ -4,6 +4,8 @@ import { S } from '../core/seasons.js';
 import { Q } from '../core/quality.js';
 import { canvas, lerp, lighter, merge, rng, rod, tex } from '../core/utils.js';
 import { matte } from '../render/matte.js';
+import { DISTANT } from './distant.js';
+import { bakeTrees } from './tree-impostors.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // куст травы шире своей середины: у самого края асфальта он лёг бы на дорогу. За двором карта дорог грубее, отступ больше
@@ -617,7 +619,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           if (i === 2 && K.twig) im.renderOrder = 2;
           scene.add(im);
-          const o = { im, lo, hi, cap, n: 0, on, far: SHARE && !!far };
+          const o = { im, lo, hi, cap, n: 0, on, far: SHARE && !!far, buffers: [im.instanceMatrix] };
           if (o.far) {
             common[far] = o;
             shared.add(k);
@@ -703,7 +705,8 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       scene.add(im);
     }
   }
-  const it = [], see = { k: 1 };
+  const it = [], see = { k: 1, revision: 0 };
+  let impostors;
   let lx = 1e9, lz = 1e9, la = 9, lp = 9, lf0 = -1, lk = 0;
   const update = (x, z, yaw = null, pitch = 0, half = 0.9) => {
     const lf = S.leaf.value > 0 ? 1 : 0, cull = yaw !== null && Math.abs(pitch) < 0.75;
@@ -753,6 +756,16 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     }
     const V2 = it.slice(0, n).sort((a, b) => a.d - b.d);
     for (const { d, t } of V2) {
+      // Целое дерево переходит на одну карточку, включая ствол. Кусты и туи сюда не попадают.
+      if (impostors && t.b.card && d >= impostors.lo ** 2) {
+        const o = impostors;
+        if (o.n < o.cap) {
+          o.im.instanceMatrix.array.set(t.matrix, o.n * 16);
+          o.card.array.set(lf ? t.b.card.leafy : t.b.card.bare, o.n * 4);
+          o.n++;
+        }
+        continue;
+      }
       for (const o of t.b) {
         if (d >= o.lo * o.lo && d < o.hi * o.hi && o.n < o.cap && (!o.on || (o.on > 0) === !!lf)) {
           o.im.instanceMatrix.array.set(o.far && t.far ? t.far : t.matrix, o.n++ * 16);
@@ -763,11 +776,13 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       o.im.count = o.n;
       o.im.visible = o.n > 0;
       if (!o.n) continue;
-      const A = o.im.instanceMatrix;
-      A.clearUpdateRanges();
-      A.addUpdateRange(0, o.n * 16);
-      A.needsUpdate = true;
+      for (const A of o.buffers) {
+        A.clearUpdateRanges();
+        A.addUpdateRange(0, o.n * A.itemSize);
+        A.needsUpdate = true;
+      }
     }
+    see.revision++;
   };
   // дерево сломали: убрать из общей пачки, дать отдельные куски, вернуть назад
   const cell = (t) => H.get(cellKey(t.x, t.z)),
@@ -783,6 +798,13 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     };
   return {
     see,
+    batches: P,
+    bake(R) {
+      if (!DISTANT || impostors) return;
+      impostors = bakeTrees(R, scene, kinds, mats, foliage.map, bags, cap1, SEE);
+      P.push(impostors);
+      fresh();
+    },
     update,
     shade,
     fresh,
