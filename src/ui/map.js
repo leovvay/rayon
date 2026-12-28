@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { canvas, clamp } from '../core/utils.js';
+import { Q } from '../core/quality.js';
 import { drawStreetNames } from '../world/streets.js';
 
 // Карта района: подложка, маршрут по дорогам и круглый радар в углу. Новый кусок города добавится сам, как только появится в данных.
@@ -245,7 +246,7 @@ export function makeNav({ D, city, homes, places, streets }) {
   };
   let room = 40; // сколько плиток помним: всё, что на экране, и немного рядом
   const TS = 200,
-    TK = 2,
+    TK = Q.weak ? 1 : 2, // точек на метр: на слабом телефоне плитка вчетверо легче
     tiles = new Map(),
     tile = (i, j, make) => {
       const k = i + ',' + j;
@@ -263,14 +264,18 @@ export function makeNav({ D, city, homes, places, streets }) {
     };
   const ar = city.area;
   let whole = null;
-  const base = () => (whole ||= paint(0, 0.7, ar.x0, ar.z0, ar.x1, ar.z1, true));
-  // рисует кусок карты в уже настроенных координатах (метры). n: сколько новых плиток можно сделать за раз
-  const ground = (g, x0, z0, x1, z1, fine, n = 1) => {
+  const base = () => (whole ||= paint(0, Q.by(0.7, 0.7, 0.4, 0.3), ar.x0, ar.z0, ar.x1, ar.z1, true));
+  // рисует кусок карты в уже настроенных координатах (метры). n: сколько новых плиток можно сделать за раз,
+  // bare: общую карту под плитками ради этого вызова не создаём
+  const ground = (g, x0, z0, x1, z1, fine, n = 1, bare = false) => {
     let ready = true;
-    // пока чёткие плитки не готовы, под ними лежит общая карта: дыр не видно
-    if (!fine || n < 9) g.drawImage(base(), ar.x0, ar.z0, ar.x1 - ar.x0, ar.z1 - ar.z0);
+    // пока чёткие плитки не готовы, под ними лежит общая карта: дыр не видно.
+    // На слабом устройстве ради радара её не рисуем (это холст на весь город): появится, когда откроют большую карту
+    if ((!fine || n < 9) && (whole || !bare)) {
+      g.drawImage(base(), ar.x0, ar.z0, ar.x1 - ar.x0, ar.z1 - ar.z0);
+    }
     if (fine) {
-      room = Math.max(24, (Math.ceil((x1 - x0) / TS) + 1) * (Math.ceil((z1 - z0) / TS) + 1) + 8);
+      room = Math.max(Q.weak ? 12 : 24, (Math.ceil((x1 - x0) / TS) + 1) * (Math.ceil((z1 - z0) / TS) + 1) + 8);
       for (let i = Math.floor(x0 / TS); i <= Math.floor(x1 / TS); i++) {
         for (let j = Math.floor(z0 / TS); j <= Math.floor(z1 / TS); j++) {
           const c = tile(i, j, n > 0);
@@ -441,7 +446,7 @@ export function makeNav({ D, city, homes, places, streets }) {
     q.scale(z, z);
     q.translate(-p.x, -p.z);
     const rr = R / z * 1.02;
-    ground(q, p.x - rr, p.z - rr, p.x + rr, p.z + rr, true);
+    ground(q, p.x - rr, p.z - rr, p.x + rr, p.z + rr, true, 1, Q.weak);
     q.restore();
     nav.line(q, f, 9);
     if (stars.n) {

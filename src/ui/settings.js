@@ -1,4 +1,5 @@
 import { clamp } from '../core/utils.js';
+import { Q } from '../core/quality.js';
 
 // Настройки: графика, звук, управление, игра. Всё меняется сразу, за меню видно район.
 const DEF = {
@@ -50,11 +51,16 @@ const SETS = {
 export const cfg = { ...DEF };
 export function loadCfg(touch) {
   if (touch) Object.assign(DEF, { res: 100, sharp: 35 });
+  // слабое устройство: тени проще, резкость выключена (это четыре лишних чтения кадра на точку)
+  if (Q.weak) Object.assign(DEF, { shadow: 1, sharp: 0 });
+  if (Q.low) Object.assign(DEF, { shadow: 0, grass: 0, grain: 0 });
   Object.assign(cfg, DEF);
   try {
     const q = JSON.parse(localStorage.getItem('rayon.cfg') || '{}');
     for (const k in DEF) if (typeof q[k] === 'number' && Number.isFinite(q[k])) cfg[k] = clamp(q[k], ...LIM[k]);
   } catch { /* хранилища нет */ }
+  // пока качество стоит на «само», тени и трава идут за классом устройства, а не за тем, что запомнилось раньше
+  if (cfg.auto) { for (const k of ['res', 'draw', 'grass', 'shadow']) cfg[k] = DEF[k]; }
   return cfg;
 }
 
@@ -131,10 +137,14 @@ export function makeMenu(
     };
   const PAGES = {
     графика() {
+      if (style.can) {
+        body.append(
+          pick('рисовка', [['real', 'реализм'], ['toon', 'комикс']], style.on ? 'toon' : 'real', (v) => {
+            if ((v === 'toon') !== style.on) style.set(v);
+          }),
+        );
+      }
       body.append(
-        pick('рисовка', [['real', 'реализм'], ['toon', 'комикс']], style.on ? 'toon' : 'real', (v) => {
-          if ((v === 'toon') !== style.on) style.set(v);
-        }),
         pick('качество', [['auto', 'само'], ...Object.entries(SETS).map(([k, v]) => [k, v[0]])], now(), (k) => {
           if (k === 'auto') {
             Object.assign(cfg, {
@@ -160,17 +170,20 @@ export function makeMenu(
         yes('густая трава', cfg.grass, (v) => set('grass', v)),
         yes('показывать FPS', cfg.fps, (v) => set('fps', v)),
       );
-      if (touch) {
-        body.append(
-          pick(
-            'текстуры',
-            [['', 'само'], ['full', 'полные'], ['lite', 'лёгкие']],
-            quality.get(),
-            (v) => quality.set(v),
-          ),
-          el('p', 'note', 'Текстуры меняются с перезагрузкой страницы.'),
-        );
-      }
+      body.append(
+        pick(
+          'устройство',
+          [['', 'само'], ['full', 'мощное'], ['lite', 'слабое'], ['potato', 'картошка']],
+          quality.get(),
+          (v) => quality.set(v),
+        ),
+        el(
+          'p',
+          'note',
+          `Сейчас: ${quality.name}. От этого зависят картинки, сетки и свет; меняется с перезагрузкой страницы. ` +
+            '«Картошка» для самого старого железа: без теней и отражений, всё по минимуму.',
+        ),
+      );
       body.append(
         el('p', 'note', 'Тормозит: сначала убавь чёткость и тени. «Само» подстраивается под твоё устройство.'),
         Object.assign(el('button', 'wide', 'сбросить графику'), {
