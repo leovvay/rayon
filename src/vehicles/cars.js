@@ -258,25 +258,25 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     b.dirty = true;
   }
   // Для теней дополнительно нужны только машины в области солнца.
-  const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere();
-  function cull(cam, shadow = null) {
-    if (cam) fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  const ball = new THREE.Sphere();
+  function cull(view) {
+    const eye = view?.eye, shadow = view?.shadow;
     // стёкла, которые с прошлого кадра разбили или сменили вид
     if (stale.size) {
       for (const f of stale) f();
       stale.clear();
     }
     // дальше этого машин не видно: на слабом устройстве даль короче, и модели дальних типов не лепятся вовсе
-    const far2 = cam ? (SIGHT * api.range()) ** 2 : 0;
+    const far2 = eye ? (SIGHT * api.range()) ** 2 : 0;
     let built = false, waiting = 0;
     for (const b of Object.values(batch)) {
       let same = !b.dirty;
       b.mine.forEach((o, i) => {
         let k = -1;
         if (!b.off[i]) {
-          if (!cam) k = 0;
+          if (!eye) k = 0;
           else {
-            const p = o.pos, d2 = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2;
+            const p = o.pos, d2 = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
             if (d2 > far2 && d2 > 4e4) { // далеко и тени оттуда не достанет: дальше не считаем
               if (b.was[i] !== -1) same = (b.was[i] = -1, false);
               return;
@@ -284,11 +284,8 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
             ball.center.set(p.x, p.y + relief.at(p.x, p.z), p.z);
             ball.radius = b.r;
             if (shadow && shadow.intersectsSphere(ball)) k = 0;
-            else {
-              ball.center.y -= relief.e0;
-              if (d2 < far2 && fr.intersectsSphere(ball)) {
-                k = d2 < STEP[0] ? 0 : d2 < STEP[1] ? 1 : d2 < STEP[2] ? 2 : 3;
-              }
+            else if (d2 < far2 && view.frustum.intersectsSphere(ball) && !view.occluded?.(ball)) {
+              k = d2 < STEP[0] ? 0 : d2 < STEP[1] ? 1 : d2 < STEP[2] ? 2 : 3;
             }
           }
         }
@@ -300,7 +297,7 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       if (!b.sets) {
         // модели этого типа ещё нет: лепим, если такая машина в кадре, но не больше одной модели за кадр
         b.dirty = true;
-        if (!cam || !b.was.some((k) => k >= 0)) continue;
+        if (!eye || !b.was.some((k) => k >= 0)) continue;
         waiting++;
         if (!geo[b.t]) {
           // модель считает фоновый поток: кадр его не ждёт, машина появится, как только придёт ответ.

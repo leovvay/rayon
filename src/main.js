@@ -3960,8 +3960,8 @@ function paint() {
   const shadows = sun.castShadow && R.shadowMap.needsUpdate ? sun.shadow.getFrustum() : null;
   if (shadows || lodN++ % 8 === 0) lodUpdate(shadows);
   if (shadows) lodN = 0; // на следующем кадре сразу вернём видимость для камеры
-  autos.cull(cam, shadows);
-  visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
+  const view = visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
+  autos.cull(view);
   film.draw(scene, cam);
 }
 // селфи: камера на вытянутой руке смотрит в лицо
