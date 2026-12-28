@@ -107,7 +107,8 @@ export async function makeScene({ breath, touch, weak, shadows = 2 }) {
   sun.shadow.updateMatrices(sun);
   S.on((q) => {
     scene.fog.color.set(q.fog);
-    scene.fog.density = q.dens * Q.by(0.74, 0.9, 0.95, 1.05);
+    // даль видно: иначе за дымкой пропадают склоны
+    scene.fog.density = q.dens * Q.by(0.46, 0.66, 0.85, 1.05);
     sun.color.set(q.sun);
     sun.intensity = q.sunI;
     for (const g of [M.glass, M.glassFar]) g.uniforms.uSky.value.set(q.fog);

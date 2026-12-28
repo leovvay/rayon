@@ -221,6 +221,7 @@ export function makeMaterials(T) {
         vec3 V = normalize(vW - cameraPosition), N = normalize(vWN + vec3(sin(vW.y * 2.3 + vSeed * 40.), cos(vW.x * 1.7 + vW.z * 1.7 + vSeed * 30.), 0.) * .018);
         vec3 R = reflect(V, N);
         float f = .07 + .93 * pow(1. - clamp(-dot(V, N), 0., 1.), 4.);
+        f *= mix(1., .4, smoothstep(70., 220., length(vW - cameraPosition))); // издали окна вскользь горели белыми точками
         float tree = smoothstep(.02, .34, R.y + sin(vW.x * 3. + vW.y * 5. + vSeed * 9.) * .04);
         vec3 room = c; c *= 1. - .93 * uNi;
         c = mix(c, mix(vec3(.10, .105, .11) * (1. - .9 * uNi), uSky, tree), clamp(f + .10 * tree, 0., 1.));
