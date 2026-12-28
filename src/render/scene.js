@@ -1,5 +1,7 @@
 // Рендер, камера, солнце, туман и небо.
 import { MOOD, PLAYER } from '../core/config.js';
+import { Q } from '../core/quality.js';
+import { FLAT, skyLight } from './flat-shading.js';
 import { S } from '../core/seasons.js';
 import * as THREE from 'three';
 import { World } from '../world/collision.js';
@@ -9,22 +11,51 @@ import { makeTextures } from './textures.js';
 import { relief } from '../world/terrain.js';
 
 export async function makeScene({ breath, touch, weak, shadows = 2 }) {
-  const R = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  // контекст уже создан, когда выясняли, что за видеокарта
+  if (!Q.probe.gl) throw new Error('этот браузер не умеет WebGL 2: обнови его или открой игру в другом');
+  const R = new THREE.WebGLRenderer({
+    canvas: Q.probe.canvas,
+    context: Q.probe.gl,
+    antialias: false,
+    powerPreference: 'high-performance',
+  });
   R.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname) && !location.pathname.startsWith('/share');
   R.shadowMap.enabled = true;
   R.shadowMap.type = THREE.VSMShadowMap;
   // Все шесть сторон отражения используют одну и ту же карту теней.
   R.shadowMap.autoUpdate = false;
+  // Потолок размера картинок. Всё, что больше, three уменьшит сам при отправке на видеокарту:
+  // так слабому устройству не достаются вывески и щиты на десятки мегабайт.
+  const texMax = R.capabilities.maxTextureSize;
+  if (Q.weak) {
+    R.capabilities.maxTextureSize = Math.min(texMax, Q.low ? 512 : 1024);
+    // three.js предупреждает о каждой уменьшенной картинке. Здесь это задумано, а не ошибка: не засоряем консоль
+    const warn = console.warn;
+    console.warn = (...a) => {
+      if (!/Texture has been resized|DataTexture is too big/.test(String(a[0]))) warn.apply(console, a);
+    };
+  }
   R.outputColorSpace = THREE.LinearSRGBColorSpace;
   R.toneMapping = THREE.NoToneMapping;
   document.body.prepend(R.domElement);
   const scene = new THREE.Scene(), fogC = new THREE.Color(MOOD.fogColor);
   scene.fog = new THREE.FogExp2(MOOD.fogColor, MOOD.fogDensity);
   const cam = new THREE.PerspectiveCamera(PLAYER.fov, 1, 0.06, 900);
-  const T = makeTextures(weak), M = makeMaterials(T), world = new World(), pmrem = new THREE.PMREMGenerator(R);
+  const T = await makeTextures(), M = makeMaterials(T), world = new World();
+  const pmrem = FLAT ? null : new THREE.PMREMGenerator(R);
 
   // небо как источник света
-  {
+  let ambient = null;
+  if (FLAT) {
+    // слабая видеокарта: вместо карты отражений два цвета, сверху и снизу
+    const top = new THREE.Color();
+    ambient = skyLight(scene);
+    S.on((q) => {
+      fogC.set(q.fog);
+      ambient.tint(fogC, top.set(q.top).lerp(fogC, 0.42));
+      ambient.power = q.env;
+    });
+  } else {
     const s = new THREE.Scene();
     const topC = new THREE.Color(MOOD.fogColor);
     s.add(
@@ -58,9 +89,9 @@ export async function makeScene({ breath, touch, weak, shadows = 2 }) {
   sun.target.position.set(8, 0, -14);
   const shadowSizes = [
     0,
-    1024,
-    weak ? 1536 : touch ? 2048 : 4096,
-    touch ? 4096 : Math.min(8192, R.capabilities.maxTextureSize),
+    Q.low ? 512 : 1024,
+    Q.low ? 1024 : weak ? 1536 : touch ? 2048 : 4096,
+    Q.low ? 2048 : touch ? 4096 : Math.min(8192, texMax),
   ];
   sun.castShadow = !!shadowSizes[shadows];
   if (sun.castShadow) sun.shadow.mapSize.setScalar(shadowSizes[shadows]);
@@ -76,12 +107,17 @@ export async function makeScene({ breath, touch, weak, shadows = 2 }) {
   sun.shadow.updateMatrices(sun);
   S.on((q) => {
     scene.fog.color.set(q.fog);
-    scene.fog.density = q.dens * (touch ? 0.9 : 0.74);
+    scene.fog.density = q.dens * Q.by(0.74, 0.9, 0.95, 1.05);
     sun.color.set(q.sun);
     sun.intensity = q.sunI;
     for (const g of [M.glass, M.glassFar]) g.uniforms.uSky.value.set(q.fog);
   });
   await breath(12);
   const sky = buildSky(scene, T);
-  return { M, R, T, cam, pmrem, scene, shadowSizes, sky, sun, world };
+  // сила рассеянного света неба: меняется со временем суток
+  const skyPower = (v) => {
+    scene.environmentIntensity = v;
+    if (ambient) ambient.power = v;
+  };
+  return { M, R, T, cam, pmrem, scene, shadowSizes, sky, skyPower, sun, world };
 }

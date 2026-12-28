@@ -1,9 +1,15 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { canvas, clamp, dataTex, halve, lerp, normalTex, rng, smooth, tex, tileNoise } from '../core/utils.js';
+import { FLAT } from './flat-shading.js';
+import { slow, together } from '../core/bits.js';
+
+// при простом свете (слабые устройства) карты неровностей никто не читает: не считаем их и не держим в памяти
+const bump = FLAT ? () => null : normalTex;
 
 // каменная крошка: тысячи мелких камней на растворе
 function pebble() {
-  const S = 1024, [c, g] = canvas(S), r = rng(11);
+  const S = 1024, [c, g] = canvas(S, S, true), r = rng(11);
   g.fillStyle = '#8e8776';
   g.fillRect(0, 0, S, S);
   const tones = [
@@ -37,7 +43,7 @@ function pebble() {
   }
   const d = g.getImageData(0, 0, S, S).data, h = new Float32Array(S * S);
   for (let i = 0; i < h.length; i++) h[i] = d[i * 4] / 255;
-  return { map: tex(c), nrm: normalTex(h, S, 2.2) };
+  return { map: tex(c), nrm: bump(h, S, 2.2) };
 }
 
 function fromHeight(S, fn, strength, h) {
@@ -50,7 +56,7 @@ function fromHeight(S, fn, strength, h) {
     im.data[i * 4 + 3] = 255;
   }
   g.putImageData(im, 0, 0);
-  return { c, g, map: null, nrm: normalTex(h, S, strength) };
+  return { c, g, map: null, nrm: bump(h, S, strength) };
 }
 
 // старый слежавшийся снег: ноздреватый, с сором и следами
@@ -99,7 +105,12 @@ function snow() {
 
 // асфальт: битум и настоящий щебень, камень к камню. Тайл 2,4 м
 function asphalt() {
-  const S = 1024, [c, g] = canvas(S), r = rng(33), fine = tileNoise(S, 128, 3, 31, 0.8), H = canvas(S), k = H[1];
+  const S = 1024,
+    [c, g] = canvas(S),
+    r = rng(33),
+    fine = tileNoise(S, 128, 3, 31, 0.8),
+    H = canvas(S, S, true),
+    k = H[1];
   g.fillStyle = '#343230';
   g.fillRect(0, 0, S, S);
   k.fillStyle = '#383838';
@@ -147,7 +158,7 @@ function asphalt() {
   }
   const d = k.getImageData(0, 0, S, S).data, h = new Float32Array(S * S);
   for (let i = 0; i < h.length; i++) h[i] = d[i * 4] / 255 * 0.7 + fine[i] * 0.3;
-  return { map: tex(c, { aniso: 16 }), nrm: normalTex(h, S, 1.7) };
+  return { map: tex(c, { aniso: 16 }), nrm: bump(h, S, 1.7) };
 }
 
 // износ дорог на 22 м: R трещины, G заплаты, B масло и грязь
@@ -260,7 +271,7 @@ function wear() {
 // тротуарная плита 60×30 вразбежку, швы с песком и мхом. Тайл 2,4 м, в альфе высота
 function paver() {
   const S = 1024,
-    [c, g] = canvas(S),
+    [c, g] = canvas(S, S, true),
     r = rng(37),
     n = tileNoise(S, 5, 5, 38),
     f = tileNoise(S, 150, 2, 39, 0.8),
@@ -376,7 +387,7 @@ function concrete() {
 }
 
 function brick() {
-  const S = 512, [c, g] = canvas(S), r = rng(51), rows = 14, cols = 4, bh = S / rows, bw = S / cols;
+  const S = 512, [c, g] = canvas(S, S, true), r = rng(51), rows = 14, cols = 4, bh = S / rows, bw = S / cols;
   g.fillStyle = '#6d6a64';
   g.fillRect(0, 0, S, S);
   for (let y = 0; y < rows; y++) {
@@ -392,7 +403,7 @@ function brick() {
   }
   const d = g.getImageData(0, 0, S, S).data, h = new Float32Array(S * S);
   for (let i = 0; i < h.length; i++) h[i] = d[i * 4] / 255;
-  return { map: tex(c), nrm: normalTex(h, S, 1.6) };
+  return { map: tex(c), nrm: bump(h, S, 1.6) };
 }
 
 function bark() {
@@ -420,7 +431,7 @@ function bark() {
 
 // сосновая кора: чешуйчатые пластины с глубокими трещинами между ними
 function pineBark() {
-  const S = 512, [c, g] = canvas(S), [c2, h] = canvas(S), r = rng(67);
+  const S = 512, [c, g] = canvas(S), [c2, h] = canvas(S, S, true), r = rng(67);
   g.fillStyle = '#4a3b31';
   g.fillRect(0, 0, S, S);
   h.fillStyle = '#000';
@@ -462,7 +473,7 @@ function pineBark() {
   }
   const d = h.getImageData(0, 0, S, S).data, H = new Float32Array(S * S);
   for (let i = 0; i < H.length; i++) H[i] = d[i * 4] / 255;
-  return { map: tex(c), nrm: normalTex(H, S, 2.4) };
+  return { map: tex(c), nrm: bump(H, S, 2.4) };
 }
 
 // плакучие берёзовые прутья на прозрачной карточке
@@ -495,7 +506,7 @@ function twigs() {
 
 // еловая лапа: слева ствол, вправо кончик
 function spruce() {
-  const W = 512, H = 256, [c, g] = canvas(W, H), r = rng(81);
+  const W = 512, H = 256, [c, g] = canvas(W, H, true), r = rng(81);
   const needle = (x, y, a, l) => {
     g.strokeStyle = r.pick(['#1d2a1f', '#26362a', '#1a261c', '#304230', '#22301f', '#3a4e34']);
     g.lineWidth = r.range(1.6, 2.8);
@@ -709,7 +720,7 @@ function steam() {
 
 // прошлогодняя трава и листья на проталинах
 function grass() {
-  const S = 1024, [c, g] = canvas(S), r = rng(101);
+  const S = 1024, [c, g] = canvas(S, S, true), r = rng(101);
   g.fillStyle = '#3b3325';
   g.fillRect(0, 0, S, S);
   for (let i = 0; i < 26000; i++) {
@@ -736,12 +747,12 @@ function grass() {
   }
   const d = g.getImageData(0, 0, S, S).data, h = new Float32Array(S * S);
   for (let i = 0; i < h.length; i++) h[i] = d[i * 4] / 255;
-  return { map: tex(c), nrm: normalTex(h, S, 2) };
+  return { map: tex(c), nrm: bump(h, S, 2) };
 }
 
 // сосновая хвоя: пучки
 function pine() {
-  const S = 512, [c, g] = canvas(S), r = rng(111);
+  const S = 512, [c, g] = canvas(S, S, true), r = rng(111);
   for (let i = 0; i < 95; i++) {
     const a = r() * 6.28, q = Math.sqrt(r()) * 190, x = 256 + Math.cos(a) * q, y = 256 + Math.sin(a) * q * 0.72;
     g.strokeStyle = 'rgba(58,44,34,.9)';
@@ -773,12 +784,44 @@ function pine() {
   return tex(c, { repeat: false });
 }
 
-// lite: телефон, крупные картинки вдвое меньше
-export function makeTextures(lite) {
-  const q = (o) => {
-    if (lite) { for (const t of o.isTexture ? [o] : Object.values(o)) if (t?.isTexture) halve(t); }
-    return o;
-  };
+// Каждую картинку двора рисует фоновый поток (core/remote.js), все разом на разных ядрах: страница их только ждёт.
+// Раньше это была треть секунды работы самой страницы плюс столько же браузеру на отрисовку холстов.
+const PAINT = {
+  pebble,
+  snow,
+  asphalt,
+  concrete,
+  brick,
+  bark,
+  pineBark,
+  twigs,
+  spruce,
+  pine,
+  grass,
+  wear,
+  paver,
+  lawn: lawnTex,
+  rooms,
+  steam,
+};
+// слабое устройство: крупные картинки вдвое меньше, на самом слабом вчетверо. Уменьшает их тоже поток, сразу после
+// рисования: на страницу едет уже маленькая
+const small = (o) => {
+  if (Q.weak) {
+    for (const t of o.isTexture ? [o] : Object.values(o)) {
+      if (!t?.isTexture) continue;
+      halve(t);
+      if (Q.low) halve(t, 512);
+    }
+  }
+  return o;
+};
+const LEAF = Object.fromEntries(Object.entries(PAINT).map(([k, f]) => [k, slow(() => small(f()), 'tex.' + k)]));
+// заказать все картинки потокам заранее, в самом начале загрузки: к makeTextures они уже готовы
+export const orderTextures = () => {
+  for (const k in LEAF) LEAF[k].want();
+};
+export async function makeTextures() {
   const S = 512,
     ch = [
       tileNoise(S, 4, 6, 1, 0.55),
@@ -790,23 +833,9 @@ export function makeTextures(lite) {
   for (let k = 0; k < 4; k++) {
     for (let i = 0; i < S * S; i++) d[i * 4 + k] = clamp((ch[k][i] - 0.5) * 1.9 + 0.5, 0, 1) * 255;
   }
-  return {
-    noise: dataTex(d, S, S),
-    pebble: q(pebble()),
-    snow: q(snow()),
-    asphalt: q(asphalt()),
-    concrete: q(concrete()),
-    brick: q(brick()),
-    bark: q(bark()),
-    pineBark: q(pineBark()),
-    twigs: q(twigs()),
-    spruce: q(spruce()),
-    pine: q(pine()),
-    grass: q(grass()),
-    wear: q(wear()),
-    paver: q(paver()),
-    lawn: q(lawnTex()),
-    rooms: q(rooms()),
-    steam: q(steam()),
-  };
+  const T = { noise: dataTex(d, S, S) }, keys = Object.keys(LEAF);
+  for (const k of keys) LEAF[k].want();
+  const made = await together(keys.map((k) => LEAF[k].steps()));
+  keys.forEach((k, i) => (T[k] = made[i]));
+  return T;
 }

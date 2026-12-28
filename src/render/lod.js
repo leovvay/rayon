@@ -5,7 +5,7 @@ import * as THREE from 'three';
 // done: полная модель → грубые по ступеням, fineOf: грубая → полная. На самой фигуре ничего не храним: при копировании
 // тела userData превращается в обычный текст, и модель теряется
 const done = new WeakMap(), fineOf = new WeakMap(), queue = [];
-const CELL = [0, 0.017, 0.034]; // ступени: 1 с нескольких метров, 2 вдали
+const CELL = [0, 0.017, 0.034, 0.07]; // ступени: 1 с нескольких метров, 2 вдали, 3 совсем далеко
 
 export function coarse(geo, size = CELL[2]) {
   const P = geo.attributes.position, n = P.count, src = geo.index?.array;
@@ -37,12 +37,42 @@ export function coarse(geo, size = CELL[2]) {
 }
 export const fine = (g) => fineOf.get(g) || g;
 
-// переключить фигуру: 0 полная, 1 полегче, 2 грубая. Грубая считается по одной детали за кадр
+// Грубая сетка из coarse() делит вершины с полной: треугольников меньше, а памяти столько же.
+// Здесь оставляем только те вершины, на которые ссылаются треугольники: слабому устройству полная модель не нужна вовсе.
+export function compact(geo) {
+  const src = geo.index?.array;
+  if (!src) return geo;
+  const n = geo.attributes.position.count, to = new Int32Array(n).fill(-1), from = [];
+  for (let i = 0; i < src.length; i++) {
+    if (to[src[i]] < 0) {
+      to[src[i]] = from.length;
+      from.push(src[i]);
+    }
+  }
+  if (from.length > n * 0.9) return geo;
+  const g = new THREE.BufferGeometry(), m = from.length;
+  for (const k in geo.attributes) {
+    const a = geo.attributes[k], s = a.itemSize, data = new a.array.constructor(m * s);
+    for (let i = 0; i < m; i++) for (let j = 0; j < s; j++) data[i * s + j] = a.array[from[i] * s + j];
+    g.setAttribute(k, new THREE.BufferAttribute(data, s, a.normalized));
+  }
+  const index = m > 65535 ? new Uint32Array(src.length) : new Uint16Array(src.length);
+  for (let i = 0; i < src.length; i++) index[i] = to[src[i]];
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  g.userData = geo.userData;
+  return g;
+}
+
+// переключить фигуру: 0 полная, 1 полегче, 2 грубая, 3 болванчик. Грубая считается по одной детали за кадр
 export function detail(group, far) {
   const step = +far;
   let ready = true;
   group.traverse((m) => {
-    if (!m.isMesh || m.isInstancedMesh || m.geometry.groups.length || m.geometry.morphAttributes.position) return;
+    if (!m.isMesh) return;
+    // кисти и ботинки на самой дальней ступени не рисуем вовсе: это точка-другая экрана и четыре вызова на человека.
+    // Прячем слоем, а не visible: видимостью кулака и ствола распоряжается сама игра
+    if (m.userData.small) m.layers.set(step === 3 ? 5 : 0);
+    if (m.isInstancedMesh || m.geometry.groups.length || m.geometry.morphAttributes.position) return;
     const full = fine(m.geometry);
     if (!step) {
       m.geometry = full;
@@ -57,6 +87,17 @@ export function detail(group, far) {
     }
   });
   return ready;
+}
+// Фигура, которая всегда в кадре (свой персонаж): на слабом устройстве держим её на ступени step,
+// а когда её разглядывают вблизи (on = false), возвращаем полную. Вызывать каждый кадр: дёшево, пока ничего не менялось.
+export function slimmer(step) {
+  let obj = null, now = -1;
+  return (group, on) => {
+    if (!step) return;
+    const want = on ? step : 0;
+    if (obj === group && now === want) return;
+    if (detail(group, want)) [obj, now] = [group, want];
+  };
 }
 export function lodStep() {
   const [g, step] = queue.shift() || [];
