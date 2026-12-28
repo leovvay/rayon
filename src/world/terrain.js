@@ -144,7 +144,7 @@ const sp = new THREE.Sphere(),
   lift = (f) => {
     if (relief.on) {
       sp.center.y += samp(sp.center.x, sp.center.z) - u0.value;
-      sp.radius += Math.min(3, sp.radius * 0.35);
+      sp.radius += Math.min(14, sp.radius * 0.35); // крупный кусок земли на склоне выше и ниже своей середины
     }
     return f.intersectsSphere(sp);
   };
@@ -321,7 +321,7 @@ export function loadRelief(D) {
     plan.push({ s, fl, at, H, hw });
   }
   // одна картинка на двоих: снизу двор, сверху весь район. Лишняя текстура не лезет в 16 разрешённых
-  far = farRelief(D.city, samp0, HALF);
+  far = farRelief(D.city, q.far, samp0, HALF);
   const hf = THREE.DataUtils;
   let O = new Uint16Array(M * M * 4);
   for (let k = 0; k < M * M; k++) for (const t of [0, 1]) O[(M * M + k) * 2 + t] = far.half(k, t);
