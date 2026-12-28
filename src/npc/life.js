@@ -9,6 +9,8 @@ import { PEOPLE } from '../characters/residents.js';
 import { prepareWardrobe } from './wardrobe.js';
 import { makeRagdoll } from '../characters/ragdoll.js';
 import { kindOf, tough } from './talk.js';
+import { adaptive, interval, tick } from './cadence.js';
+import { inView, rememberLeg, walkingStep } from './walking.js';
 
 const wheel = (R, t, c, spokes, hub) => {
   const L = [
@@ -936,6 +938,7 @@ export async function makeLife(
       f.path = q;
       f.s = s;
       f.back = 0;
+      f.cadence = null;
       // идёт в мою сторону, чтобы встретиться
       f.d = (b[0] - a[0]) * (p.x - x) + (b[1] - a[1]) * (p.z - z) > 0 ? 1 : -1;
       f.a = Math.atan2((b[0] - a[0]) * f.d, (b[1] - a[1]) * f.d);
@@ -947,14 +950,19 @@ export async function makeLife(
     const d = Math.hypot(dx, dz), l = Math.hypot(look.x, look.z) || 1;
     return d < R && (dx * look.x + dz * look.z) / (d * l || 1) > 0.35;
   };
-  function folkUpdate(dt, t) {
+  function folkUpdate(frameDt, t) {
     trim();
-    flow(dt);
+    flow(frameDt);
     const bike = veh.includes(life.ride) ? life.ride.g.position : null;
     for (const f of sitters) {
       const p = f.g.position, dx = api.p.x - p.x, dz = api.p.z - p.z;
       f.g.visible = Math.hypot(api.cam.x - p.x, api.cam.z - p.z) < FAR;
-      if (!f.g.visible) continue;
+      if (!f.g.visible) {
+        f.cadence = null;
+        continue;
+      }
+      const dt = adaptive ? tick(f, f.talking ? 0 : interval(api, p), frameDt) : frameDt;
+      if (!dt) continue;
       f.ph += dt;
       const b = Math.sin(f.ph * 1.3) * 0.02;
       for (const i of [0, 1]) {
@@ -967,12 +975,14 @@ export async function makeLife(
     }
     for (const f of folk) {
       if (f.gone) {
+        if (f.cadence) f.cadence = null;
         f.g.visible = false;
         continue;
       }
       if (f.pendingSuit && !f.down) suit(f);
       if (f.o.kid || f.o.kind === 'mama') { // ночью дети и мамы дома
         if (api.dark() && !f.down) {
+          f.cadence = null;
           if (!f.home) {
             f.home = f.c[0];
             f.c[0] = 1e6;
@@ -1004,17 +1014,25 @@ export async function makeLife(
         }
       }
       f.sh.visible = !f.down;
+      f.skipPose = false;
       if (f.down) {
-        fallen(f, dt);
+        f.cadence = null;
+        fallen(f, frameDt);
         continue;
       }
       if (f.task) {
         f.g.visible = Math.hypot(api.cam.x - f.g.position.x, api.cam.z - f.g.position.z) < FAR;
-        f.task(f, dt, t);
+        f.task(f, frameDt, t);
         continue;
       }
       if (f.mood) {
-        roam(f, dt, t);
+        f.cadence = null;
+        roam(f, frameDt, t);
+        continue;
+      }
+      const dt = adaptive ? walkingStep(f, api, FAR, frameDt) : frameDt;
+      if (!dt) {
+        f.skipPose = true;
         continue;
       }
       if (f.gun?.visible) f.gun.visible = false;
@@ -1030,6 +1048,7 @@ export async function makeLife(
         const k = clamp((f.s - S[i - 1]) / (S[i] - S[i - 1] || 1), 0, 1), A = P[i - 1], C = P[i], l = dist(A, C) || 1;
         ux = (C[0] - A[0]) / l;
         uz = (C[1] - A[1]) / l;
+        if (f.cadence) rememberLeg(f, i, ux, uz);
         x0 = lerp(A[0], C[0], k) - uz * f.off;
         z0 = lerp(A[1], C[1], k) + ux * f.off;
       }
@@ -1041,8 +1060,7 @@ export async function makeLife(
         D = Math.hypot(dx, dz),
         same = Math.abs(api.p.y - f.g.position.y) < 2.5,
         block = same && D < 1.25;
-      f.g.visible = Math.hypot(api.cam.x - x, api.cam.z - z) < FAR &&
-        Math.abs(api.cam.y - (f.stand?.y ?? 0)) < (f.stand?.y ? 4 : 45);
+      f.g.visible = inView(f, api.cam, FAR, x, z);
       if (f.stand) f.m = was > 0 ? 1 : f.m * Math.exp(-dt * 6);
       else {
         const L = f.path.L;
@@ -1050,7 +1068,7 @@ export async function makeLife(
           (bike && Math.hypot(bike.x - x - ux * f.d * 0.5, bike.z - z - uz * f.d * 0.5) < 0.6);
         f.hit = hit;
         f.m += ((hit ? 0 : 1) - f.m) * Math.min(1, dt * 6);
-        f.s += f.d * f.v * f.m * dt;
+        f.s += f.d * f.v * f.m * frameDt;
         const over = (f.s > L - 0.1 && f.d > 0) || (f.s < 0.1 && f.d < 0);
         if (over && turnOff(f)) { /* свернул на соседнюю дорожку */ }
         else if (f.s > L - 0.1) {
