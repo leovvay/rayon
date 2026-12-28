@@ -78,6 +78,8 @@ import { makeVisibility } from './render/visibility.js';
 import { splitShared } from './render/materials.js';
 import { slimmer } from './render/lod.js';
 import { makeTiny } from './render/tiny.js';
+import { buildTrolleyLine } from './world/trolley-line.js';
+import { LINE_ENDS } from './world/street.js';
 import { makeFarFolk } from './characters/far-figure.js';
 import { touchControls } from './ui/touch-controls.js';
 
@@ -1478,6 +1480,7 @@ life = await makeLife({
   flat2,
   hero,
   paths: routes,
+  wide: city.roads.filter((q) => q.c > 2 && q.p.every((v) => Math.hypot(v[0] + 30, v[1] - 60) >= 320)).map((q) => q.p),
   lite,
   seats: seat
     ? [[-0.45, 1], [0.42, 5]].map(([k, q]) => ({
@@ -1499,6 +1502,7 @@ life = await makeLife({
     M,
     talk,
     walkers: WALK,
+    clear: (P) => city.clear(P),
     yaw: () => yaw,
     first: () => !third,
     flop: () => flop > 0 || !playing || fly,
@@ -2244,7 +2248,8 @@ function shineAll(t) {
 const GLOOM = new THREE.Color('#18211f'), gloomed = new THREE.Color();
 // чем слабее устройство, тем ближе край прорисовки, и туман гуще, чтобы его не было видно
 const FOG = Q.by(0.74, 0.9, 0.95, 1.05);
-const night = buildNight({ scene, world, city, D, road: (x, z) => G.roadAt(x, z), lite });
+const line = buildTrolleyLine({ scene, world, city, ends: LINE_ENDS, lite });
+const night = buildNight({ scene, world, city, D, line, road: (x, z) => G.roadAt(x, z), lite });
 let airKey = '', inK = 0;
 function spook(dt, t, indoor) {
   woods.update(dt, t);
