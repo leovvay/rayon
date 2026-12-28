@@ -392,6 +392,7 @@ export async function makeLife(
     at(q.a[0], q.a[2], () => q.a[1], 1.3, () => q.in, () => {
       api.tp(...q.b, q.yawIn ?? q.yaw + Math.PI);
     });
+    if (!q.out) continue;
     at(q.b[0], q.b[2], () => q.b[1], 1.2, () => q.out, () => {
       api.tp(...q.a, q.yaw);
     });
