@@ -155,7 +155,10 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       if (d > 306 && d < 700) lots.push({ p, c, d });
       else if (!e) lots.push({ p, c, d, east: true }); // восточные стоянки: у метро и во дворах
     }
-    lots.sort((a, b) => a.d - b.d);
+    // на востоке стоянок сотни: перемешиваем, чтобы машины разошлись по всем дворам
+    for (const e of lots) e.k = e.east ? 1e4 + q() * 1e4 : e.d;
+    lots.sort((a, b) => a.k - b.k);
+    const crowd = new Map(), block = ([x, z]) => Math.floor(x / 90) + ',' + Math.floor(z / 90);
     // проезжая часть: машина не должна стоять на ней ни носом, ни хвостом
     const way = [];
     for (const R of D.city?.r || []) {
@@ -175,6 +178,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
         const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
         return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < w + gap;
       });
+    const EAST = 230;
     let all = 0, more = 0;
     for (const { p, c, east } of lots) {
       // ряд ставим вдоль самой длинной стороны, которая не примыкает к улице
@@ -187,9 +191,13 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
           !onWay(a[0] + (u[0] * L) / 2 - u[1] * sg * 2.7, a[1] + (u[1] * L) / 2 + u[0] * sg * 2.7, 2.4)
         );
       if (!side) continue;
-      const { a, L, u, sg } = side;
+      const { a, L, u, sg } = side, B = block(c);
       let n = 0;
-      for (let s = 1.6; s < L - 1.3 && n < 7 && (east ? more < 80 : all < 110); s += 2.75) {
+      for (
+        let s = 1.6;
+        s < L - 1.3 && n < 7 && (east ? more < EAST && (crowd.get(B) || 0) < 4 : all < 110);
+        s += 2.75
+      ) {
         const x = a[0] + u[0] * s - u[1] * sg * 2.7, z = a[1] + u[1] * s + u[0] * sg * 2.7;
         const go = q() < 0.45, type = q.pick(TYPES), color = q.pick(HUES), turn = q() < 0.5 ? Math.PI : 0;
         const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1);
@@ -197,7 +205,10 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
           continue;
         }
         list.push({ x, z, y: 0, a: Math.atan2(-u[0], -u[1]) + turn + q.range(-0.05, 0.05), type, color, dirt, snow });
-        east ? more++ : all++;
+        if (east) {
+          more++;
+          crowd.set(B, (crowd.get(B) || 0) + 1);
+        } else all++;
         n++;
       }
     }

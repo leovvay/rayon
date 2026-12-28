@@ -118,6 +118,7 @@ export function buildYard({ scene, D, M, world, G, near, trees, hp, out, porches
       w.el.forEach((q) => {
         q.rotation.x = -1.0;
       });
+      w.g.userData.air = true; // живая: на ней краска повисла бы в воздухе
       scene.add(w.g);
     }
     put(P, x, z, a);

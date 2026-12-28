@@ -323,7 +323,7 @@ const SIGN = {
     plain(512, 100, '#e2e3e1', (g) => {
       g.fillStyle = '#1f5fa8';
       font(g, 66, 800);
-      g.fillText('БЕЛПОЧТА', 296, 54);
+      g.fillText('ПОЧТА', 296, 54);
       g.fillRect(30, 22, 74, 54);
       g.strokeStyle = '#e2e3e1';
       g.lineWidth = 6;

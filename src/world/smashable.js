@@ -7,6 +7,7 @@ const C = 8, // клетка поиска, м
     bench: { tough: 3, keep: 0.86, hp: 3, snd: 'snap', R: 1.05, m: 0.5 },
     urn: { tough: 2.2, keep: 0.94, hp: 4, snd: 'thump', R: 0.3, m: 1.4 },
     fence: { tough: 5, keep: 0.76, hp: 9, snd: 'crash', R: 1.25, m: 2.2 },
+    rail: { tough: 4, keep: 0.86, hp: 6, snd: 'crash', R: 1.45, m: 1.2 },
     low: { tough: 2.4, keep: 0.95, hp: 5, snd: 'clink', R: 1, m: 0.6 },
   };
 
@@ -108,9 +109,10 @@ export function makeSmash({ scene, world, list, loose, fx, api }) {
     if (e.c) world.removeCircle(e.c);
     if (e.bench) e.bench.gone = true;
     lost.push(e);
+    api.broke?.(e, K.R);
     const at = { x: e.x, y: world.height(e.x, e.z, 1), z: e.z };
     api.sound(K.snd, at);
-    if (e.kind === 'fence') api.sound('clink', at);
+    if (e.kind === 'fence' || e.kind === 'rail') api.sound('clink', at);
     fx.burst(V(e.x, at.y + 0.5, e.z), e.kind === 'bench' ? 16 : 8, {
       color: e.kind === 'bench' ? '#a07a58' : '#6b6a66',
       vel: [dx * 1.5, 1.2, dz * 1.5],
