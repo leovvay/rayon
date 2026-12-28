@@ -1,14 +1,19 @@
 // Игра целиком: собирает мир, людей и меню, потом крутит главный цикл (frame и loop в конце файла).
 import { $, boot, breath, touch, weak } from './core/boot.js';
+import { Q } from './core/quality.js';
 import * as THREE from 'three';
 import { PEOPLE } from './characters/residents.js';
 import { makeOccupants } from './vehicles/occupants.js';
 import { S, SEASONS } from './core/seasons.js';
 import { EXTRA, NET, PLAYER } from './core/config.js';
-import { box, canvas, clamp, rng, tex } from './core/utils.js';
+import { box, canvas, clamp, drain, rng, tex } from './core/utils.js';
 import { buildGround } from './world/ground.js';
-import { work } from './core/bits.js';
-import { makeHero } from './characters/hero.js';
+import { together, work } from './core/bits.js';
+import { remote, settled, start as startThreads } from './core/remote.js';
+import { pageInfo, pageStep } from './render/paging.js';
+import { makeHero, orderHero, warmHero } from './characters/hero.js';
+import { orderTextures } from './render/textures.js';
+import { orderPerson } from './characters/figure.js';
 import { makePack, THINGS } from './gameplay/inventory.js';
 import { makeEditor } from './ui/character-editor.js';
 import { lateChars, loadChars, saveChars } from './online/character-storage.js';
@@ -36,7 +41,7 @@ import { makeCorpses } from './npc/corpses.js';
 import { makeNav } from './ui/map.js';
 import { makeLife } from './npc/life.js';
 import { makeTalk, SWEAR, tough } from './npc/talk.js';
-import { buildYard } from './world/yard-details.js';
+import { buildYard, SELLER } from './world/yard-details.js';
 import { crows, steam, weather } from './world/sky.js';
 import { air as glow, buildNight, dayPart, N, PARTS, tellTime } from './world/daytime.js';
 import { makeAudio } from './audio/sound.js';
@@ -70,6 +75,8 @@ import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
 import { makeScene } from './render/scene.js';
 import { makeVisibility } from './render/visibility.js';
+import { splitShared } from './render/materials.js';
+import { slimmer } from './render/lod.js';
 import { makeTiny } from './render/tiny.js';
 import { makeFarFolk } from './characters/far-figure.js';
 import { touchControls } from './ui/touch-controls.js';
@@ -83,6 +90,24 @@ import { touchControls } from './ui/touch-controls.js';
   if (SEASONS[u]) k = u;
   if (SEASONS[k]) S.set(k);
 }
+// фоновые потоки лепки поднимаем первым делом: пока страница собирает двор, они уже считают машины и людей
+startThreads();
+const chars = loadChars(),
+  me = {
+    get look() {
+      return chars.list[chars.cur].look;
+    },
+    get name() {
+      return chars.list[chars.cur].name;
+    },
+    set name(v) {
+      chars.list[chars.cur].name = v;
+    },
+  };
+// и сразу заказываем им то, что известно уже сейчас: картинки двора и своего персонажа
+orderTextures();
+orderHero(me.look);
+orderPerson(...SELLER);
 const D = globalThis.DISTRICT || await (await fetch('./data/district.json')).json();
 D.relief ||= await (await fetch('./data/relief.json')).json();
 D.city ||= await (await fetch('./data/city.json')).json();
@@ -93,13 +118,18 @@ D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17
 for (const q of D.roads) if (q.k === 'footway' && besideStreet(q.p, D)) q.bike = true;
 D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)], relief));
 
+// lite: мир полегче (меньше людей, деревьев, мелочей). На телефоне так всегда, на компьютере только на слабом
+const lite = Q.lite;
 loadCfg(touch);
-const { M, R, T, cam, pmrem, scene, shadowSizes, sky, sun, world } = await makeScene({
+const { M, R, T, cam, pmrem, scene, shadowSizes, sky, skyPower, sun, world } = await makeScene({
   breath,
   touch,
   weak,
   shadows: cfg.shadow,
 });
+// плёнка нужна до первой сборки шейдеров: в режиме «сразу на экран» она дописывает кривую в каждый материал
+const film = makeFilm({ R, cam, touch }), post = film.post;
+boot.tidy = () => drain(R, 8);
 const {
   backs,
   benches,
@@ -119,7 +149,7 @@ const {
   walks,
 } = await buildHouses({ D, M, T, breath, scene, world });
 await breath(22);
-const G = buildGround(scene, D, T, M, walks, touch, porches);
+const G = buildGround(scene, D, T, M, walks, lite, porches);
 world.ground = G.height;
 world.grad = relief.grad;
 buildSteps(scene, M, world);
@@ -133,7 +163,7 @@ const { autos, beacons, blackCar, carP, fx, lotG, r } = await placeCars({
   len,
   mainAt,
   scene,
-  touch,
+  lite,
   world,
 });
 const { city, flat2, forest, garden, lawn, near, plants, shops, trees } = await plantTrees({
@@ -154,7 +184,7 @@ const { city, flat2, forest, garden, lawn, near, plants, shops, trees } = await 
   roadDist,
   scene,
   shade: sun.shadow.getFrustum(),
-  touch,
+  lite,
   world,
 });
 const { bins, propInfo } = await placeSmall({
@@ -171,7 +201,7 @@ const { bins, propInfo } = await placeSmall({
   r,
   scene,
   shops,
-  touch,
+  lite,
   world,
 });
 // ── пар, вороны, чувак ──
@@ -203,19 +233,8 @@ const spots = [[20, -40], [22, -37], [18.5, -46], [30, 2], [27, -12], [40, 8], [
   55,
   -50,
 ], [13, -62]].filter((p) => near(...p) > 2);
-const chars = loadChars(),
-  me = {
-    get look() {
-      return chars.list[chars.cur].look;
-    },
-    get name() {
-      return chars.list[chars.cur].name;
-    },
-    set name(v) {
-      chars.list[chars.cur].name = v;
-    },
-  };
 const air0 = weather(scene), birds = crows(scene, spots, G.height);
+await together([warmHero(me.look)]); // сетки и ткань героя считают фоновые потоки, собираем из готового
 let hero = makeHero(T, me.look);
 scene.add(rigid(hero.obj));
 await breath(60);
@@ -229,7 +248,7 @@ let life = null;
 const visibility = makeVisibility(facades, plants, G.cull);
 let reflections;
 const mirror = () => {
-  if (weak) return;
+  if (weak || !pmrem) return;
   const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true }),
     cc = new THREE.CubeCamera(0.3, 260, rt);
   cc.position.set(carP.x, carP.y + 1.0, carP.z);
@@ -269,7 +288,9 @@ const tryReady = (q) => {
 };
 const warm = async (a, b) => {
   if (touch) return;
-  const t0 = performance.now(), q0 = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+  // шейдеры зависят от того, куда идёт кадр: в картинку с запасом яркости или сразу на экран
+  const t0 = performance.now(),
+    q0 = film.direct ? null : new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
   let done = false;
   R.setRenderTarget(q0);
   R.compileAsync(scene, cam).catch(() => {}).then(() => {
@@ -281,7 +302,7 @@ const warm = async (a, b) => {
     await breath(a + Math.round(((b - a) * L.filter(tryReady).length) / n));
     await new Promise((q) => setTimeout(q, 40));
   }
-  q0.dispose();
+  q0?.dispose();
 };
 R.shadowMap.needsUpdate = sun.castShadow;
 await warm(60, 69);
@@ -291,6 +312,8 @@ const lods = [];
 let lodN = 0; // объявлены заранее: настройки теней трогают их ещё до первого кадра
 let shake = 0;
 Object.assign(autos.api, {
+  idle: () => !playing,
+  range: () => (cfg.auto ? Math.max(0.5, LK[tier]) : cfg.draw / 100),
   mine: () => (life?.ride?.car && !life.seat ? life.ride : null),
   sound: (k, at, v) => audio.hit(k, at, v),
   drown: (o) => {
@@ -306,10 +329,12 @@ Object.assign(autos.api, {
 });
 R.shadowMap.needsUpdate = sun.castShadow;
 
-const { pCam, pScene, post, rt } = makeFilm({ cam, touch });
 // «само»: слабый комп или телефон получает картинку мельче, потом даль ближе и без травы. Запоминаем до следующего раза. Своё качество никто не трогает
 const TK = touch ? 'rayon.tier' : 'rayon.tier2',
-  PR = touch ? [1, 0.85, 0.7, 0.5] : [1.5, 1.2, 1, 0.85],
+  // чёткость кадра по ступеням: чем слабее класс устройства, тем ниже начинаем
+  PR = touch
+    ? Q.by([1, 0.85, 0.7, 0.5], [1, 0.85, 0.7, 0.5], [0.9, 0.75, 0.62, 0.5], [0.8, 0.66, 0.55, 0.45])
+    : Q.by([1.5, 1.2, 1, 0.85], [1.2, 1, 0.85, 0.7], [1, 0.85, 0.7, 0.58], [0.85, 0.7, 0.58, 0.48]),
   LK = [1, 0.8, 0.55, 0.35],
   cap = () => (cfg.auto ? Math.min(devicePixelRatio, PR[tier] * (TOON && !touch ? 0.85 : 1)) : cfg.res / 100),
   keepT = () => {
@@ -333,7 +358,16 @@ const lower = () => {
     }
     return true;
   },
-  grassOn = () => (cfg.auto ? tier < 3 : !!cfg.grass);
+  grassOn = () => (cfg.auto ? tier < 3 && !Q.low : !!cfg.grass);
+// И на нижней ступени меньше двадцати кадров три замера подряд: класс устройства выбран слишком высокий
+let stuck = 0;
+const regrade = () => {
+  if (!cfg.auto || t < 40 || ++stuck < 3) return;
+  stuck = -99;
+  if (!Q.demote()) return;
+  say('игра тормозит: перезагружаю с графикой полегче');
+  setTimeout(() => location.reload(), 2200);
+};
 // тормоза прошли: возвращаем качество, но не больше трёх раз за заход, чтобы не скакало
 let easy = 0, ups = 0;
 const raise = () => {
@@ -375,12 +409,13 @@ const canvasSize = new THREE.Vector2();
 function size() {
   const w = TW(), h = TH();
   if (!w || !h) return;
-  const ratio = touch || (cfg.auto && tier > 1) ? pr : Math.max(pr, Math.min(devicePixelRatio, cfg.auto ? 1.5 : 2));
+  // кадр сразу на экран: холст и есть кадр, отдельной чёткости у него нет
+  const ratio = film.direct || touch || (cfg.auto && tier > 1)
+    ? pr
+    : Math.max(pr, Math.min(devicePixelRatio, cfg.auto ? 1.5 : 2));
   R.getSize(canvasSize);
   if (R.getPixelRatio() !== ratio || canvasSize.x !== w || canvasSize.y !== h) R.setDrawingBufferSize(w, h, ratio);
-  rt.setSize(Math.round(w * pr), Math.round(h * pr));
-  post.uniforms.uP.value.set(1 / rt.width, 1 / rt.height);
-  post.uniforms.uR.value.set(w * Math.min(devicePixelRatio, 1.5), h * Math.min(devicePixelRatio, 1.5));
+  film.size(w, h, pr);
   cam.aspect = w / h;
   cam.updateProjectionMatrix();
 }
@@ -1211,11 +1246,11 @@ const seat =
   ) => a.d - b.d)[0];
 // кто стоит и болтает: у подъезда и у магазина, лицом друг к другу
 // кто где стоит: гопники на кортах, нарики за гаражами, алкаши у магазина, садик на площадке
-const market = buildMarket(scene, world, G, touch);
-const WALK = touch
-    ? [0, 29, 2, 22, 9, 31, 10, 45, 39, 40]
+const market = buildMarket(scene, world, G, lite);
+const WALK = lite
+    ? [0, 29, 2, 22, 9, 31, 10, 45, 39, 40].slice(0, Q.by(10, 10, 8, 5))
     : [0, 29, 2, 9, 22, 10, 8, 31, 11, 32, 12, 30, 13, 23, 45, 48, 38, 39, 40, 41, 42, 43, 44],
-  KIDS = (touch ? [34, 35] : [34, 35, 36, 37]).map((k) => ({ x: 49, z: -36, r: 5, k }));
+  KIDS = (lite ? [34, 35] : [34, 35, 36, 37]).map((k) => ({ x: 49, z: -36, r: 5, k }));
 { // школьники во дворе ближайшей школы
   const mid = (b) => [0, 1].map((i) => b.p.reduce((a, q) => a + q[i], 0) / b.p.length);
   const school = city.B.filter((b) => b.st === 2 && b.lv > 2).map(mid)
@@ -1223,7 +1258,7 @@ const WALK = touch
   if (school) {
     const spot = { x: school[0], y: 0, z: school[1] + 30 };
     world.resolve(spot, 2);
-    for (const k of touch ? [46, 47] : [45, 46, 47, 48, 49, 50]) KIDS.push({ x: spot.x, z: spot.z, r: 9, k });
+    for (const k of lite ? [46, 47] : [45, 46, 47, 48, 49, 50]) KIDS.push({ x: spot.x, z: spot.z, r: 9, k });
   }
 }
 const crewAt = (L) => {
@@ -1233,13 +1268,13 @@ const crewAt = (L) => {
     L.push({ x: q.x, z: q.z, a: Math.atan2(to[0] - q.x, to[1] - q.z), k, pose });
   };
   const q = shops.portals[0], trio = [[6, -62], [7.5, -60.6], [5.6, -59.9]], C = [6.4, -60.8];
-  trio.slice(0, touch ? 2 : 3).forEach(([x, z], i) => put(x, z, 26 + i, C, 'squat'));
+  trio.slice(0, lite ? 2 : 3).forEach(([x, z], i) => put(x, z, 26 + i, C, 'squat'));
   put(24, -88, 24, [25, -87]);
-  if (!touch) put(25.4, -87, 25, [24, -88]);
+  if (!lite) put(25.4, -87, 25, [24, -88]);
   if (q) {
     const c = Math.cos(q.yaw), n = Math.sin(q.yaw), X = q.a[0] - c * 4, Z = q.a[2] + n * 4;
-    put(X, Z, touch ? 23 : 5 + 17, [X + 1, Z]);
-    if (!touch) L.at(-1).k = 23;
+    put(X, Z, lite ? 23 : 5 + 17, [X + 1, Z]);
+    if (!lite) L.at(-1).k = 23;
   }
   put(45.5, -32, 33, [49, -36]);
   if (q) { // компания под магазином: справа мужики с бутылками, слева модные
@@ -1284,7 +1319,7 @@ const standAt = () => {
     const c = Math.cos(q.yaw), n = Math.sin(q.yaw);
     pair(q.a[0] + c * 2.7, q.a[2] - n * 2.7, c, -n, 7, 3);
   }
-  market.spots.slice(0, touch ? 2 : 5).forEach((q, i) => {
+  market.spots.slice(0, lite ? 2 : 5).forEach((q, i) => {
     L.push({ x: q.x, z: q.z, a: q.a, k: [1, 5, 8, 7, 2][i], talk: 1 });
   });
   for (const [i, k] of [[0, 5], [1, 9], [4, 7], [7, 3], [9, 1], [12, 7], [13, 8], [14, 2]]) {
@@ -1307,7 +1342,7 @@ const standAt = () => {
     }
     // ещё наряд у магазина и тяжёлый патруль, который появляется по розыску
     const s = shops.portals[0];
-    if (s && !touch) {
+    if (s && !lite) {
       const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
       for (const [e, k] of [[-3.4, 14], [-4.6, 15]]) {
         const q1 = { x: s.a[0] + c * e, y: 0, z: s.a[2] - n * e };
@@ -1316,7 +1351,7 @@ const standAt = () => {
       }
     }
     for (
-      const k of touch
+      const k of lite
         ? [51, 52, 53, 18, 19, 55, 57, 58, 57, 59, 60, 59, 61, 62, 61, 62]
         : [51, 52, 53, 54, 18, 19, 55, 56, 57, 58, 57, 58, 59, 60, 59, 60, 61, 62, 61, 62, 61, 62]
     ) {
@@ -1327,7 +1362,7 @@ const standAt = () => {
   return L;
 };
 await breath(73);
-const yard = buildYard({ scene, D, M, world, G, near, trees, hp, out, porches, benches, stair, touch });
+const yard = buildYard({ scene, D, M, world, G, near, trees, hp, out, porches, benches, stair, lite });
 await breath(77);
 let inkTold = 0;
 const paintUp = (k) => { // баллон и маркер под рукой, даже если в ячейках одни стволы
@@ -1443,7 +1478,7 @@ life = await makeLife({
   flat2,
   hero,
   paths: routes,
-  lite: touch,
+  lite,
   seats: seat
     ? [[-0.45, 1], [0.42, 5]].map(([k, q]) => ({
       x: seat.x + Math.cos(seat.a) * k - Math.sin(seat.a) * 0.02,
@@ -1697,7 +1732,7 @@ const hands = makeHands({
       shake = Math.max(shake, k);
     },
     event: (e) => net.event(e),
-    lite: touch,
+    lite,
     palette: () => inks.open(),
     paint: {
       send: (L) => net.paint(L),
@@ -1764,7 +1799,7 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
     audio,
     loose,
     hands,
-    lite: touch,
+    lite,
     api: {
       p,
       say,
@@ -1805,7 +1840,7 @@ guns = makeGuns({
   api: {
     zoo: () => zoo,
     birds: () => birds,
-    lite: touch,
+    lite,
     solids,
     den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     snow: () => S.win.value > 0.5,
@@ -1867,7 +1902,7 @@ const aimP = new THREE.Vector3(),
   };
 buildHotel(scene);
 const streets = nameStreets({ D, city, home: [mainAt.o.x, mainAt.o.z] }),
-  signs = buildStreetSigns({ scene, D, city, streets, world, height: G.height, inside, lite: touch });
+  signs = buildStreetSigns({ scene, D, city, streets, world, height: G.height, inside, lite });
 const nav = makeNav({
     D,
     city,
@@ -1957,14 +1992,14 @@ const emptied = (o) => { // сел за руль вместо убитого: т
     if (bodies.length > 6) bodies.shift().removeFromParent();
   });
 };
-const crews = makeOccupants({ autos, light: () => S.k === 'summer', lite: touch });
+const crews = makeOccupants({ autos, light: () => S.k === 'summer', lite });
 // дальше этого расстояния люди рисуются одним куском
 const farFolk = makeFarFolk({
   list: [() => life.folk, () => crews.seen()],
-  reach: () => (touch ? [20, 17, 14, 11] : [30, 26, 22, 18])[tier],
-  lite: touch,
+  reach: () => (lite ? [20, 17, 14, 11] : [30, 26, 22, 18])[tier],
+  lite,
 });
-const corpses = makeCorpses({ scene, world, life, medics, talk, audio, player: () => p, lite: touch });
+const corpses = makeCorpses({ scene, world, life, medics, talk, audio, player: () => p, lite });
 life.bury = corpses.bury;
 if (medics) nav.medic = () => (medics.state === 'idle' ? null : medCar.pos);
 // звери двора; подстреленную ворону тоже можно поднять
@@ -2029,8 +2064,8 @@ const traffic = makeTraffic({
   D,
   shops,
   stops: EXTRA.halts,
-  people: (touch ? [0, 9, 10] : [0, 9, 10, 3, 8, 30, 13]).map((k) => PEOPLE[k]),
-  lite: touch,
+  people: (lite ? [0, 9, 10] : [0, 9, 10, 3, 8, 30, 13]).map((k) => PEOPLE[k]),
+  lite,
   api: {
     p,
     cam: cam.position,
@@ -2207,7 +2242,9 @@ function shineAll(t) {
   night.end(c, (TH() * pr * 0.5) / Math.tan((cam.fov * Math.PI) / 360), scene.fog.density);
 }
 const GLOOM = new THREE.Color('#18211f'), gloomed = new THREE.Color();
-const night = buildNight({ scene, world, city, D, road: (x, z) => G.roadAt(x, z), lite: weak || touch });
+// чем слабее устройство, тем ближе край прорисовки, и туман гуще, чтобы его не было видно
+const FOG = Q.by(0.74, 0.9, 0.95, 1.05);
+const night = buildNight({ scene, world, city, D, road: (x, z) => G.roadAt(x, z), lite });
 let airKey = '', inK = 0;
 function spook(dt, t, indoor) {
   woods.update(dt, t);
@@ -2220,13 +2257,13 @@ function spook(dt, t, indoor) {
   audio.night(n);
   gloomed.copy(glow.fog).lerp(GLOOM, k * 0.86 * (1 - 0.5 * n));
   scene.fog.color.copy(gloomed);
-  scene.fog.density = S.q.dens * (touch ? 0.9 : 0.74) * (1 + 2.6 * k);
+  scene.fog.density = S.q.dens * FOG * (1 + 2.6 * k);
   sky.uniforms.uF.value.copy(gloomed);
   sky.uniforms.uTop.value.copy(glow.top).lerp(GLOOM, k * 0.8);
   sky.uniforms.uCl.value = S.q.cloud + (1 - S.q.cloud) * k;
   sun.color.copy(glow.sun);
   sun.intensity = glow.sunI * (1 - 0.72 * k);
-  scene.environmentIntensity = glow.env * (1 - 0.4 * k);
+  skyPower(glow.env * (1 - 0.4 * k));
   autos.dim = 1 - 0.8 * n;
   for (const g of [M.glass, M.glassFar]) g.uniforms.uSky.value.copy(gloomed);
 }
@@ -2288,7 +2325,7 @@ crew = life.crew = makeCrew({
   api: {
     did: (k) => (k === 'rob' ? jobs.step(k) : jobs.one(k)),
     p,
-    lite: touch,
+    lite,
     armed: () => (hands.mode >= 5 && hands.mode < 19) || hands.mode === CHOP,
     dir: () => new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)),
     items: () => hands.refresh(),
@@ -2556,7 +2593,7 @@ autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
     world,
     audio,
     talk: () => talk,
-    lite: touch,
+    lite,
     people: [
       sk8(2, '#17181a', '#2c2f33', '#2b3344', 'denim', 'cap', '#8f2a26'),
       sk8(6, '#d9d7d0', '#5b6247', '#17181b', 'knit', 'beanie', '#c7a24a'),
@@ -2576,13 +2613,13 @@ autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
     audio,
     talk: () => talk,
     near,
-    lite: touch,
+    lite,
     people: [
       lad(4, '#c9a227', '#17181b', 4),
       lad(10, '#3c6b45', '#17181b', 8),
       lad(4, '#8f2a26', '#22252c', 6),
       lad(10, '#27477f', '#d9d7d0', 0),
-    ].slice(0, touch ? 3 : 4),
+    ].slice(0, lite ? 3 : 4),
     api: {
       p,
       touch,
@@ -2872,8 +2909,9 @@ const menu = makeMenu({
   },
   pad: () => padEdit.open(),
   keysHelp: () => document.querySelector(touch ? '#start dl.t' : '#start dl:not(.t)').cloneNode(true),
-  style: { on: TOON, set: setStyle },
+  style: { on: TOON, can: !Q.direct, set: setStyle },
   quality: {
+    name: ['полная графика', 'лёгкая графика', 'слабое устройство', '«картошка»'][Q.grade],
     get: () => {
       try {
         return localStorage.getItem('rayon.quality') || '';
@@ -2886,6 +2924,7 @@ const menu = makeMenu({
         localStorage.setItem('rayon.quality', v);
         localStorage.setItem('rayon.boot', 0);
       } catch { /* хранилища нет */ }
+      Q.forget(); // человек выбрал сам: то, что запомнил замер скорости, больше не в счёт
       setTimeout(() => location.reload(), 900);
     },
   },
@@ -3371,9 +3410,14 @@ $('toEdit').onclick = () => toEdit(false);
 scene.updateMatrixWorld(true);
 // Корень мира неподвижен. Иначе он заставляет пересчитывать даже статичные дочерние матрицы.
 scene.matrixAutoUpdate = false;
+splitShared(scene, M);
 scene.traverse((o) => {
   if (o.userData.lod) lods.push(o);
-  if (o.isInstancedMesh && !o.userData.live && o.instanceMatrix.usage === THREE.StaticDrawUsage) {
+  // У пачки двигаются экземпляры, а сама она стоит на месте: её матрицу незачем считать каждый кадр.
+  // Это касается и деревьев с машинами (live): их сотни, и каждая заставляла пересчитывать свою матрицу.
+  if (
+    o.isInstancedMesh && (o.parent === scene || (!o.userData.live && o.instanceMatrix.usage === THREE.StaticDrawUsage))
+  ) {
     o.matrixAutoUpdate = false;
   }
 });
@@ -3447,11 +3491,11 @@ if (touch) {
   });
 }
 
-const tiny = makeTiny(scene, touch ? 6 : 5);
+const tiny = makeTiny(scene, Q.by(touch ? 6 : 5, 6, 7, 9)); // чем слабее устройство, тем раньше прячем мелочь
 const lodUpdate = (shadows) => {
   const range = cfg.auto ? LK[tier] : cfg.draw / 100, leafy = S.leaf.value > 0;
   for (const o of lods) {
-    const b = o.boundingSphere, [near, far] = o.userData.lod;
+    const b = o.userData.ball || o.boundingSphere, [near, far] = o.userData.lod;
     const dx = b.center.x - cam.position.x, dz = b.center.z - cam.position.z;
     const d2 = dx * dx + dz * dz, end = b.radius + far * (far > 100 ? range : 1);
     o.visible = (leafy ? !o.userData.bare : !o.userData.leaf) &&
@@ -3470,6 +3514,7 @@ const GEAR = [0, 5, 10, 16, 23, 40],
     return { f: 30 + k * 46 + g * 3, c: 230 + k * 300, g: 0.13 };
   };
 let flashK = 0, t = 0, last = 0, ready = false, slow = 0.016, heavy = 0, frames = 0;
+const heroLod = slimmer(Q.by(0, 0, 1, 2)); // свой персонаж на слабом устройстве попроще
 let peek = false, aimed = false; // peek: на время прицела перешли в первое лицо
 function frame(dt) {
   if (hands.optics && third) {
@@ -3489,7 +3534,11 @@ function frame(dt) {
   flat2.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   homes.update(fly ? { x: p.x, y: -99, z: p.z } : p, dt);
   shops.update(fly ? { x: p.x, y: -99, z: p.z } : p);
-  work(touch ? 3 : 4); // сначала меняем готовые модели, затем задаём им позу
+  // сначала меняем готовые модели, затем задаём им позу. Пока игрок на стартовом экране, лепим дальних людей
+  // во всю силу: там заминок не видно, а к входу в игру очередь уже пуста
+  work(playing ? (touch ? 3 : 4) : 24, playing ? 300 : 0);
+  pageStep(t); // листы одежды и лица: полные только у тех, кто рядом (render/paging.js)
+  heroLod(hero.obj, !editor.on && playing); // в примерочной и на стартовом экране модель полная
   life.update(dt, t, playing, fly);
   law.update(dt, t);
   medics?.update(dt);
@@ -3845,16 +3894,14 @@ function frame(dt) {
   paint();
 }
 function paint() {
-  if (tiny.list.length) tiny.update(cam.position, rt.height / 2 / Math.tan((cam.fov * Math.PI) / 360));
+  if (Q.weak) drain(R, 1.5);
+  if (tiny.list.length) tiny.update(cam.position, film.h / 2 / Math.tan((cam.fov * Math.PI) / 360));
   const shadows = sun.castShadow && R.shadowMap.needsUpdate ? sun.shadow.getFrustum() : null;
   if (shadows || lodN++ % 8 === 0) lodUpdate(shadows);
   if (shadows) lodN = 0; // на следующем кадре сразу вернём видимость для камеры
   autos.cull(cam, shadows);
   visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
-  R.setRenderTarget(rt);
-  R.render(scene, cam);
-  R.setRenderTarget(null);
-  R.render(pScene, pCam);
+  film.draw(scene, cam);
 }
 // селфи: камера на вытянутой руке смотрит в лицо
 function selfie() {
@@ -3914,28 +3961,28 @@ function loop(ms) {
     frame(clamp(raw, 0.001, 0.05));
   } catch (e) {
     if (errN++ < 5) console.error(e);
-    R.setRenderTarget(rt);
-    R.render(scene, cam);
-    R.setRenderTarget(null);
-    R.render(pScene, pCam);
+    film.draw(scene, cam);
   } // одна ошибка не должна останавливать картинку
   if (playing && document.visibilityState === 'visible' && raw < 1.5) {
     slow += (raw - slow) * Math.min(0.5, raw * 1.8);
     heavy += raw;
     frames++;
     if (heavy > 3.5 && frames > 8) {
-      if (cfg.fps) $('fps').textContent = `${Math.round(1 / slow)} FPS, ${rt.width}×${rt.height}`;
+      if (cfg.fps) $('fps').textContent = `${Math.round(1 / slow)} FPS, ${film.w}×${film.h}`;
       if (!cfg.auto) {
         heavy = frames = 0;
         return;
       }
       const low0 = touch ? 0.8 : 0.95;
       if (slow > 0.036) {
-        lower();
+        if (!lower() && slow > 0.05) regrade();
         lawn.show(grassOn());
-      } else if (slow > 0.02 && pr > low0) {
-        pr = Math.max(low0, pr - 0.15);
-        size();
+      } else {
+        stuck = Math.min(stuck, 0);
+        if (slow > 0.02 && pr > low0) {
+          pr = Math.max(low0, pr - 0.15);
+          size();
+        }
       }
       easy = slow < 0.0175 ? easy + heavy : 0;
       if (easy > 14) {
@@ -3972,19 +4019,40 @@ if (touch) { // картинки на видеокарту по одной, ин
   relief.e0 = relief.at(p.x, p.z);
   R.shadowMap.needsUpdate = false;
   for (const o of C) o.visible = false;
+  if (film.direct) { // куски двора не должны мелькать на экране: рисуем их в одну точку
+    R.setScissor(0, 0, 1, 1);
+    R.setScissorTest(true);
+  }
   for (let i = 0; i < C.length; i += N) {
     const B = C.slice(i, i + N);
     for (const o of B) o.visible = true;
-    R.setRenderTarget(rt);
-    R.render(scene, cam);
-    R.setRenderTarget(null);
+    if (film.direct) R.render(scene, cam); // шейдеры и буферы те же, что у настоящего кадра; на экране одна точка
+    else {
+      R.setRenderTarget(film.rt);
+      R.render(scene, cam);
+      R.setRenderTarget(null);
+    }
     for (const o of B) o.visible = false;
     await breath(99, 80);
   }
   for (const o of C) o.visible = true;
+  R.setScissorTest(false);
   R.shadowMap.needsUpdate = sun.castShadow;
 }
-await warm(90, 98);
+// модели машин, что стоят рядом, лепим до входа: чем слабее устройство, тем меньше, остальные дошьются на ходу
+for (let n = Q.by(40, 40, 12, 8);;) {
+  const made = autos.soon(p, n); // 0 больше нечего, 1 слепили, 2 модель ещё считает фоновый поток
+  if (!made) break;
+  if (made === 1) n--;
+  await breath(89);
+}
+{
+  // шейдеры видеокарта собирает сама, а машины и полные листы тех, кто стоит у входа, досчитывают фоновые потоки:
+  // ждём то и другое разом
+  const shaders = warm(90, 98);
+  await settled();
+  await shaders;
+}
 tiny.gather();
 frame(0.016);
 R.shadowMap.needsUpdate = false;
@@ -4004,6 +4072,7 @@ requestAnimationFrame(loop);
 cv.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   lower();
+  if (Q.auto && Q.grade < 3) Q.remember(Q.grade + 1); // памяти не хватило: в следующий раз класс устройства ниже
   say('видеокарта не тянет, перезагружаю полегче');
   let n = 0;
   try {
@@ -4013,6 +4082,8 @@ cv.addEventListener('webglcontextlost', (e) => {
   if (n < 3) setTimeout(() => location.reload(), 1600);
 });
 window.district = {
+  remote,
+  pageInfo,
   homes,
   force,
   grab,
@@ -4126,5 +4197,5 @@ window.district = {
     if ('third' in o) third = o.third;
     if ('fly' in o) fly = o.fly;
   },
-  state: () => ({ x: p.x, y: p.y, z: p.z, yaw, pitch, third, fly, speed, pr, fps: 1 / slow }),
+  state: () => ({ x: p.x, y: p.y, z: p.z, yaw, pitch, third, fly, speed, pr, fps: 1 / slow, grade: Q.grade }),
 };

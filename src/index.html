@@ -108,6 +108,12 @@
 <div id="fps" hidden></div>
 <div id="msg" role="status"></div>
 <a id="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+<script>
+// совсем старый браузер не понимает сам язык игры и молча показывал бы «собираю двор…» вечно: говорим как есть
+window.addEventListener('load', function () {
+  if (!window.RAYON_UP) document.getElementById('go').textContent = 'не загрузилось: этот браузер слишком старый для игры, обнови его или открой игру в другом';
+});
+</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
