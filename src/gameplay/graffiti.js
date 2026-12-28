@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, canvas, clamp, merge, paint, tex } from '../core/utils.js';
+import { extent } from '../render/surface.js';
 import { makeSkin } from './skin-paint.js';
 
 // Граффити: баллоны и маркеры. Линия хранится точками в плоскости стены, а не картинкой:
@@ -383,7 +384,7 @@ export function makeGraffiti({ scene, world, autos, cast, audio, fx, lite, api }
   const good = (c) =>
     Array.isArray(c) && c.length >= HEAD + 2 && c.length <= HEAD + PTS * 2 + 4 && c.length % 2 === 1 &&
     c.every((v) => Number.isSafeInteger(v)) && c[0] > 0 && c[0] < 1e13 && c[1] > 0 && c[1] < 2e9 &&
-    Math.abs(c[2]) < 3e6 && Math.abs(c[3]) < 3e6 && c[4] >= 0 && c[4] <= 360000 &&
+    Math.abs(c[2]) < 7e6 && Math.abs(c[3]) < 7e6 && c[4] >= 0 && c[4] <= 360000 &&
     c[6] > c[5] && c[6] - c[5] < 4e5 && Math.abs(c[5]) < 4e5 && c[8] > c[7] && c[7] >= -2e4 && c[8] <= 2e5 &&
     c[9] >= 0 && c[9] < TOOLS.length && c[10] >= 40 && c[10] <= 220 && c[11] >= 0 && c[11] <= 0xffffff &&
     c[12] >= 0 && c[12] < 60 && Math.abs(c[13]) < 5e5 && Math.abs(c[14]) < 2e5 &&
@@ -486,6 +487,45 @@ export function makeGraffiti({ scene, world, autos, cast, audio, fx, lite, api }
       size: 0.006,
     });
   };
+  // Что рука нащупала на самом деле. Коробка столкновений часто больше или меньше вещи, а у мелочи её нет вовсе
+  let drawn = 0, fat = 0, seen3 = null, asked = -9, began = -9, tock = 0;
+  const feel = (eye, dir, R, sure) => {
+    const S = api.surface;
+    if (!S || S.dead) return null;
+    tock = performance.now();
+    if (began < 0) {
+      began = tock;
+      seen3 = null;
+    }
+    if (!S.busy && tock - asked > (lite ? 60 : 33)) {
+      const near = skin.cars(eye), t0 = asked = tock, z = seen3?.g?.t || Math.min(sure.t, 2.5);
+      S.look(eye, dir, clamp(R * 1.3, 0.035, 0.15), Math.max(0.3, z), R).then((g) => {
+        if (g !== undefined) seen3 = { g, sure, time: t0, fresh: true, car: g && skin.onCar(g, near) };
+      });
+    }
+    return seen3 && tock - seen3.time < 500 ? seen3 : null;
+  };
+  // 1: красим то, что видно; 0: верим ровной стене, человеку, мусорке; -1: там пусто, коробка больше самой вещи
+  const trust = ({ g, sure, car }, far) => {
+    if (!g || g.t > far) return sure.own || sure.flat ? 0 : -1;
+    const d = g.t - sure.t;
+    if (car && !(sure.own && d > 0)) return 1;
+    if (d < 0) return -d * Math.max(0.25, sure.k) > 0.022 ? 1 : 0;
+    if (sure.own) return 0; // машина, человек, мусорка: их в том кадре не было
+    return d * Math.max(0.25, sure.k) > 0.05 && (!sure.flat || d < 0.6) ? 1 : 0;
+  };
+  const ax = V(), ay = V();
+  const thin = (g, t, wide) => { // мазок не шире самой вещи
+    if (Math.abs(g.n.y) < 0.9) ax.set(0, 1, 0).cross(g.n).normalize();
+    else ax.set(1, 0, 0);
+    ay.crossVectors(g.n, ax).normalize();
+    const k = TOOLS[t].r * (TOOLS[t].pen ? 1.08 : 1.75) / 100, R = k * wide, e = extent(g, ax, ay, R);
+    const u = (e[0] + e[1]) / 2, v = (e[2] + e[3]) / 2, w = Math.max(Math.min(u, v), g.px * 0.6);
+    if (w > R * 0.8) return { wide };
+    const q = { wide: clamp(num(w / k / 10) * 10, 10, wide) };
+    if (Math.max(u, v) > w * 1.8) Object.assign(q, { a: u > v ? ax : ay, len: Math.max(u, v) - w }); // прут, труба, кромка доски
+    return q;
+  };
   let cur = null, last = null, still = 0, age = 0, snd = 0, idN = Math.floor(Date.now() / 100), told = 0;
   const close = () => {
     if (!cur) return;
@@ -516,7 +556,47 @@ export function makeGraffiti({ scene, world, autos, cast, audio, fx, lite, api }
       let q = skin.find(eye, dir, far, h);
       const w = q ? null : wall(h);
       if (!q && !w && h.kind === 'wall') q = skin.odd(h);
-      audioTick(m, eye, dt, !!w || !!q);
+      const on = q || (w ? h : null),
+        look = feel(eye, dir, TOOLS[CAPS[m][now[m].cap]].r * 1.75, {
+          t: on ? on.t : 9,
+          k: on ? Math.abs(on.n.dot(dir)) : 1,
+          own: !!q?.kind,
+          flat: !!w,
+        });
+      audioTick(m, eye, dt, !!w || !!q || !!look?.g);
+      if (!look && api.surface && !api.surface.dead && tock - began < 500) return on; // первый ответ вот-вот придёт
+      const real = look ? trust(look, far) : 0;
+      if (real < 0) {
+        if (cur) close();
+        last = null;
+        skin.lift();
+        return null;
+      }
+      if (real) {
+        if (cur) close();
+        last = null;
+        if (look.fresh) {
+          look.fresh = false;
+          const g = look.g,
+            pass = Math.min(0.3, (tock - drawn) / 1000),
+            t = CAPS[m][now[m].cap],
+            wide = m === CAN ? num(clamp(0.5 + g.t * 0.42, 0.62, 1.7) * 20) * 5 : 100;
+          const to = (look.car && skin.ride(look.car, g.t)) ||
+              { t: g.t, at: g.at, n: g.n, kind: 0, ref: 0, part: 0 },
+            rgb = parseInt(hex(m).slice(1), 16),
+            fit = thin(g, t, wide);
+          // самый край столба или ствола: струя уходит мимо
+          if (Math.abs(g.n.dot(g.dir)) < 0.3 && fit.wide < wide) return g;
+          // ширину без нужды не дёргаем: каждая смена начинает новую линию
+          if (Math.abs(fit.wide - fat) <= Math.max(10, fat * 0.2)) fit.wide = fat;
+          else fat = fit.wide;
+          if (fit.a) skin.dash(to, t, fit.wide, rgb, pass, fit.a, fit.len);
+          else skin.spray(to, t, fit.wide, rgb, pass);
+          drawn = tock;
+          puff(m, g);
+        }
+        return look.g;
+      }
       if (q) { // не ровная стена: мазок липнет к самой поверхности
         if (cur) close();
         last = null;
@@ -599,6 +679,19 @@ export function makeGraffiti({ scene, world, autos, cast, audio, fx, lite, api }
       skin.lift();
       close();
       last = null;
+      began = -9;
+      fat = 0;
+      seen3 = null;
+    },
+    warm: () => api.surface?.warm(),
+    // сломали лавку или забор: e стоит в x, z под углом a, R половина длины
+    broke(e, R) {
+      const c = Math.cos(e.a), s = Math.sin(e.a), y0 = e.y || 0;
+      skin.rub((p, n) => {
+        const x = p.x - e.x, z = p.z - e.z;
+        return Math.abs(x * c - z * s) < R + 0.15 && Math.abs(x * s + z * c) < 0.5 && p.y < y0 + 3 &&
+          p.y > y0 + (n.y > 0.9 ? 0.12 : -0.1);
+      });
     },
     // линии другого игрока
     read(L, o) {

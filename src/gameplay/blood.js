@@ -101,7 +101,7 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
   const im = new THREE.InstancedMesh(geo, mat, N);
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   im.frustumCulled = false;
-  im.userData.live = true;
+  im.userData.live = im.userData.air = true;
   im.renderOrder = 2;
   im.count = 0;
   im.visible = false;

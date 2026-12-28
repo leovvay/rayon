@@ -529,6 +529,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     document.documentElement.classList.toggle('c4', mode === 17);
     document.documentElement.classList.toggle('paint', paints(mode));
     if (paints(mode)) {
+      graf.warm();
       const c = graf.hex(mode);
       el.style.setProperty('--ink', c);
       if (cans[mode]) cans[mode].userData.tint.color.set(c);

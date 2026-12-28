@@ -12,12 +12,14 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   UP = V(0, 1, 0);
 export function makeLoose({ scene, world, autos, life, audio, G }) {
   const all = [];
+  let serial = 0;
   // h: половины размеров, m: масса в «баках», round: катится
   function add(
     obj,
     { h, m = 1, round = false, mu = 0.6, e = 0.25, solid = false, burn = 0, snd = 'thump', ttl = 0, cy = 0 },
   ) {
     const b = {
+      id: ++serial,
       o: obj,
       p: obj.position.clone(),
       q: obj.quaternion.clone(),

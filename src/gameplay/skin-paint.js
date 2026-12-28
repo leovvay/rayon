@@ -4,7 +4,7 @@ import { canvas, clamp, tex } from '../core/utils.js';
 // Краска не на стене: асфальт, машины, люди, крыши, деревья. Мазок это полоска по поверхности,
 // она висит на той детали, куда попала: на кузове едет вместе с машиной, на рукаве машет вместе с рукой.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const WORLD = 0, CAR = 1, MAN = 2, MATE = 3, HEAD = 9, PTS = 24, CELL = 8, KEY = 'rayon.skin', KEEP = 500;
+const WORLD = 0, CAR = 1, MAN = 2, MATE = 3, THING = 4, HEAD = 9, PTS = 24, CELL = 8, KEY = 'rayon.skin', KEEP = 900;
 const DOT = 0, BAND = 1; // клетки картинки: верхний ряд мягкий, нижний плотный
 
 function atlas() {
@@ -77,6 +77,10 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
   };
   const manKey = (f) => (f.no ?? 0) * 10 + Math.min(9, api.folk().filter((q) => q.no === f.no).indexOf(f)),
     manOf = (k) => api.folk().filter((q) => q.no === Math.floor(k / 10))[k % 10];
+  // мусорки, мячи, обломки, автобусы. Обломки у каждого свои: их номер отрицательный, другим не шлём
+  const thingKey = (q) => (q.id < 0 ? q.id : hash(q.id)),
+    thingOf = (k) => api.things?.().find((q) => thingKey(q) === k)?.root;
+  const alive = (c) => c[2] === MAN || c[2] === MATE;
   const bones = (r) => (r ? [r.body, r.head, ...(r.arms || []), ...(r.el || []), ...(r.l || []), ...(r.kn || [])] : []);
   const rigOf = (
     k,
@@ -87,7 +91,13 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
     ? api.self()
     : api.others().find((o) => o.j % 1e9 === ref)?.hero?.rig);
   const node = (L) =>
-    L.kind === WORLD ? scene : L.kind === CAR ? carOf(L.ref)?.live?.root : bones(rigOf(L.kind, L.ref))[L.part];
+    L.kind === WORLD
+      ? scene
+      : L.kind === CAR
+      ? carOf(L.ref)?.live?.root
+      : L.kind === THING
+      ? thingOf(L.ref)
+      : bones(rigOf(L.kind, L.ref))[L.part];
   const shown = (o, top) => {
     for (; o; o = o.parent) {
       if (!o.visible) return false;
@@ -121,7 +131,7 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
     if (!L.mesh) {
       const m = L.mesh = new THREE.Mesh(g, mat);
       m.frustumCulled = false;
-      m.renderOrder = 2;
+      m.renderOrder = 3; // поверх стёкол
       m.receiveShadow = true;
       m.userData.live = true;
       m.userData.skin = true;
@@ -145,7 +155,7 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
     });
   };
   const size = (c) => {
-    const T = tools[c[5]], k = c[2] > CAR ? 0.6 : 1;
+    const T = tools[c[5]], k = alive(c) ? 0.6 : 1;
     return T.r * (c[6] / 100) * (T.pen ? 1.08 : 1.75) * k;
   };
   // точки → полоски. from: с какой точки дорисовать
@@ -162,7 +172,8 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
         P4[k].copy(p).addScaledVector(n, up).addScaledVector(sx, x).addScaledVector(sy, y);
       }
       quad(L, DOT, hard, n, a);
-      if (!q || o.n[i - 1].dot(n) < 0.2) continue;
+      // c[8]: отдельные чёрточки по две точки (прутья забора), между ними пусто
+      if (!q || (o.c[8] && i % 2 === 0) || o.n[i - 1].dot(n) < 0.2) continue;
       const d = sy.copy(p).sub(q), l = d.length();
       if (l < 0.002 || l > 0.45) continue;
       const w0 = sx.crossVectors(o.n[i - 1], d).normalize().multiplyScalar(-R).clone(),
@@ -205,15 +216,16 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
     o.p.push(V(o.x / 1000, o.y / 1000, o.z / 1000));
     o.n.push(openN(n));
   };
-  const LIM = (L) => (L.kind > CAR ? 14 : 46) * (lite ? 0.6 : 1);
+  // сколько полосок держим на одной вещи или клетке земли; старые смываются
+  const LIM = (L) => (L.kind === MAN || L.kind === MATE ? 700 : 2400) * (lite ? 0.6 : 1);
   let dirty = 0;
   const put = (o) => {
     seen.add(o.by + ':' + o.id);
     o.L.list.push(o);
     store.push(o);
     dirty = 3;
-    if (o.L.list.length > LIM(o.L) + 8) forget(o.L.list.slice(0, 8));
-    if (store.length > 900) forget(store.slice(0, 60));
+    if (o.L.n > LIM(o.L)) forget(o.L.list.slice(0, Math.ceil(o.L.list.length / 8)));
+    if (store.length > 1600) forget(store.slice(0, 80));
   };
   const forget = (G) => {
     const gone = new Set(G), T = new Set(G.map((o) => o.L));
@@ -229,15 +241,15 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
   const good = (c) =>
     Array.isArray(c) && c.length >= HEAD + 4 && c.length <= HEAD + (PTS + 2) * 4 && (c.length - HEAD) % 4 === 0 &&
     c.every((v) => Number.isSafeInteger(v)) && c[0] < 0 && c[0] > -1e13 && c[1] > 0 && c[1] < 2e9 &&
-    c[2] >= 0 && c[2] <= 3 && c[3] >= 0 && c[3] < 2147483647 && c[4] >= 0 && c[4] < 12 && c[5] >= 0 &&
+    c[2] >= 0 && c[2] <= THING && c[3] >= 0 && c[3] < 2147483647 && c[4] >= 0 && c[4] < 12 && c[5] >= 0 &&
     c[5] < tools.length &&
-    c[6] >= 40 && c[6] <= 220 && c[7] >= 0 && c[7] <= 0xffffff && c[8] === 0 &&
-    [0, 1, 2].every((k) => Math.abs(c[HEAD + k]) < (c[2] ? 9000 : 3e6)) &&
+    c[6] >= 10 && c[6] <= 220 && c[7] >= 0 && c[7] <= 0xffffff && (c[8] === 0 || c[8] === 1) &&
+    [0, 1, 2].every((k) => Math.abs(c[HEAD + k]) < (c[2] ? 14000 : 7e6)) &&
     c.every((v, i) => i < HEAD + 4 || (i - HEAD) % 4 === 3 || Math.abs(v) < 2500) &&
     c.every((v, i) => i < HEAD || (i - HEAD) % 4 !== 3 || (v >= 0 && v < 14641));
   try {
     for (const c of JSON.parse(localStorage.getItem(KEY) || '[]').slice(-KEEP)) {
-      if (good(c) && c[2] < MAN) {
+      if (good(c) && !alive(c)) {
         const o = open(c);
         put(o);
         draw(o, 0);
@@ -249,18 +261,26 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
     try {
       localStorage.setItem(
         KEY,
-        JSON.stringify(store.filter((o) => o.c[2] < MAN && o.c[3] >= 0).slice(-KEEP).map((o) => o.c)),
+        JSON.stringify(store.filter((o) => !alive(o.c) && o.c[3] >= 0).slice(-KEEP).map((o) => o.c)),
       );
     } catch { /* память полна */ }
   };
 
   // ── куда попала струя ──
-  const at = V(), n0 = V(), d0 = V();
+  const at = V(), n0 = V(), d0 = V(), man = { t: -1e3, q: null };
   const touch = (top, from, dir, far) => {
     ray.set(from, dir);
     ray.near = 0;
     ray.far = far;
-    return ray.intersectObject(top, true).find((o) =>
+    const hits = [];
+    top.traverseVisible((o) => { // сетки без копии в памяти лучом не прощупать
+      if (
+        o.isMesh && !o.userData.skin && o.geometry.attributes.position?.array && o.geometry.index?.array !== null
+      ) {
+        ray.intersectObject(o, false, hits);
+      }
+    });
+    return hits.sort((a, b) => a.distance - b.distance).find((o) =>
       o.object.isMesh && o.face && !o.object.userData.skin && shown(o.object, top)
     );
   };
@@ -318,23 +338,54 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
           best = { t, at: q.point.clone(), ...o(q) };
         }
       };
-      for (const f of api.folk()) {
-        if (f.gone || f.o?.safe || !f.g?.visible || f.g.position.distanceToSquared(from) > (far + 1.9) ** 2) continue;
+      // луч проходит рядом с человеком? иначе незачем щупать всю фигуру
+      const l = Math.hypot(d.x, d.z);
+      const past = (p) => l > 0.2 && Math.abs((p.x - from.x) * d.z - (p.z - from.z) * d.x) / l > 1.1;
+      const miss = (r) =>
+        bones(r).every((b) => {
+          if (!b) return true;
+          const p = at.setFromMatrixPosition(b.matrixWorld).sub(from), k = clamp(p.dot(d), 0, t);
+          return p.addScaledVector(d, -k).lengthSq() > 0.2;
+        });
+      // фигура это тысячи треугольников на костях: щупаем её не каждый кадр
+      const now = performance.now(), rest = now - man.t < (lite ? 90 : 45);
+      if (rest && man.q && man.q.t < t) {
+        best = man.q;
+        t = best.t;
+      }
+      for (const f of rest ? [] : api.folk()) {
+        if (
+          f.gone || f.o?.safe || !f.g?.visible || f.g.position.distanceToSquared(from) > (far + 1.9) ** 2 ||
+          past(f.g.position) || (!f.down && miss(f))
+        ) continue;
         take(
           touch(f.g, from, d, t),
           (q) => ({ kind: MAN, ref: manKey(f), part: bone(f, q, f.g), n: face(q, d, 1), f }),
         );
       }
-      for (const o of api.others()) {
+      for (const o of rest ? [] : api.others()) {
         const r = o.hero?.rig, g = o.hero?.obj;
-        if (!r || !g?.visible || !Number.isFinite(o.j) || g.position.distanceToSquared(from) > (far + 1.9) ** 2) {
+        if (
+          !r || !g?.visible || !Number.isFinite(o.j) || g.position.distanceToSquared(from) > (far + 1.9) ** 2 ||
+          past(g.position) || miss(r)
+        ) {
           continue;
         }
         take(touch(g, from, d, t), (q) => ({ kind: MATE, ref: o.j % 1e9, part: bone(r, q, g), n: face(q, d, 1) }));
       }
+      if (!rest) Object.assign(man, { t: now, q: best });
       for (const o of autos.cars) {
+        if (api.surface && !api.surface.dead) break; // машины видит видеокарта: точнее и дешевле
         if (!o.live?.root || o === api.ride() || o.pos.distanceToSquared(from) > (far + 4.5) ** 2) continue;
         take(touch(o.live.root, from, d, t), (q) => ({ kind: CAR, ref: carKey(o), part: 0, n: face(q, d), o }));
+      }
+      for (const o of api.things?.() || []) {
+        if (o.root.parent && o.root.position.distanceToSquared(from) < (far + o.R) ** 2) {
+          take(
+            touch(o.root, from, d, t),
+            (q) => ({ kind: THING, ref: thingKey(o), part: 0, n: face(q, d) }),
+          );
+        }
       }
       if (h.kind !== 'wall' || best) {
         const q = down(from, d, t);
@@ -345,8 +396,77 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
       if (!best && h.kind === 'floor') best = { t: h.t, at: h.at, n: h.n, kind: WORLD, ref: 0, part: 0 };
       return best;
     },
+    // машины рядом и где они стоят прямо сейчас: ответ видеокарты придёт, когда они уже отъедут
+    cars: (from) =>
+      autos.cars.filter((o) => o.live?.root && o !== api.ride() && o.pos.distanceToSquared(from) < 60).map((o) => ({
+        o,
+        m: o.live.root.matrixWorld.clone(),
+      })),
+    // точка на кузове? тогда краска поедет вместе с машиной
+    onCar(g, L) {
+      for (const { o, m } of L) {
+        inv.copy(m).invert();
+        at.copy(g.at).applyMatrix4(inv);
+        const S = o.S;
+        if (Math.abs(at.z) > S.W + 0.12 || at.x > S.f + 0.12 || at.x < S.r - 0.12 || at.y < 0.06 || at.y > 3.2) {
+          continue;
+        }
+        const n = g.n.clone().applyMatrix3(mn.setFromMatrix4(inv)).normalize();
+        return { o, at: at.clone(), n };
+      }
+      return null;
+    },
+    ride(c, t) {
+      const M = c.o.live?.root?.matrixWorld;
+      if (!M) return null;
+      const n = c.n.clone().applyMatrix3(mn.setFromMatrix4(M)).normalize();
+      return { t, at: c.at.clone().applyMatrix4(M), n, kind: CAR, ref: carKey(c.o), part: 0, o: c.o };
+    },
     // стена, которую плиткой не взять: косая, ствол дерева
     odd: (h) => ({ t: h.t, at: h.at, n: h.n.clone(), kind: WORLD, ref: 0, part: 0 }),
+    // узкая вещь: чёрточка вдоль неё. a: куда она тянется, len: половина длины пятна
+    dash(q, t, wide, col, dt, a, len) {
+      const key = [q.kind, q.ref, q.part, 'd'].join(), to = node({ kind: q.kind, ref: q.ref, part: q.part });
+      if (!to) return;
+      if (q.kind) {
+        to.updateWorldMatrix(true, false);
+        inv.copy(to.matrixWorld).invert();
+        mn.setFromMatrix4(inv);
+      }
+      const [A, M, B] = [-len, 0, len].map((k) => {
+        at.copy(q.at).addScaledVector(a, k);
+        if (q.kind) at.applyMatrix4(inv);
+        return [at.x, at.y, at.z].map((v) => Math.round(v * 1000));
+      });
+      n0.copy(q.n);
+      if (q.kind) n0.applyMatrix3(mn).normalize();
+      const N = packN(n0), T = tools[t], from = (P, Q) => P.map((v, i) => v - Q[i]);
+      age += dt;
+      if (last?.key === key && Math.hypot(...from(M, last.I)) / 1000 < Math.max(0.01, T.r * 0.9)) return;
+      if (
+        cur && (cur.key !== key || cur.c[5] !== t || cur.c[6] !== wide || cur.c[7] !== col || cur.p.length > PTS - 2 ||
+          age > 0.8 || from(A, [cur.x, cur.y, cur.z]).some((v) => Math.abs(v) > 2000))
+      ) skin.close();
+      let i = 0;
+      const add = (P) => {
+        const D = from(P, [cur.x, cur.y, cur.z]);
+        cur.c.push(...D, N);
+        grow(cur, ...D, N);
+      };
+      if (!cur) {
+        idN = Math.max(idN + 1, Math.floor(Date.now() / 100));
+        cur = open([-idN, me(), q.kind, q.ref, q.part, t, wide, col, 1, ...A, N]);
+        cur.key = key;
+        age = 0;
+      } else {
+        i = cur.p.length;
+        add(A);
+      }
+      add(B);
+      last = { key, base: key.slice(0, -2), I: M, N };
+      draw(cur, i);
+      hang(cur.L);
+    },
     spray(q, t, wide, col, dt) {
       const key = [q.kind, q.ref, q.part].join(), to = node({ kind: q.kind, ref: q.ref, part: q.part });
       if (!to) return;
@@ -359,12 +479,12 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
       }
       const N = packN(n0), I = [at.x, at.y, at.z].map((v) => Math.round(v * 1000));
       const T = tools[t],
-        same = last?.key === key,
+        same = last?.base === key,
         far = same ? Math.hypot(...I.map((v, i) => v - last.I[i])) / 1000 : 9;
       age += dt;
       if (
         cur &&
-        (cur.key !== key || cur.c[5] !== t || cur.c[6] !== wide || cur.c[7] !== col || cur.p.length >= PTS || age > 0.4)
+        (cur.key !== key || cur.c[5] !== t || cur.c[6] !== wide || cur.c[7] !== col || cur.p.length >= PTS || age > 0.9)
       ) {
         skin.close();
       }
@@ -396,7 +516,7 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
         cur.c.push(...D, N);
         grow(cur, ...D, N);
       }
-      last = { key, I, N };
+      last = { key, base: key, I, N };
       draw(cur, from);
       hang(cur.L);
       if (q.f && (hey -= dt) <= 0) {
@@ -412,6 +532,7 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
       if (o.c[3] >= 0) api.send([o.c]);
     },
     lift() {
+      man.t = -1e3;
       skin.close();
       last = null;
     },
@@ -423,12 +544,17 @@ export function makeSkin({ scene, world, autos, tools, api, lite, me }) {
       hang(o.L);
       return o;
     },
+    // вещь сломали: краска с неё не должна остаться висеть в воздухе
+    rub(on) {
+      const G = store.filter((o) => o.c[2] === WORLD && o.p.some((p, i) => on(p, o.n[i])));
+      if (G.length) forget(G);
+    },
     wipe(by, till = Infinity) {
       const G = store.filter((o) => o.by === by && o.id <= till);
       if (G.length) forget(G);
       return G.length;
     },
-    tell: () => store.filter((o) => o.c[2] < MAN && o.c[3] >= 0).slice(-160).map((o) => o.c),
+    tell: () => store.filter((o) => !alive(o.c) && o.c[3] >= 0).slice(-300).map((o) => o.c),
     update(dt, cam) {
       if (dirty && (dirty -= dt) <= 0) {
         dirty = 0;

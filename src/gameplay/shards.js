@@ -41,7 +41,7 @@ export function makeFx(scene, world) {
   im.frustumCulled = false;
   im.visible = false;
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  im.userData.live = true;
+  im.userData.live = im.userData.air = true;
   scene.add(im);
   const P = Array.from(
       { length: N },
