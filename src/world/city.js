@@ -581,6 +581,12 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     ],
     ROOF = ['#57585a', '#5f5c57', '#5a5b5c', '#626466', '', '#66686a'],
     RED = ['#6d3a2a', '#4d5a4c', '#5b4a40', '#7a4a34', '#3f4a55'];
+  // Наряд дома: узор, цвет узора, этажи, сдвиг. По панорамам: сетка белых панелей с цветными вставками,
+  // цветные столбцы, тёмный низ со светлым верхом, пояса по этажам, цветные ленты между окнами, шахматка
+  const ACCENT = ['#d8a650', '#b5654a', '#8d7a6b', '#7d93a6', '#91a487', '#c9957f', '#a84f38', '#e4cf9f'],
+    DRESS = [[[1, 2, 3, 5, 6, 1, 2], [0, 1, 2, 3, 4, 5]], [[3, 4, 4, 2, 3, 0], [6, 7, 2, 1]]],
+    PLAIN = [0, 0, 0];
+  let dress = PLAIN;
   const col = new THREE.Color(),
     quad = (b, p, n, u, st, c) => {
       const i = b.P.length / 3;
@@ -588,8 +594,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       for (let j = 0; j < p.length; j++) {
         b.N.push(n[0], n[1], n[2]);
         b.U.push(u[j][0], u[j][1]);
-        b.S.push(st);
-        b.C.push(c.r, c.g, c.b);
+        b.S.push(st, dress[0], dress[1], dress[2]);
+        b.C.push(...[c.r, c.g, c.b].map((v) => Math.min(255, Math.round(v * 255))), 255);
       }
       for (let j = 2; j < p.length; j++) b.I.push(i, i + j - 1, i + j);
     };
@@ -642,6 +648,15 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       fh = h.st === 3 ? 3.4 : small ? 2.7 : FH;
     h.top = top;
     h.tone = c;
+    dress = PLAIN;
+    if (h.st < 2 && h.lv > 3 && cx > 1500) { // свой счётчик случайного: остальной город не меняется
+      const q = rng(Math.abs(Math.round(cx * 13 + cz * 7)) + 5),
+        [kind, hue] = DRESS[h.st],
+        a = q.pick(kind),
+        e = q.pick(hue);
+      dress = [a * 16 + e, h.lv, Math.floor(q() * 2)];
+      if (a === 2 || a === 5) h.tone = c.clone().lerp(new THREE.Color(ACCENT[e]), 0.75);
+    }
     const E = P.map((p, i) => {
         const q = P[(i + 1) % n];
         return Math.hypot(q[0] - p[0], q[1] - p[1]);
@@ -748,11 +763,52 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     } else {
       const V = P.map((p) => new THREE.Vector2(p[0], p[1]));
       col.set(h.st === 4 ? r.pick(RED) : ROOF[h.st]);
-      const y = top - (h.lv > 1 ? 0.45 : 0.02);
+      const y = top - (h.lv > 1 ? 0.45 : 0.02), wear = dress;
       for (const t of THREE.ShapeUtils.triangulateShape(V, [])) {
         quad(b, t.map((i) => [P[i][0], y, P[i][1]]), [0, 1, 0], [[0, 0], [0, 0], [0, 0]], 6, col);
       }
-      if (h.lv > 4) {
+      // надстройки: верх дома ступенями, а не ровной линейкой
+      let steps = 0;
+      if (wear !== PLAIN && h.lv > 6 && long > 14) {
+        const j = E.indexOf(long), a = P[j], e = P[(j + 1) % n], f = P[(j + 2) % n], w = E[(j + 1) % n];
+        const ux = (e[0] - a[0]) / long, uz = (e[1] - a[1]) / long, vx = (f[0] - e[0]) / w, vz = (f[1] - e[1]) / w;
+        const m = Math.max(1, Math.round(long / 30)), lay = Math.min(w - 1.2, 11), len = Math.min(9.6, long * 0.6);
+        for (let i = 0; i < m; i++) {
+          const s = ((i + 0.5) * long) / m - len / 2, up = y + (h.lv > 11 && i % 2 === 0 ? 2 : 1) * FH;
+          const R = [[0, 0], [len, 0], [len, lay], [0, lay]].map(([k, v]) => [
+            a[0] + ux * (s + k) + vx * (v + 0.6),
+            a[1] + uz * (s + k) + vz * (v + 0.6),
+          ]);
+          if (lay < 5 || !R.every((q) => inside(q[0], q[1], P))) continue;
+          steps++;
+          R.forEach((p, k) => {
+            const q = R[(k + 1) % 4], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+            const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l, k1 = Math.round(l / 3.2), v1 = h.lv + (up - y) / FH;
+            quad(
+              b,
+              [[q[0], y, q[1]], [p[0], y, p[1]], [p[0], up, p[1]], [q[0], up, q[1]]],
+              [nx, 0, nz],
+              [[k1, h.lv], [0, h.lv], [0, v1], [k1, v1]],
+              h.st + (k % 2 ? 10 : 0),
+              c,
+            );
+            hard.push({
+              ax: p[0],
+              az: p[1],
+              bx: q[0],
+              bz: q[1],
+              y0: y,
+              y1: up,
+              cam: true,
+              x: (p[0] + q[0]) / 2,
+              z: (p[1] + q[1]) / 2,
+              l,
+            });
+          });
+          quad(b, R.map((q) => [q[0], up, q[1]]), [0, 1, 0], [[0, 0], [0, 0], [0, 0], [0, 0]], 6, col);
+        }
+      }
+      if (h.lv > 4 && !steps) {
         for (let i = 0; i < Math.max(1, Math.round(long / 28)); i++) {
           const k = (i + 0.5) / Math.max(1, Math.round(long / 28)),
             j = E.indexOf(long),
@@ -806,15 +862,16 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       tN: { value: T.noise },
       uWin: S.win,
       uWk: N.win,
+      uAc: { value: ACCENT.map((q) => new THREE.Color(q)) },
     });
     s.vertexShader =
-      'attribute vec2 aU; attribute float aS; attribute vec3 aC; varying vec2 vU; varying float vS; varying vec3 vC; varying vec3 vP;\n' +
+      'attribute vec2 aU; attribute vec4 aS; attribute vec4 aC; varying vec2 vU; varying float vS; varying vec3 vV; varying vec3 vC; varying vec3 vP;\n' +
       s.vertexShader.replace(
         '#include <fog_vertex>',
-        '#include <fog_vertex>\nvU = aU; vS = aS; vC = aC; vP = position;',
+        '#include <fog_vertex>\nvU = aU; vS = aS.x; vV = aS.yzw; vC = aC.rgb; vP = position;',
       );
     s.fragmentShader =
-      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin, uWk; varying vec2 vU; varying float vS; varying vec3 vC; varying vec3 vP; float gR; vec3 gLit = vec3(0.);\n' +
+      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin, uWk; uniform vec3 uAc[8]; varying vec2 vU; varying float vS; varying vec3 vV; varying vec3 vC; varying vec3 vP; float gR; vec3 gLit = vec3(0.);\n' +
       s.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -822,7 +879,17 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       if (st == 6.) { c = vC * mix(.8, 1.15, n1) * mix(.9, 1.1, n2); c = mix(c, vec3(.78, .80, .83) * mix(.85, 1.05, n1), uWin * step(.35, abs(normalize(vNormal).y) + .0) * smoothstep(.2, .45, n2 + .15)); }
       else { bool blind = st > 9.; if (blind) st -= 10.; float fl = floor(vU.y), row = fl < 1. ? 0. : 1. + mod(fl - 1., 3.); vec2 dx = dFdx(vec2(vU.x, vU.y)) * .25, dy = dFdy(vec2(vU.x, vU.y)) * .25; vec2 q = vec2(vU.x * .25, (row + fract(vU.y)) * .25); vec4 t = textureGrad(tF, vec3(q, st), dx, dy); vec3 a = pow(t.rgb, vec3(2.2));
         if (blind) { vec2 e = min(fract(vU), 1. - fract(vU)); a = vec3(.52, .51, .48) * mix(.55, 1., smoothstep(.0, .02, min(e.x, e.y))); }
-        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); c = a * mix(vec3(1.), vC, smoothstep(.12, .35, lum)) * mix(.82, 1.1, n1) * mix(.92, 1.06, n2); gR = mix(.12, .92, smoothstep(.02, .09, lum)); c *= mix(.72, 1., smoothstep(-.2, 1.2, vU.y)); }
+        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); vec3 tn = vC;
+        float cd = floor(vV.x + .5), pt = floor(cd / 16.), lv = floor(vV.y + .5), fw = 1. - smoothstep(.05, .2, fwidth(vU.y));
+        if (pt > .5 && vU.y > 0.) { vec2 f = fract(vU); vec3 ac = uAc[int(mod(cd, 16.) + .5)], wt = vec3(.86, .85, .80); float cl = mod(floor(vU.x), 4.), sc = mod(floor(vU.x * .25) + floor(vV.z + .5), 2.), on = 0., wh = 0., lo = 0., cr = step(lv - 1., vU.y);
+          if (pt == 1.) { wh = .7; on = blind ? 0. : step(sc, .5) * step(mod(cl, 2.), .5) * step(1., vU.y) * step(.09, f.x) * step(f.x, .93) * mix(1., step(.1, f.y) * step(f.y, .94), fw); }
+          else if (pt == 2.) { on = blind ? step(.5, sc) : step(sc, .5) * step(cl, 1.5) * step(1., vU.y); wh = cr * (1. - on); }
+          else if (pt == 3.) { lo = step(vU.y, 2.); on = cr; wh = step(lv - 1.12, vU.y) * (1. - cr) + step(2., vU.y) * step(vU.y, 2.12); }
+          else if (pt == 4.) { lo = step(vU.y, 1.); wh = max(step(f.y, .1) * fw, step(mod(fl, 4.), .5) * step(f.y, .24)) * step(1., vU.y); on = blind ? 0. : step(.5, sc) * step(2.5, cl); }
+          else if (pt == 5.) { on = blind ? cr : step(.24, f.y) * step(f.y, .76) * step(1., vU.y); wh = .4 * (1. - on); }
+          else { on = step(.5, mod(floor(vU.x * .5) + floor((vU.y - 1.) / 3.), 2.)) * step(1., vU.y); wh = .45 * (1. - on); }
+          tn = mix(mix(mix(tn, wt, wh), ac, on), ac * .3 + .02, lo); }
+        c = a * mix(vec3(1.), tn, smoothstep(.12, .35, lum)) * mix(.82, 1.1, n1) * mix(.92, 1.06, n2); gR = mix(.12, .92, smoothstep(.02, .09, lum)); c *= mix(.72, 1., smoothstep(-.2, 1.2, vU.y)); }
       diffuseColor.rgb = c;
       bool way = vU.y < 1. && st != 3. && st < 5. && mod(floor(vU.x), 4.) == (st < 2. ? 2. : 3.); // дверь ночью не светится
       if (uNi > .01 && st < 6. && vS < 9. && vU.y > 0. && !way) { vec2 id = floor(vU); float h = fract(sin(dot(vec3(id, vC.r * 31. + st), vec3(127.1, 311.7, 74.7))) * 43758.5453), w = 1. - smoothstep(.03, .16, dot(c, vec3(.33)));
@@ -875,8 +942,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       g.setAttribute('position', new THREE.Float32BufferAttribute(b.P, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(b.N, 3));
       g.setAttribute('aU', new THREE.Float32BufferAttribute(b.U, 2));
-      g.setAttribute('aS', new THREE.Float32BufferAttribute(b.S, 1));
-      g.setAttribute('aC', new THREE.Float32BufferAttribute(b.C, 3));
+      g.setAttribute('aS', new THREE.Uint8BufferAttribute(b.S, 4));
+      g.setAttribute('aC', new THREE.Uint8BufferAttribute(b.C, 4, true));
       g.setIndex(b.I);
       one(g, bm);
       c.b = null;
