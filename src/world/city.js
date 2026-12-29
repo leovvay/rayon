@@ -27,6 +27,7 @@ const dec = (q, s = 0) => {
 };
 // GC: клетка карты «что где лежит», метров. Город большой, на телефоне клетка чуть крупнее
 const GC = Q.by(2, 2.5, 3, 3.5);
+const THIN = Q.by(0, 0.25, 0.25, 0.55); // какую долю деревьев в лесу и на пустырях пропускаем, чтобы слабому было легче
 const FH = 2.8, CELL = 260, SEE = 640;
 
 // ── листы фасадов: 4 окна в ширину, 4 этажа в высоту, нижний ряд это первый этаж ──
@@ -1109,24 +1110,40 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       for (const b of B) d.line([...b.p, b.p[0]], 64, '#f00');
       for (const q of roads) if (q.c < 3) d.line(q.p, 44, '#0f0');
     });
+    // У каждого места свой случай, считаем его из номера места. Деревья у всех стоят одинаково,
+    // и если на одном устройстве дерево не влезло, соседние от этого не сдвинутся
+    let dice = 0;
+    const at0 = (a, b, c) => {
+      dice = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) >>> 0;
+    };
+    const r = () => {
+      dice = (dice + 0x6d2b79f5) | 0;
+      let t = Math.imul(dice ^ (dice >>> 15), 1 | dice);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    r.range = (a, b) => a + (b - a) * r();
     const put = (x, z, k, s = 1) => {
       const key = Math.floor(x / 60) + ',' + Math.floor(z / 60);
       if (!trunks.has(key)) trunks.set(key, { n: [], c: null });
       trunks.get(key).n.push(x, z, 0.2);
+      at0(Math.round(x * 4), Math.round(z * 4), 9);
       trees.addCity(+x.toFixed(2), +z.toFixed(2), k, s, Math.floor(r() * 3), r() * 6.28);
       treeCount++;
     };
     const free = (x, z) => at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 && at(m2, x, z, 2) < 60;
-    const st = lite ? 13 : 9.5;
-    for (let z = AREA.z0 + 5; z < AREA.z1; z += st) {
-      for (let x = AREA.x0 + 5; x < AREA.x1; x += st) {
-        const X = x + r.range(-4, 4), Z = z + r.range(-4, 4), a = r(), b = r();
+    const st = 9.5;
+    for (let z = AREA.z0 + 5, i = 0; z < AREA.z1; z += st, i++) {
+      for (let x = AREA.x0 + 5, j = 0; x < AREA.x1; x += st, j++) {
+        at0(i, j, 1);
+        const X = x + r.range(-4, 4), Z = z + r.range(-4, 4), a = r(), b = r(), thin = r(), big = r.range(0.8, 1.1);
         if (Math.max(Math.abs(X), Math.abs(Z)) < 303 || !free(X, Z)) continue;
         const wood = at(m2, X, Z, 0) > 128,
           park = at(m2, X, Z, 1) > 128,
           yard = at(m3, X, Z, 0) > 128,
           road = at(m3, X, Z, 1) > 128,
           wild = !yard && !road;
+        if ((wood || wild) && thin < THIN) continue; // во дворах и у дорог деревья у всех одни и те же
         if (wood ? a < 0.92 : park ? a < 0.5 : wild ? a < 0.46 : yard ? a < 0.52 : a < 0.16) {
           put(
             X,
@@ -1146,7 +1163,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
               : b < 0.92
               ? 'birch'
               : 'spruce',
-            r.range(0.8, 1.1),
+            big,
           );
         }
       }
@@ -1162,23 +1179,25 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       }
     }
     const clear = (x, z) => (zeb.get(zk(x, z)) || []).every((o) => Math.hypot(o.x - x, o.z - z) > o.w / 2 + 5);
-    for (const q of roads) {
+    for (const [n, q] of roads.entries()) {
       if (q.c !== 1 && (q.c !== 2 || q.w < 6)) continue;
+      at0(n, 0, 2);
       const main = r() < 0.6 ? 'linden' : 'maple', second = r() < 0.5;
-      let left = 0;
+      let left = 0, step = 0;
       for (let i = 1; i < q.p.length; i++) {
         const a = q.p[i - 1], b = q.p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
         const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
         let s = left;
-        for (; s < l; s += lite ? 13 : 8.5) {
+        for (; s < l; s += 8.5) {
           for (const [side, off, p] of [[1, 3.4, 0.85], [-1, 3.4, 0.85], [1, 9, 0.5], [-1, 9, 0.5]]) {
+            at0(n, ++step, 3);
             const miss = r() > p, e = r.range(-0.8, 0.8), k = r();
-            if (miss || (off > 4 && (lite || !second))) continue;
+            if (miss || (off > 4 && !second)) continue;
             const d = side * (q.w / 2 + off), x = a[0] + ux * (s + e) - uz * d, z = a[1] + uz * (s + e) + ux * d;
             if (Math.max(Math.abs(x), Math.abs(z)) < 306 || !free(x, z) || !clear(x, z)) continue;
             put(x, z, k < 0.8 ? main : 'birch', 0.88 + k * 0.25);
             // под деревьями у дороги растут кусты
-            if (off < 4 && !lite && k < 0.34 && free(x + ux * 4.2, z + uz * 4.2)) {
+            if (off < 4 && k < 0.34 && free(x + ux * 4.2, z + uz * 4.2)) {
               put(x + ux * 4.2, z + uz * 4.2, 'bush', 0.55 + k);
             }
           }
