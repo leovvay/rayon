@@ -341,7 +341,29 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       tess(kind, ...f);
     }
   };
-  const ribbon = (kind, P, w, ln = 0) => { // лента с аккуратными поворотами
+  // Карта режет улицу на куски разной ширины. Кусок, который её продолжает, даёт стыку общий угол и общую ширину,
+  // иначе на дороге ступенька и клин травы
+  const nodes = new Map();
+  for (const q of roads) {
+    if (q.c > 2) continue;
+    for (const [p, to] of [[q.p[0], q.p[1]], [q.p.at(-1), q.p.at(-2)]]) {
+      const l = Math.hypot(to[0] - p[0], to[1] - p[1]) || 1, k = p.join();
+      if (!nodes.has(k)) nodes.set(k, []);
+      nodes.get(k).push({ q, w: q.w, x: (to[0] - p[0]) / l, z: (to[1] - p[1]) / l });
+    }
+  }
+  const next = (q, p) => {
+    const L = nodes.get(p.join()), me = L.find((o) => o.q === q);
+    let best = null, c = -0.8;
+    for (const o of L) {
+      if (o.q === q || (o.q.c < 2) !== (q.c < 2)) continue;
+      const d = o.x * me.x + o.z * me.z;
+      if (d < c) c = d, best = o;
+    }
+    return best;
+  };
+  for (const q of roads) if (q.c < 3) q.join = [next(q, q.p[0]), next(q, q.p.at(-1))];
+  const ribbon = (kind, P, w0, ln = 0, join = []) => { // лента с аккуратными поворотами
     const Q = [], Y = Array.isArray(ln) ? ln : null, H = []; // у канала свой уровень в каждой точке
     for (let i = 0; i < P.length; i++) {
       if (i) {
@@ -358,12 +380,14 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       if (Y) H.push(Y[i]);
     }
     let L = null, s = 0;
+    const [J0, J1] = join, end = Q.length - 1;
     for (let i = 0; i < Q.length; i++) {
+      const J = i ? i === end && J1 : J0, w = J ? Math.max(w0, J.w + w0 - join.w) : w0;
       const a = Q[Math.max(0, i - 1)],
         b = Q[Math.min(Q.length - 1, i + 1)],
         p = Q[i],
-        d1 = i ? [p[0] - a[0], p[1] - a[1]] : [b[0] - p[0], b[1] - p[1]],
-        d2 = i < Q.length - 1 ? [b[0] - p[0], b[1] - p[1]] : d1,
+        d1 = i ? [p[0] - a[0], p[1] - a[1]] : J0 ? [-J0.x, -J0.z] : [b[0] - p[0], b[1] - p[1]],
+        d2 = i < end ? [b[0] - p[0], b[1] - p[1]] : J1 ? [J1.x, J1.z] : d1,
         l1 = Math.hypot(...d1) || 1,
         l2 = Math.hypot(...d2) || 1,
         u1 = [d1[0] / l1, d1[1] / l1],
@@ -438,10 +462,10 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       if (e > 0.02) { for (const q of [a, m, c]) q[6] = Math.max(q[6], e); }
     };
   }
-  for (const q of roads) if (q.c < 3) ribbon(1, q.p, q.w + 0.34);
+  for (const q of roads) if (q.c < 3) ribbon(1, q.p, q.w + 0.34, 0, Object.assign(q.join, { w: q.w }));
   for (const q of roads) if (q.c > 2) ribbon(q.c === 4 ? 7 : 2, q.p, q.w);
   for (const p of A.lot) poly(3, p);
-  for (const q of roads) if (q.c < 3) ribbon(4, q.p, q.w, q.c === 0 ? Math.max(2, q.ln) : q.c === 1 ? 2 : 0);
+  for (const q of roads) if (q.c < 3) ribbon(4, q.p, q.w, q.c === 0 ? Math.max(2, q.ln) : q.c === 1 ? 2 : 0, q.join);
   for (const p of A.pitch) poly(5, p);
   for (const p of A.yard) poly(7, p);
   for (const p of A.water) poly(6, p, relief.level(p));

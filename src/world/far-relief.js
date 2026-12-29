@@ -162,6 +162,52 @@ export function farRelief(C, sat, yard, HALF) {
       F[k] += (q.y - F[k]) * (1 - ss(2, 9, d));
     });
   }
+  // ── дороги врезаны в склон ── полотно поперёк ровное и вдоль без волн, по бокам откосы. У воды работают насыпи ниже
+  {
+    const N1 = new Float32Array(W * N),
+      N2 = new Float32Array(W * N),
+      top = new Float32Array(W * N),
+      STEP = 8,
+      EDGE = HALF - 12;
+    const here = (x, z) => up(wet, (x - x0) / c, (z - z0) / c);
+    for (const r of C.r) {
+      if (r[0] > 2) continue;
+      const p = unpack(r, 3), hw = r[1] / 20 + 2, fade = r[0] < 2 ? 9 : 6, P = [p[0]];
+      for (let i = 1; i < p.length; i++) {
+        const [a, b] = [p[i - 1], p[i]], m = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP) || 1;
+        for (let s = 1; s <= m; s++) P.push([a[0] + ((b[0] - a[0]) * s) / m, a[1] + ((b[1] - a[1]) * s) / m]);
+      }
+      const raw = P.map(([x, z]) => here(x, z)), last = P.length - 1;
+      const H = raw.map((_, i) => { // к концам сглаживаем слабее: там перекрёсток, высота общая
+        const m = Math.min(5, i, last - i);
+        let s = 0, q = 0;
+        for (let k = -m; k <= m; k++) s += raw[i + k] * (m + 1 - Math.abs(k)), q += m + 1 - Math.abs(k);
+        return s / q;
+      });
+      for (let i = 1; i <= last; i++) {
+        const A = P[i - 1], B = P[i], R = hw + fade, dx = B[0] - A[0], dz = B[1] - A[1], l = dx * dx + dz * dz || 1;
+        if (Math.max(Math.abs(A[0]), Math.abs(A[1])) < EDGE) continue;
+        const dry = ss(60, 110, up(dist, (A[0] - x0) / c, (A[1] - z0) / c));
+        if (dry <= 0) continue;
+        each(
+          Math.min(A[0], B[0]) - R,
+          Math.max(A[0], B[0]) + R,
+          Math.min(A[1], B[1]) - R,
+          Math.max(A[1], B[1]) + R,
+          (k, x, z) => {
+            const t = Math.min(1, Math.max(0, ((x - A[0]) * dx + (z - A[1]) * dz) / l));
+            const d = Math.hypot(x - A[0] - dx * t, z - A[1] - dz * t);
+            if (d >= R) return;
+            const w = (1 - ss(hw, R, d)) * dry, q = w * w * w;
+            N1[k] += q * (H[i - 1] + (H[i] - H[i - 1]) * t);
+            N2[k] += q;
+            if (w > top[k]) top[k] = w;
+          },
+        );
+      }
+    }
+    for (let k = 0; k < N2.length; k++) if (N2[k] > 1e-9) F[k] += (N1[k] / N2[k] - F[k]) * top[k];
+  }
   // ── насыпи: улица через воду не ныряет ──
   const lift = new Map();
   for (const r of C.r) {

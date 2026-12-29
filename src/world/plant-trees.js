@@ -30,7 +30,6 @@ export async function plantTrees(
     lotG,
     mainAt,
     porches,
-    r,
     roadDist,
     scene,
     shade,
@@ -61,15 +60,22 @@ export async function plantTrees(
       }
       return d;
     };
-  const trees = [], young = rng(515);
+  const trees = [];
+  // у каждого места свой случай: где на одном устройстве дерево не влезло, соседние от этого не сдвинутся.
+  // На телефоне деревья те же самые, просто каждое третье-четвёртое пропускаем
+  const luck = (a, b, c = 0) => rng((Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) >>> 0),
+    spot = (x, z) => luck(Math.round(x * 4), Math.round(z * 4), 515);
+  let thin = false;
   const tree = (k, x, z, s = 1) => {
     if (Math.hypot(x - 14, z - 223) < 7) return; // вход в банк не загораживать
     // каждое восьмое лиственное молодое: такие машина валит
-    if (/maple|birch|linden|spruce/.test(k) && young() < 0.12) s *= k === 'birch' ? 0.4 : 0.52;
-    trees.push({ k, x, z, y: G.height(x, z), s });
+    if (/maple|birch|linden|spruce/.test(k) && spot(x, z)() < 0.12) s *= k === 'birch' ? 0.4 : 0.52;
+    trees.push({ k, x, z, y: G.height(x, z), s, thin });
   };
-  for (let x = -288; x < 288; x += 4.9) {
-    for (let z = -288; z < 288; z += 4.9) {
+  for (let x = -288, i = 0; x < 288; x += 4.9, i++) {
+    for (let z = -288, j = 0; z < 288; z += 4.9, j++) {
+      const r = luck(i, j, 1);
+      thin = false;
       const X = x + r.range(-2.2, 2.2),
         Z = z + r.range(-2.2, 2.2),
         wood = inWood(X, Z),
@@ -88,7 +94,8 @@ export async function plantTrees(
       const d = near(X, Z),
         play = D.play.some((p) => inside(X, Z, p.p)),
         dc = autos.cars.reduce((m, o) => Math.min(m, Math.abs(o.pos.x - X) + Math.abs(o.pos.z - Z)), 99);
-      if (d < 1.4 || play || dc < 3.6 || (lite && r() < 0.3)) continue;
+      if (d < 1.4 || play || dc < 3.6) continue;
+      thin = r() < 0.3;
       if (d < 3.6) {
         if (q < 0.4) tree('bush', X, Z, r.range(0.7, 1));
         else if (q < 0.62 && d > 1.9) tree('thuja', X, Z, r.range(0.8, 1.15));
@@ -124,17 +131,19 @@ export async function plantTrees(
         const A = R.p[i - 1], B = R.p[i], L = len(A, B), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L];
         while (s < L) {
           for (const k of [-1, 1]) {
+            const r = luck(Math.round((A[0] + u[0] * s) * 4), Math.round((A[1] + u[1] * s) * 4), k + 5);
             const o = k * ((EXTRA.roadWidth[R.k] || 8) / 2 + 3.6 + r.range(-0.5, 0.5)),
               x = A[0] + u[0] * s - u[1] * o,
               z = A[1] + u[1] * s + u[0] * o;
             if (
-              Math.hypot(x, z) > 285 || r() < 0.22 || (lite && r() < 0.35) || G.roadAt(x, z) > 0.03 ||
+              Math.hypot(x, z) > 285 || r() < 0.22 || G.roadAt(x, z) > 0.03 ||
               G.walkAt(x, z) > 0.15 || near(x, z) < 4 || inside(x, z, lotG) ||
               [EXTRA.stop, EXTRA.stop2].some((q) => Math.hypot(x - q[0], z - q[1]) < 9) ||
               Math.hypot(x + 38, z - 224) < 17 || Math.hypot(x - 16, z - 222) < 8 || EXTRA.zebras.some((q) =>
                 Math.hypot(x - q[0], z - q[1]) < 12
               ) || trees.some((q) => Math.hypot(q.x - x, q.z - z) < 4.2)
             ) continue;
+            thin = r() < 0.35;
             tree(r() < 0.72 ? 'maple' : 'linden', x, z, r.range(0.85, 1.1));
           }
           s += 7.5;
@@ -143,6 +152,7 @@ export async function plantTrees(
       }
     }
   }
+  thin = false;
   for (const [k, x, z, s] of EXTRA.entry) {
     if (G.roadAt(x, z) > 0.03 || G.walkAt(x, z) > 0.2 || near(x, z) < 1.5) continue;
     for (let i = trees.length - 1; i >= 0; i--) if (Math.hypot(trees[i].x - x, trees[i].z - z) < 2) trees.splice(i, 1);
@@ -170,18 +180,20 @@ export async function plantTrees(
   }
   for (const [a, b] of hedges) {
     const l = len(a, b);
-    for (let s = 0.8; s < l; s += lite ? 2.2 : 1.35) {
+    for (let s = 0.8, i = 0; s < l; s += 1.35, i++) {
+      thin = i % 3 === 1;
       if ((s % 13) > 10.4) continue;
       const x = a[0] + ((b[0] - a[0]) * s) / l, z = a[1] + ((b[1] - a[1]) * s) / l;
       if (
         G.walkAt(x, z) < 0.1 && G.roadAt(x, z) < 0.05 &&
         !porches.some((p) => Math.hypot(p.m.elements[12] - x, p.m.elements[14] - z) < 3.6)
       ) {
-        tree('bush', x, z, r.range(0.88, 1.12));
+        tree('bush', x, z, spot(x, z).range(0.88, 1.12));
         trees.at(-1).hedge = true;
       }
     }
   } // живая изгородь под окнами
+  thin = false;
   // яблоневый сад на траве за почтой: ряды старых яблонь
   const garden = [];
   {
@@ -189,6 +201,7 @@ export async function plantTrees(
     for (let i = trees.length - 1; i >= 0; i--) if (inside(trees[i].x, trees[i].z, ring)) trees.splice(i, 1);
     for (let i = 0; i < 12; i++) {
       for (let j = 0; j < 8; j++) {
+        const young = luck(i, j, 9);
         const s = i * 5.2 + 2 + young.range(-0.5, 0.5), n = j * 5 + 2 + young.range(-0.5, 0.5);
         const x = o[0] + u[0] * s - u[1] * n, z = o[1] + u[1] * s + u[0] * n;
         if (
@@ -201,6 +214,7 @@ export async function plantTrees(
       }
     }
   }
+  if (lite) { for (let i = trees.length - 1; i >= 0; i--) if (trees[i].thin) trees.splice(i, 1); }
   const walk0 = G.walkAt;
   G.walkAt = (x, z) => Math.max(walk0(x, z), G.trodAt(x, z)); // на протоптанном трава не растёт
   await breath(38);
