@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Q } from '../core/quality.js';
 import { lean } from '../render/geometry.js';
 import { box, canvas, halve, merge, still, tex } from '../core/utils.js';
 
@@ -434,7 +435,7 @@ export function buildStreetSigns({ scene, D, city, streets, world, height, insid
       const e = new THREE.Mesh(lean(merge(b[k])), m);
       e.matrixAutoUpdate = false; // указатель стоит на месте
       const { center, radius } = e.geometry.boundingSphere;
-      e.castShadow = k === 'poles' && near(center.x, center.z);
+      e.castShadow = k === 'poles' && (near(center.x, center.z) || !Q.weak);
       e.receiveShadow = true;
       scene.add(e);
       (k === 'poles' ? poles : plates).push({ e, center, reach: radius + far });

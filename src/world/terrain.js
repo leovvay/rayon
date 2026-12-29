@@ -87,6 +87,11 @@ C.worldpos_vertex = C.worldpos_vertex.replace(
   worldPosition.y += eAt(worldPosition.xz);
 #endif`,
 );
+// у края карты теней тени тают, а не обрываются линией
+C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace(
+  'return mix( 1.0, shadow, shadowIntensity );',
+  'return mix( 1.0, shadow, shadowIntensity * (1. - smoothstep(.8, .97, max(abs(shadowCoord.x - .5), abs(shadowCoord.y - .5)) * 2.)) );',
+);
 THREE.ShaderLib.sprite.vertexShader = THREE.ShaderLib.sprite.vertexShader.replace(
   /vec4 mvPosition = modelViewMatrix\s*\[\s*3\s*\];/,
   'vec4 mvPosition = relV(modelMatrix[3]);',
@@ -143,7 +148,7 @@ const sp = new THREE.Sphere(),
   FP = THREE.Frustum.prototype,
   lift = (f) => {
     if (relief.on) {
-      sp.center.y += samp(sp.center.x, sp.center.z) - u0.value;
+      sp.center.y += samp(sp.center.x, sp.center.z) - (f.shade ? 0 : u0.value); // карта теней от высоты игрока не зависит
       sp.radius += Math.min(14, sp.radius * 0.35); // крупный кусок земли на склоне выше и ниже своей середины
     }
     return f.intersectsSphere(sp);

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { box, merge } from '../core/utils.js';
 import { indexed } from '../render/geometry.js';
+import { Q } from '../core/quality.js';
 import { S } from '../core/seasons.js';
+import { KIT } from './yard-kits.js';
 
 // Объёмные мелочи на домах вокруг двора: балконы, лоджии, козырьки, лавки. Вдали хватает рисунка на стене,
 // поэтому показываем только то, что рядом: один меш на вид, при ходьбе перекладываем матрицы.
@@ -12,8 +14,8 @@ const G = {
   open: () => [
     box(1, 0.13, D, 0, 0.2, D / 2, '#8a8882'),
     box(1, 0.84, 0.05, 0, 0.68, D - 0.03, '#ffffff'),
-    box(0.02, 0.84, D, -0.49, 0.68, D / 2, '#e4e4e4'),
-    box(0.02, 0.84, D, 0.49, 0.68, D / 2, '#e4e4e4'),
+    box(0.02, 0.84, D, -0.49, 0.68, D / 2, '#ffffff'),
+    box(0.02, 0.84, D, 0.49, 0.68, D / 2, '#ffffff'),
     box(1.01, 0.05, 0.09, 0, 1.12, D - 0.03, '#a5a39c'),
   ],
   glazed: () => [
@@ -153,6 +155,8 @@ G.shopx = () => [
   ...teeth(-2.7, 1.25, 0.42, 2.38, 0.13),
 ];
 
+Object.assign(G, KIT);
+
 export function cityDetails(scene, lite) {
   const R = { open: lite ? 75 : 150, glazed: lite ? 75 : 150, porch: lite ? 80 : 130, sign: lite ? 80 : 130 },
     FAR = lite ? 110 : 190, // остановки и лежачие: их единицы, видно дальше
@@ -165,18 +169,20 @@ export function cityDetails(scene, lite) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uWin = S.win;
     // красим только белые части, бетон и рамы остаются своими
-    s.vertexShader = s.vertexShader.replace(
+    s.vertexShader = 'varying vec4 vRib;\n' + s.vertexShader.replace(
       '#include <color_vertex>',
-      'vColor = min(color.r, min(color.g, color.b)) > .97 ? instanceColor.rgb * .74 : color.rgb;',
+      `float wht = step(.97, min(color.r, min(color.g, color.b))); vColor = wht > .5 ? instanceColor.rgb * .74 : color.rgb;
+      vRib = vec4(abs(normal.x) > .5 ? position.z : position.x * length(instanceMatrix[0].xyz), position.y, length(instanceMatrix[0].xyz), wht * step(abs(normal.y), .5));`,
     );
-    s.fragmentShader = 'uniform float uWin;\n' + s.fragmentShader.replace(
+    s.fragmentShader = 'uniform float uWin; varying vec4 vRib;\n' + s.fragmentShader.replace(
       '#include <color_fragment>',
-      '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .78, .81), uWin * smoothstep(.75, .95, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y));',
+      '#include <color_fragment>\nif (vRib.w > .5 && vRib.z > 1.6 && vRib.y > .2 && vRib.y < 1.12) { float q = vRib.x / .145, px = fwidth(q), rb = smoothstep(.36, .5 , abs(fract(q) - .5)); diffuseColor.rgb *= mix(mix(1.06, .66, rb), .96, smoothstep(.35, .8, px)) * mix(.8, 1., smoothstep(.26, .5, vRib.y)); }\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .78, .81), uWin * smoothstep(.75, .95, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y));',
     ).replace( // ночью стекло витрины светится изнутри: узнаём его по цвету
       '#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .82, .55) * uNi * .5 * step(distance(vColor.rgb, vec3(0.0252, 0.0382, 0.0467)), .004);',
     );
   };
+  for (const k in KIT) R[k] = k === 'goal' || k === 'board' ? FAR : Q.by(130, 90, 70, 50);
   const M = new THREE.Matrix4(), C = new THREE.Color();
   let count = 0, ax = 1e9, az = 1e9;
   return {
@@ -226,32 +232,33 @@ export function cityDetails(scene, lite) {
         }
       }
       for (const kind in L) {
-        const Q = L[kind];
+        const list = L[kind];
         let m = pools[kind];
-        if (Q.length && (!m || m.instanceMatrix.count < Q.length)) {
+        if (list.length && (!m || m.instanceMatrix.count < list.length)) {
           const g = m?.geometry || indexed(merge(G[kind]()));
           if (m) {
             scene.remove(m);
             m.dispose();
           }
-          m = pools[kind] = new THREE.InstancedMesh(g, mat, Math.ceil(Q.length * 1.4) + 20);
+          m = pools[kind] = new THREE.InstancedMesh(g, mat, Math.ceil(list.length * 1.4) + 20);
           m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           m.setColorAt(0, C);
           m.frustumCulled = false;
+          m.castShadow = m.receiveShadow = Q.advanced && !Q.weak;
           scene.add(m);
         }
         if (!m) continue;
-        Q.forEach((q, i) => {
+        list.forEach((q, i) => {
           const [, x, y, z, nx, nz, w, c] = q;
           M.set(nz * w, 0, nx, x, 0, 1, 0, y, -nx * w, 0, nz, z, 0, 0, 0, 1);
           m.setMatrixAt(i, M);
           m.setColorAt(i, C.setHex(c));
         });
-        m.count = Q.length;
-        m.visible = Q.length > 0;
+        m.count = list.length;
+        m.visible = list.length > 0;
         for (const a of [m.instanceMatrix, m.instanceColor]) {
           a.clearUpdateRanges();
-          a.addUpdateRange(0, Q.length * a.itemSize);
+          a.addUpdateRange(0, list.length * a.itemSize);
           a.needsUpdate = true;
         }
       }

@@ -1,0 +1,408 @@
+import * as THREE from 'three';
+import { box, paint, rod } from '../core/utils.js';
+import { inside } from './collision.js';
+
+// Дворы за пределами своего: настоящие площадки с карты больше не пустые, у домов сушилки, столы и мусорки.
+// Рисует их city-details: один вызов на вид, белое красится в цвет экземпляра.
+const WOOD = '#8a6a45', PIPE = '#5b6468', DARK = '#33383a', SAND = '#b59b6c', CONC = '#6c6a64';
+const cyl = (r0, r1, h, x, y, z, c, seg = 12) =>
+  paint(new THREE.CylinderGeometry(r1, r0, h, seg, 1).translate(x, y, z), c);
+const cloth = (z, y, x, w, h, c) => box(0.02, h, w, x, y - h / 2, z, c);
+
+export const KIT = {
+  swing: () => [
+    ...[-1.75, 1.75].flatMap((x) => [-0.95, 0.95].map((z) => rod([x, 0, z], [x, 2.25, 0], 0.045, '#ffffff', 0.045, 6))),
+    ...[-1.75, 1.75].map((x) => box(0.05, 0.05, 1.1, x, 1, 0, '#ffffff')),
+    rod([-1.85, 2.25, 0], [1.85, 2.25, 0], 0.045, '#c9a227', 0.045, 6),
+    ...[-0.8, 0.8].flatMap((x) => [
+      ...[-0.24, 0.24].map((d) => box(0.018, 1.72, 0.018, x + d, 1.38, 0, DARK)),
+      box(0.56, 0.045, 0.24, x, 0.52, 0, '#b3452e'),
+    ]),
+    ...[-0.8, 0.8].map((x) => box(0.8, 0.012, 1.1, x, 0.012, 0, '#6d5b42')), // вытоптано под ногами
+  ],
+  tower: () => [
+    ...[-0.6, 0.6].flatMap((x) => [-0.6, 0.6].map((z) => box(0.1, 2.7, 0.1, x, 1.35, z, WOOD))),
+    box(1.3, 0.08, 1.3, 0, 1.3, 0, '#7a5c3a'),
+    ...[-0.62, 0.62].map((x) => box(0.05, 0.62, 1.12, x, 1.68, 0, '#ffffff')),
+    box(1.5, 0.05, 1, 0, 2.86, 0.42, '#c0392b', 0.55),
+    box(1.5, 0.05, 1, 0, 2.86, -0.42, '#c0392b', -0.55),
+    // скат с бортами и лесенка с другой стороны
+    box(0.56, 0.05, 2.9, 0, 0.72, 1.86, '#c4c9ca', 0.455),
+    ...[-0.3, 0.3].map((x) => box(0.05, 0.2, 2.9, x, 0.8, 1.86, '#d9a520', 0.455)),
+    ...[-0.3, 0.3].map((x) => box(0.06, 1.62, 0.07, x, 0.68, -0.96, '#2f6fa8', 0.43)),
+    ...[0, 1, 2, 3].map((i) => box(0.6, 0.05, 0.12, 0, 0.24 + i * 0.3, -1.2 + i * 0.137, WOOD)),
+  ],
+  sandbox: () => [
+    ...[-1.2, 1.2].flatMap((
+      v,
+    ) => [box(2.5, 0.28, 0.08, 0, 0.13, v, '#ffffff'), box(0.08, 0.28, 2.5, v, 0.13, 0, '#ffffff')]),
+    ...[-1.08, 1.08].flatMap((x) => [-1.08, 1.08].map((z) => box(0.4, 0.05, 0.4, x, 0.29, z, '#c9a227'))),
+    box(2.34, 0.16, 2.34, 0, 0.07, 0, SAND),
+    // грибок: красная шляпа в белый горох
+    cyl(0.07, 0.07, 2, 0, 1, 0, '#d8d4c8', 8),
+    cyl(1.05, 0.12, 0.5, 0, 2.18, 0, '#b5312a', 14),
+    ...[0, 1, 2, 3, 4].map((i) => {
+      const a = i * 1.257;
+      return cyl(0.09, 0.09, 0.03, Math.cos(a) * 0.62, 2.18, Math.sin(a) * 0.62, '#eceae2', 8);
+    }),
+  ],
+  round: () => [
+    cyl(0.95, 0.95, 0.07, 0, 0.3, 0, '#ffffff', 16),
+    cyl(0.07, 0.07, 0.9, 0, 0.45, 0, PIPE, 8),
+    cyl(0.3, 0.3, 0.04, 0, 0.9, 0, '#c9a227', 12),
+    ...[0, 1, 2, 3].flatMap((i) => {
+      const a = i * 1.571, c = Math.cos(a), s = Math.sin(a);
+      return [
+        rod([c * 0.86, 0.32, s * 0.86], [c * 0.86, 0.86, s * 0.86], 0.022, '#2f6fa8', 0.022, 5),
+        rod([c * 0.86, 0.86, s * 0.86], [c * 0.1, 0.86, s * 0.1], 0.022, '#2f6fa8', 0.022, 5),
+        box(0.42, 0.04, 0.26, c * 0.6, 0.52, s * 0.6, '#b3452e', 0, -a),
+      ];
+    }),
+  ],
+  seesaw: () => [
+    box(0.12, 0.55, 0.3, 0, 0.27, 0, PIPE),
+    box(3, 0.06, 0.24, 0, 0.6, 0, '#ffffff', 0, 0, 0.17),
+    ...[-1, 1].map((s) => rod([s * 1.1, 0.6 + s * 0.19, -0.16], [s * 1.1, 0.92 + s * 0.19, 0.16], 0.02, DARK, 0.02, 5)),
+  ],
+  spring: () => [
+    cyl(0.1, 0.1, 0.36, 0, 0.2, 0, DARK, 8),
+    box(0.9, 0.34, 0.05, 0, 0.6, 0.12, '#ffffff'),
+    box(0.9, 0.34, 0.05, 0, 0.6, -0.12, '#ffffff'),
+    box(0.34, 0.4, 0.06, 0.42, 0.88, 0.12, '#ffffff', 0, 0, -0.3),
+    box(0.34, 0.4, 0.06, 0.42, 0.88, -0.12, '#ffffff', 0, 0, -0.3),
+    box(0.36, 0.05, 0.3, -0.1, 0.72, 0, WOOD),
+    rod([0.2, 0.86, -0.26], [0.2, 0.86, 0.26], 0.018, DARK, 0.018, 5),
+  ],
+  arch: () => [
+    ...[-0.45, 0.45].flatMap((z) =>
+      [0, 1, 2, 3, 4, 5, 6].map((i) => {
+        const p = (k) => [Math.cos((k * Math.PI) / 7) * 1.35, Math.sin((k * Math.PI) / 7) * 1.75, z];
+        return rod(p(i), p(i + 1), 0.03, '#ffffff', 0.03, 5);
+      })
+    ),
+    ...[1, 2, 3, 4, 5, 6].map((i) => {
+      const a = (i * Math.PI) / 7, x = Math.cos(a) * 1.35, y = Math.sin(a) * 1.75;
+      return rod([x, y, -0.45], [x, y, 0.45], 0.022, '#c9a227', 0.022, 5);
+    }),
+  ],
+  seat: () => [
+    ...[-0.12, 0.06].map((z) => box(1.6, 0.05, 0.15, 0, 0.45, z, '#ffffff')),
+    ...[0.62, 0.82].map((y) => box(1.6, 0.13, 0.04, 0, y, -0.24, '#ffffff', -0.15)),
+    ...[-0.62, 0.62].map((x) => box(0.07, 0.86, 0.4, x, 0.2, -0.06, PIPE)),
+  ],
+  // стол под домино: клеёнка, костяшки, две лавки
+  table: () => [
+    box(1.5, 0.06, 0.8, 0, 0.74, 0, WOOD),
+    box(1.36, 0.012, 0.7, 0, 0.776, 0, '#ffffff'),
+    ...[-0.55, 0.55].map((x) => box(0.09, 0.72, 0.5, x, 0.36, 0, '#5e4a33')),
+    ...[-0.72, 0.72].flatMap((z) => [
+      box(1.6, 0.05, 0.28, 0, 0.44, z, WOOD),
+      ...[-0.6, 0.6].map((x) => box(0.09, 0.42, 0.2, x, 0.21, z, '#5e4a33')),
+    ]),
+    ...[0, 1, 2, 3, 4, 5].map((i) =>
+      box(0.1, 0.02, 0.05, -0.28 + i * 0.105, 0.79, (i % 3) * 0.05 - 0.04, '#e8e4d8', 0, i * 0.2)
+    ),
+  ],
+  // сушилка: две буквы Т, верёвки поперёк, простыни и футболки
+  dry: () => [
+    ...[-2.6, 2.6].flatMap((x) => [
+      rod([x, -0.3, 0], [x, 2, 0], 0.045, PIPE, 0.045, 6),
+      rod([x, 2, -0.8], [x, 2, 0.8], 0.035, PIPE, 0.035, 6),
+    ]),
+    ...[-0.72, -0.24, 0.24, 0.72].map((z) => box(5.2, 0.012, 0.012, 0, 1.97, z, '#d8d8d0')),
+    ...[
+      [-1.5, 0.72, 1.4, 1.25, '#e9e7df'],
+      [0.35, 0.72, 1.3, 1.2, '#ffffff'],
+      [1.6, 0.24, 0.6, 0.72, '#8c2f2a'],
+      [-0.4, -0.24, 0.55, 0.7, '#2c4a6e'],
+      [-1.4, -0.24, 0.35, 0.95, '#2b2d33'],
+      [0.9, -0.72, 1.5, 1.3, '#d9cfa8'],
+    ]
+      .map(([x, z, w, h, c]) => cloth(0, 1.97, 0, w, h, c).rotateY(Math.PI / 2).translate(x, 0, z)),
+  ],
+  // выбивалка для ковров, на ней ковёр
+  beat: () => [
+    ...[-1.2, 1.2].map((x) => rod([x, -0.3, 0], [x, 1.7, 0], 0.045, PIPE, 0.045, 6)),
+    rod([-1.2, 1.7, 0], [1.2, 1.7, 0], 0.045, PIPE, 0.045, 6),
+    rod([-1.2, 1, 0], [1.2, 1, 0], 0.03, PIPE, 0.03, 6),
+    ...[-0.06, 0.06].flatMap((z) => [
+      box(1.5, 1.15, 0.02, 0, 1.17, z, '#7c1f22'),
+      box(1.26, 0.9, 0.03, 0, 1.17, z, '#c8a45a'),
+      box(1.1, 0.76, 0.04, 0, 1.17, z, '#5b1a2a'),
+      box(0.42, 0.42, 0.05, 0, 1.17, z, '#c8a45a', 0, 0, 0.785),
+    ]),
+    box(1.5, 0.02, 0.14, 0, 1.75, 0, '#7c1f22'),
+  ],
+  // контейнерная площадка: плита, стенка из профлиста, три бака
+  bins: () => [
+    box(5.2, 0.6, 2.4, 0, -0.22, 0, CONC),
+    box(5.2, 1.5, 0.05, 0, 0.98, -1.12, '#ffffff'),
+    ...[-2.57, 2.57].map((x) => box(0.05, 1.5, 2.2, x, 0.98, -0.02, '#ffffff')),
+    ...[-2.57, 0, 2.57].map((x) => box(0.08, 1.75, 0.08, x, 0.9, -1.12, PIPE)),
+    ...[[-1.6, '#2f5238'], [0, '#2f5238'], [1.6, '#94762a']].flatMap(([x, c]) => [
+      box(1.24, 1.06, 0.86, x, 0.72, -0.4, c),
+      box(1.34, 0.07, 0.96, x, 1.28, -0.4, c),
+      box(1.3, 0.1, 0.7, x, 1.35, -0.42, c === '#94762a' ? '#6f581c' : '#233f2b'),
+      ...[-0.5, 0.5].map((d) => box(0.07, 0.16, 0.16, x + d, 0.16, 0, DARK)),
+    ]),
+    box(0.5, 0.3, 0.42, 2.3, 0.22, 0.75, '#23262b', 0.1, 0.5),
+    box(0.62, 0.34, 0.4, -2.2, 0.24, 0.6, '#a5814f', 0, 0.3),
+  ],
+  // ворота с сеткой, лицом на поле
+  goal: () => [
+    ...[-1.5, 1.5].map((x) => box(0.09, 2.05, 0.09, x, 1, 0, '#e4e4de')),
+    box(3.09, 0.09, 0.09, 0, 2.02, 0, '#e4e4de'),
+    ...[-1.5, 1.5].map((x) => rod([x, 2, 0], [x, 0, -0.95], 0.03, '#b9bbb6', 0.03, 5)),
+    box(3, 0.05, 0.05, 0, 0.03, -0.95, '#b9bbb6'),
+    ...[-1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2].map((x) =>
+      box(0.012, 2.2, 0.012, x, 1, -0.47, '#c9cbc6', 0.445)
+    ),
+    ...[0.3, 0.6, 0.9, 1.2, 1.5, 1.8].map((y) => box(3, 0.012, 0.012, 0, y, -0.95 + y * 0.475, '#c9cbc6')),
+  ],
+  hoop: () => [
+    rod([0, -0.3, -0.7], [0, 3.1, -0.7], 0.07, PIPE, 0.07, 7),
+    rod([0, 3.05, -0.7], [0, 3.05, 0], 0.045, PIPE, 0.045, 6),
+    box(1.7, 1.05, 0.05, 0, 3.4, 0.02, '#e6e3da'),
+    ...[-0.29, 0.29].map((x) => box(0.05, 0.45, 0.02, x, 3.3, 0.055, '#b3312a')),
+    ...[3.09, 3.51].map((y) => box(0.62, 0.05, 0.02, 0, y, 0.055, '#b3312a')),
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+      const p = (k) => [Math.cos(k * 0.785) * 0.23, 3.05, 0.32 + Math.sin(k * 0.785) * 0.23];
+      return rod(p(i), p(i + 1), 0.014, '#c4501f', 0.014, 4);
+    }),
+  ],
+  // борт хоккейной коробки, ширина 1 растягивается на секцию
+  board: () => [
+    box(1, 1.1, 0.05, 0, 0.6, 0, '#ffffff'),
+    box(1, 0.07, 0.12, 0, 1.17, 0, '#a83a2c'),
+    box(1, 0.16, 0.06, 0, 0.12, 0, '#c9a227'),
+    box(0.035, 1.2, 0.12, -0.48, 0.55, -0.06, '#6a5238'),
+  ],
+  // турник, брусья и шведская стенка в один ряд
+  gym: () => [
+    ...[-3, -1.6, -0.2].map((x) => rod([x, -0.3, 0], [x, 2.4, 0], 0.05, '#ffffff', 0.05, 6)),
+    rod([-3, 2.35, 0], [-1.6, 2.35, 0], 0.022, '#c4c9ca', 0.022, 6),
+    rod([-1.6, 1.95, 0], [-0.2, 1.95, 0], 0.022, '#c4c9ca', 0.022, 6),
+    ...[0.7, 1.35].flatMap((x) => [
+      ...[-0.8, 0.8].map((z) => rod([x, -0.3, z], [x, 1.35, z], 0.045, '#ffffff', 0.045, 6)),
+      rod([x, 1.35, -1.05], [x, 1.35, 1.05], 0.03, '#c4c9ca', 0.03, 6),
+    ]),
+    ...[2.2, 3.2].map((x) => rod([x, -0.3, 0], [x, 2.4, 0], 0.05, '#ffffff', 0.05, 6)),
+    ...[0, 1, 2, 3, 4, 5, 6].map((i) =>
+      rod([2.2, 0.35 + i * 0.32, 0], [3.2, 0.35 + i * 0.32, 0], 0.02, '#c9a227', 0.02, 5)
+    ),
+  ],
+};
+
+const HUE = ['#4f8fc4', '#d2553c', '#4f9a57', '#e0a92e', '#8a62a8', '#e6e2d6'];
+// столбы, в которые упираешься: место внутри вещи и толщина
+const POSTS = {
+  swing: [[-1.75, 0, 0.12], [1.75, 0, 0.12]],
+  tower: [[0, 0, 0.75]],
+  sandbox: [[0, 0, 0.08]],
+  round: [[0, 0, 0.9]],
+  seesaw: [[0, 0, 0.2]],
+  spring: [[0, 0, 0.35]],
+  arch: [[-1.3, 0, 0.3], [1.3, 0, 0.3]],
+  seat: [[-0.5, 0, 0.3], [0.5, 0, 0.3]],
+  table: [[-0.4, 0, 0.5], [0.4, 0, 0.5]],
+  dry: [[-2.6, 0, 0.06], [2.6, 0, 0.06]],
+  beat: [[-1.2, 0, 0.07], [0, 0, 0.12], [1.2, 0, 0.07]],
+  bins: [],
+  goal: [[-1.5, 0, 0.07], [1.5, 0, 0.07]],
+  hoop: [[0, -0.7, 0.09]],
+  gym: [[-3, 0, 0.07], [-1.6, 0, 0.07], [-0.2, 0, 0.07], [2.2, 0, 0.07], [3.2, 0, 0.07]],
+};
+// полуразмеры места под вещь: вдоль, поперёк
+const SIZE = {
+  swing: [2.2, 1.6],
+  tower: [1.2, 3],
+  sandbox: [1.5, 1.5],
+  round: [1.4, 1.4],
+  seesaw: [1.8, 0.7],
+  spring: [0.8, 0.6],
+  arch: [1.7, 0.9],
+  seat: [1, 0.6],
+  table: [1.1, 1.2],
+  dry: [3, 1.1],
+  beat: [1.5, 0.7],
+  bins: [2.9, 1.5],
+  gym: [3.4, 1.3],
+};
+const PLAY = ['tower', 'swing', 'sandbox', 'round', 'seesaw', 'arch', 'spring', 'seat', 'seat', 'swing', 'spring'];
+
+// add(вид, x, z, nx, nz, ширина, цвет), pin(x, z, r), wall(ax, az, bx, bz, высота), free(x, z) место пустое,
+// lie(x, z) высота земли, mark(x, z) занять клетку, road(x, z) рядом проезд
+export function placeKits({ yards, pitches, houses, inn, add, pin, wall, free, lie, mark, road }) {
+  const count = {};
+  const dice = (x, z, k = 0) => {
+    let h =
+      (Math.imul(Math.round(x * 4), 73856093) ^ Math.imul(Math.round(z * 4), 19349663) ^ Math.imul(k + 7, 83492791)) |
+      0;
+    return () => {
+      h = (h + 0x6d2b79f5) | 0;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  const spot = (x, z, nx, nz, u, v) => [x + nz * u + nx * v, z - nx * u + nz * v];
+  const put = (kind, x, z, nx, nz, w, color) => {
+    add(kind, x, z, nx, nz, w, color);
+    for (const [u, v, r] of POSTS[kind] || []) pin(...spot(x, z, nx, nz, u, v), r);
+    count[kind] = (count[kind] || 0) + 1;
+  };
+  const flat = (x, z, nx, nz, hu, hv, k = 0.22) => {
+    const L = [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv], [0, 0]].map(([u, v]) => lie(...spot(x, z, nx, nz, u, v)));
+    return Math.max(...L) - Math.min(...L) < k;
+  };
+  const middle = (p) => p.reduce((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]);
+  const longest = (p) => {
+    let e = null;
+    p.forEach((a, i) => {
+      const b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!e || l > e.l) e = { l, ux: (b[0] - a[0]) / l, uz: (b[1] - a[1]) / l };
+    });
+    return e;
+  };
+  // протяжённость многоугольника вдоль своей длинной стороны
+  const frame = (p) => {
+    const c = middle(p),
+      { ux, uz } = longest(p),
+      U = p.map((q) => (q[0] - c[0]) * ux + (q[1] - c[1]) * uz),
+      V = p.map((q) => -(q[0] - c[0]) * uz + (q[1] - c[1]) * ux),
+      u0 = Math.min(...U),
+      u1 = Math.max(...U),
+      v0 = Math.min(...V),
+      v1 = Math.max(...V);
+    return { ux, uz, u0, u1, v0, v1, at: (u, v) => [c[0] + ux * u - uz * v, c[1] + uz * u + ux * v] };
+  };
+
+  // детские площадки с карты: снаряды по сетке, крупные первыми
+  for (const p of yards) {
+    const f = frame(p), c = f.at((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2);
+    if (inn(c[0], c[1], 6) || f.u1 - f.u0 < 4) continue;
+    const r = dice(c[0], c[1]),
+      taken = [],
+      list = PLAY.slice(0, Math.max(2, Math.round(((f.u1 - f.u0) * (f.v1 - f.v0)) / 26)));
+    if (r() < 0.4) list.reverse();
+    for (const kind of list.sort((a, b) => SIZE[b][0] * SIZE[b][1] - SIZE[a][0] * SIZE[a][1])) {
+      const R = Math.hypot(...SIZE[kind]) * 0.86;
+      for (let t = 0; t < 26; t++) {
+        const [x, z] = f.at(f.u0 + r() * (f.u1 - f.u0), f.v0 + r() * (f.v1 - f.v0)), turn = Math.floor(r() * 4);
+        const n = [[f.ux, f.uz], [-f.uz, f.ux], [-f.ux, -f.uz], [f.uz, -f.ux]][turn], [hu, hv] = SIZE[kind];
+        if (
+          ![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, b]) =>
+            inside(...spot(x, z, n[0], n[1], a * hu * 0.9, b * hv * 0.9), p)
+          )
+        ) {
+          continue;
+        }
+        if (taken.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + R)) continue;
+        if (!flat(x, z, n[0], n[1], hu, hv, 0.45)) continue;
+        taken.push([x, z, R]);
+        put(kind, x, z, n[0], n[1], 1, HUE[Math.floor(r() * 5)]);
+        break;
+      }
+    }
+  }
+  // спортплощадки: маленькие с кольцами или турниками, средние коробкой, большие с воротами
+  for (const p of pitches) {
+    const f = frame(p), L = f.u1 - f.u0, W = f.v1 - f.v0, c = f.at((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2);
+    if (inn(c[0], c[1], 14) || L < 7 || W < 4) continue;
+    const r = dice(c[0], c[1], 3),
+      full = Math.abs(p.reduce((s, q, i) => {
+        const e = p[(i + 1) % p.length];
+        return s + q[0] * e[1] - e[0] * q[1];
+      }, 0)) / 2 / (L * W);
+    const ends = (kind, gap) => {
+      for (const s of [-1, 1]) {
+        const [x, z] = f.at(s < 0 ? f.u0 + gap : f.u1 - gap, (f.v0 + f.v1) / 2);
+        put(kind, x, z, -f.ux * s, -f.uz * s, 1, '#ffffff');
+      }
+    };
+    if (L < 13 || W < 8) {
+      if (flat(c[0], c[1], -f.uz, f.ux, 3.4, 1.3, 0.35)) {
+        put('gym', c[0], c[1], -f.uz, f.ux, 1, HUE[Math.floor(r() * 5)]);
+      }
+      continue;
+    }
+    const rink = full > 0.86 && L < 64 && W < 34 && L > 20 && r() < 0.6;
+    if (L < 32 && !rink && r() < 0.6) ends('hoop', 1.5);
+    else ends('goal', rink ? 2.6 : 1.6);
+    if (!rink) continue;
+    const hue = HUE[[0, 2, 5, 5][Math.floor(r() * 4)]];
+    const P = [[f.u0, f.v0], [f.u1, f.v0], [f.u1, f.v1], [f.u0, f.v1]].map(([u, v]) => f.at(u, v));
+    P.forEach((a, i) => {
+      const b = P[(i + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.round(l / 3), w = l / n;
+      const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, door = i % 2 ? -1 : Math.floor(n * (0.3 + r() * 0.4));
+      const at = (s) => [a[0] + ux * s, a[1] + uz * s];
+      for (let k = 0; k < n; k++) {
+        if (k === door) continue; // калитка
+        const [x, z] = at((k + 0.5) * w);
+        // лицом внутрь: ось x секции идёт вдоль борта
+        add('board', x, z, -uz, ux, w, hue);
+        count.board = (count.board || 0) + 1;
+      }
+      if (door < 0) wall(...a, ...b, 1.2);
+      else {
+        wall(...a, ...at(door * w), 1.2);
+        wall(...at((door + 1) * w), ...b, 1.2);
+      }
+    });
+  }
+  // у домов: контейнеры у проезда, сушилка, ковёр и стол во дворе
+  const set = [];
+  const clear = (x, z, nx, nz, [hu, hv]) => {
+    for (let u = -hu; u <= hu + 0.01; u += hu / 2) {
+      for (let v = -hv; v <= hv + 0.01; v += hv / 2) if (!free(...spot(x, z, nx, nz, u, v))) return false;
+    }
+    return flat(x, z, nx, nz, hu, hv);
+  };
+  const claim = (kind, x, z, nx, nz, color, near) => {
+    if (inn(x, z, 12) || set.some((q) => Math.hypot(q[1] - x, q[2] - z) < (q[0] === kind ? near : 7))) return false;
+    if (!clear(x, z, nx, nz, SIZE[kind])) return false;
+    set.push([kind, x, z]);
+    put(kind, x, z, nx, nz, 1, color);
+    for (let u = -SIZE[kind][0]; u <= SIZE[kind][0]; u++) {
+      for (let v = -SIZE[kind][1]; v <= SIZE[kind][1]; v++) mark(...spot(x, z, nx, nz, u, v));
+    }
+    if (kind === 'bins') {
+      const q = (u, v) => spot(x, z, nx, nz, u, v);
+      wall(...q(-2.6, -1.1), ...q(2.6, -1.1), 1.7);
+      wall(...q(-2.6, -1.1), ...q(-2.6, 1.05), 1.7);
+      wall(...q(2.6, -1.1), ...q(2.6, 1.05), 1.7);
+      wall(...q(-2.6, 0.1), ...q(2.6, 0.1), 1.4);
+    }
+    return true;
+  };
+  for (const { doors } of houses) {
+    const r = dice(doors[0][0], doors[0][1], 5);
+    for (
+      const [kind, odds, near, far] of [['bins', 0.8, 85, 64], ['dry', 0.75, 60, 34], ['table', 0.55, 70, 32], [
+        'beat',
+        0.5,
+        90,
+        34,
+      ]]
+    ) {
+      if (r() > odds) continue;
+      const hue = kind === 'bins' ? ['#7f8a8c', '#5f7f63', '#8a6b4c'][Math.floor(r() * 3)] : HUE[Math.floor(r() * 6)];
+      for (let t = 0; t < (kind === 'bins' ? 160 : 24); t++) {
+        const [x0, z0, nx, nz] = doors[Math.floor(r() * doors.length)],
+          d = 9 + r() * (far - 9),
+          s = (r() - 0.5) * (kind === 'bins' ? 70 : 30);
+        const x = x0 + nx * d + nz * s, z = z0 + nz * d - nx * s;
+        if (kind !== 'bins') {
+          if (claim(kind, x, z, nx, nz, hue, near)) break;
+          continue;
+        }
+        // бак стоит лицом к проезду и вплотную к нему
+        const face = [[nx, nz], [-nx, -nz], [nz, -nx], [-nz, nx]].find(([a, b]) =>
+          !road(x + a * 2, z + b * 2) && road(x + a * 4.4, z + b * 4.4)
+        );
+        if (face && claim(kind, x, z, face[0], face[1], hue, near)) break;
+      }
+    }
+  }
+  return count;
+}

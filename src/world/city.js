@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
 import { cityDetails } from './city-details.js';
+import { placeKits } from './yard-kits.js';
 import { AREA } from './area.js';
 import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
@@ -586,7 +587,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
           c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
         else if (vQ.w > .5) { float W = vQ.z * 2., lw2 = W / vQ.w, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, vQ.w - .5), cen = vQ.w > 3.5 ? step(abs(id - floor(vQ.w * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
-      else if (k == 5.) { c = mix(mix(land, vec3(.12, .20, .08), .4), snow, uWin); }
+      else if (k == 5.) { float bald = smoothstep(.40, .62, n0 * .35 + n1 * .4 + n2 * .25); c = mix(land * vec3(.94, .98, .86), mix(vec3(.23, .185, .125), vec3(.29, .245, .18), n2) * mix(.8, 1.1, n1), bald * .85 * (1. - uWin)); }
 else if (k == 6.) { // вода: рябь, муть, тина и мокрая полоса у берега. Насыпь через воду остаётся землёй
         float dp = vE - vQ.w, rip = texture2D(tN, w * .13 + vec2(.0, .1)).b, alg = smoothstep(.6, .72, n0 * .5 + n1 * .5) * uGreen;
         vec3 wt = mix(vec3(.030, .046, .048) * mix(.8, 1.25, rip), vec3(.045, .058, .030) * mix(.7, 1.2, n3), alg * .7);
@@ -657,7 +658,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
         }
       }
       if (col !== (h.st < 2 ? 2 : 3) || h.st > 2) continue;
-      doors.push([x, z, nx, nz]);
+      doors.push([x, z, nx, nz, 0, h]);
       extra.add('porch', x, 0, z, nx, nz, 1, ['#5b7a68', '#7c6a4e', '#566f86', '#8a5a48'][(m + h.p.length) % 4]);
     }
   };
@@ -903,7 +904,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
         '#include <fog_vertex>\nvU = aU; vS = aS.x; vV = aS.yzw; vC = aC.rgb; vP = position;',
       );
     s.fragmentShader =
-      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin, uWk; uniform vec3 uAc[8]; varying vec2 vU; varying float vS; varying vec3 vV; varying vec3 vC; varying vec3 vP; float gR; vec3 gLit = vec3(0.);\n' +
+      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin, uWk; uniform vec3 uAc[8]; varying vec2 vU; varying float vS; varying vec3 vV; varying vec3 vC; varying vec3 vP; float gR, gW = 1.; vec3 gLit = vec3(0.);\n' +
       s.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -911,7 +912,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       if (st == 6.) { c = vC * mix(.8, 1.15, n1) * mix(.9, 1.1, n2); c = mix(c, vec3(.78, .80, .83) * mix(.85, 1.05, n1), uWin * step(.35, abs(normalize(vNormal).y) + .0) * smoothstep(.2, .45, n2 + .15)); }
       else { bool blind = st > 9.; if (blind) st -= 10.; float fl = floor(vU.y), row = fl < 1. ? 0. : 1. + mod(fl - 1., 3.); vec2 dx = dFdx(vec2(vU.x, vU.y)) * .25, dy = dFdy(vec2(vU.x, vU.y)) * .25; vec2 q = vec2(vU.x * .25, (row + fract(vU.y)) * .25); vec4 t = textureGrad(tF, vec3(q, st), dx, dy); vec3 a = pow(t.rgb, vec3(2.2));
         if (blind) { vec2 e = min(fract(vU), 1. - fract(vU)); a = vec3(.52, .51, .48) * mix(.55, 1., smoothstep(.0, .02, min(e.x, e.y))); }
-        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); vec3 tn = vC;
+        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); gW = 1. - smoothstep(.07, .2, lum); vec3 tn = vC;
         float cd = floor(vV.x + .5), pt = floor(cd / 16.), lv = floor(vV.y + .5), fw = 1. - smoothstep(.05, .2, fwidth(vU.y));
         if (pt > .5 && vU.y > 0.) { vec2 f = fract(vU); vec3 ac = uAc[int(mod(cd, 16.) + .5)], wt = vec3(.86, .85, .80); float cl = mod(floor(vU.x), 4.), sc = mod(floor(vU.x * .25) + floor(vV.z + .5), 2.), on = 0., wh = 0., lo = 0., cr = step(lv - 1., vU.y);
           if (pt == 1.) { wh = .7; on = blind ? 0. : step(sc, .5) * step(mod(cl, 2.), .5) * step(1., vU.y) * step(.09, f.x) * step(f.x, .93) * mix(1., step(.1, f.y) * step(f.y, .94), fw); }
@@ -924,12 +925,13 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
         c = a * mix(vec3(1.), tn, smoothstep(.12, .35, lum)) * mix(.82, 1.1, n1) * mix(.92, 1.06, n2); gR = mix(.12, .92, smoothstep(.02, .09, lum)); c *= mix(.72, 1., smoothstep(-.2, 1.2, vU.y)); }
       diffuseColor.rgb = c;
       bool way = vU.y < 1. && st != 3. && st < 5. && mod(floor(vU.x), 4.) == (st < 2. ? 2. : 3.); // дверь ночью не светится
-      if (uNi > .01 && st < 6. && vS < 9. && vU.y > 0. && !way) { vec2 id = floor(vU); float h = fract(sin(dot(vec3(id, vC.r * 31. + st), vec3(127.1, 311.7, 74.7))) * 43758.5453), w = 1. - smoothstep(.03, .16, dot(c, vec3(.33)));
+      if (uNi > .01 && st < 6. && vS < 9. && vU.y > 0. && !way) { vec2 id = floor(vU); float h = fract(sin(dot(vec3(id, vC.r * 31. + st), vec3(127.1, 311.7, 74.7))) * 43758.5453), w = (1. - smoothstep(.03, .16, dot(c, vec3(.33)))) * gW; // темный кирпич не окно
         vec2 f = fract(vU); w *= step(.16, f.x) * step(f.x, .84) * step(.2, f.y) * step(f.y, .84); gLit = mix(vec3(1., .62, .28), vec3(1., .86, .62), fract(h * 57.3)) * step(h, uWk * .95) * w * mix(.45, 1., fract(h * 91.7)) * uNi * .62; }`,
       ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gLit;');
   };
   // ── сборка кусками ──
+  const shaded = Q.advanced && !Q.weak; // тени ходят за игроком: render/roaming-shade.js
   const parts = [];
   for (const [k, c] of cells) {
     const x = AREA.x0 + (Math.floor(k / 100) + 0.5) * CELL,
@@ -939,7 +941,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
         g.computeBoundingSphere();
         o.matrixAutoUpdate = false;
         o.updateMatrix();
-        o.receiveShadow = false;
+        o.receiveShadow = shaded;
+        o.castShadow = shaded && m === bm;
         scene.add(o);
         parts.push({ o, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius });
         return o;
@@ -1097,6 +1100,50 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     // небольшой уступ: машина на нём подпрыгивает
     world.plats.push({ x: e.x, z: e.z, hx: e.w / 2, hz: 0.42, c: e.ux, s: -e.uz, y: 0.075 });
   }
+  // ── во дворах: площадки, коробки, сушилки, мусорки. До деревьев: деревья их обходят ──
+  const by = new Map();
+  for (const o of doors) {
+    if (o[4]) continue;
+    const h = o[5];
+    (by.get(h) || by.set(h, { doors: [] }).get(h)).doors.push(o);
+  }
+  // место проверяем по линиям карты, а не по клеткам: клетки на телефоне крупнее, и вещи встали бы иначе
+  const wide = (q, k) => ({ p: q.p, w: q.w + k }), dot = (x, z, w) => ({ p: [[x, z], [x, z]], w });
+  const busy = makeRoadway([
+    ...roads.map((q) => wide(q, 0.8)),
+    ...B.map((h) => ({ p: [...h.p, h.p[0]], w: 4.4 })),
+    ...canal.map((p) => ({ p, w: 10 })),
+    ...doors.map(([x, z, nx, nz]) => ({ p: [[x, z], [x + nx * 6.5, z + nz * 6.5]], w: 4.4 })),
+    ...[...EXTRA.shelters, ...C.stops].map(([x, z]) => dot(x, z, 16)),
+    ...C.metro.flat().map(([x, z]) => dot(x, z, 18)),
+  ], [...A.lot, ...A.pitch, ...A.yard, ...A.track, ...A.water]);
+  // на вытоптанной площадке и на поле высокая трава не растёт
+  for (const p of [...A.yard, ...A.pitch]) {
+    const X = p.map((q) => q[0]), Z = p.map((q) => q[1]);
+    for (let x = Math.min(...X); x < Math.max(...X); x += GC) {
+      for (let z = Math.min(...Z); z < Math.max(...Z); z += GC) {
+        const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC), k = (j * gw + i) * 4 + 2;
+        if (i >= 0 && j >= 0 && i < gw && j < gh && m1[k] < 60 && inside(x, z, p)) m1[k] = 60;
+      }
+    }
+  }
+  const yards = placeKits({
+    yards: A.yard,
+    pitches: A.pitch,
+    houses: [...by.values()],
+    inn: (x, z, m) => Math.max(Math.abs(x), Math.abs(z)) < 303 + m,
+    add: (kind, x, z, nx, nz, w, c) => extra.add(kind, x, 0, z, nx, nz, w, c),
+    pin,
+    wall: (ax, az, bx, bz, y1) =>
+      hard.push({ ax, az, bx, bz, y0: -5, y1, x: (ax + bx) / 2, z: (az + bz) / 2, l: Math.hypot(bx - ax, bz - az) }),
+    free: (x, z) => !busy(x, z) && relief.depth(x, z) < 0.05,
+    lie: (x, z) => relief.at(x, z),
+    mark: (x, z) => {
+      const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
+      if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
+    },
+    road: paved,
+  });
   // Карты леса и дворов нужны только для расстановки. После неё оставляем
   // в памяти карту дорог, координаты для столкновений и готовые матрицы.
   {
@@ -1305,7 +1352,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
     return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : ways[(j * gw + i) * 2 + ch] / 255;
   };
-  let n = 0;
+  let n = 0, ex = 1e9, ez = 1e9; // после прыжка на другой край карты дома нужны сразу, а не через шесть кадров
   return {
     area: AREA,
     wall: bm,
@@ -1318,6 +1365,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     metro,
     stops: C.stops,
     made,
+    yards,
     trees: treeCount,
     extra,
     parts,
@@ -1348,7 +1396,9 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       solid(p.x, p.z);
       extra.update(p);
       signs?.update();
-      if (n++ % 6) return;
+      if (n++ % 6 && Math.abs(cam.x - ex) + Math.abs(cam.z - ez) < 40) return;
+      ex = cam.x;
+      ez = cam.z;
       const see = Math.min(SEE, 2.1 / Math.max(fog, 0.0034));
       for (const q of parts) q.o.visible = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < (see + q.r) ** 2;
     },

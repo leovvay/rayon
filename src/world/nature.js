@@ -564,6 +564,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         matrix: local ? m.elements : new Float32Array(m.elements),
         far: null,
         b: bags[kind + v],
+        k: kind,
         v,
       };
       // вдали дерево рисуется силуэтом первой разновидности своей породы (см. SHARE): подгоняем его по росту
@@ -669,6 +670,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       add(K.lush2, 3, N1, SEE, 1, 'lush2');
     });
   }
+  const own = new Set(); // у этих деревьев своя тень, испечённая вместе с двором
   const cast = new Map(), crown = new THREE.Sphere();
   for (const t of list) {
     const v = t.hedge ? 2 : Math.floor(r() * (t.k === 'bush' ? 2 : kinds[t.k].length)),
@@ -684,6 +686,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     const k = t.k + v;
     (cast.get(k) || cast.set(k, []).get(k)).push(t);
     t.sh = [];
+    own.add(t.e);
   }
   // тени двора печём один раз: эти меши видно только в тот кадр, когда тени пересчитывают
   for (const [k, L] of cast) {
@@ -708,6 +711,61 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       scene.add(im);
     }
   }
+  // дерево за двором лежит шестью числами, пока до его клетки не дошли
+  const thaw = (key) => {
+    const late = cold.get(key);
+    if (!late) return;
+    cold.delete(key);
+    for (let q = 0; q < late.length; q += 6) {
+      const kind = NAMES[late[q + 2]], s = late[q + 3];
+      put(late[q], 0, late[q + 1], kind, late[q + 4] % kinds[kind].length, late[q + 5], s, s, false);
+    }
+  };
+  // тени деревьев за двором: на породу одна пачка, её заново наполняют, когда карта теней переехала
+  const roams = {}, ROAM = Q.by(420, 260, 140, 80);
+  for (const k of Q.advanced ? NAMES : []) {
+    const K = kinds[k][0], L = [];
+    for (const [geo, mat, leaf] of [[K.trunk, dark, 0], [K.lush, foliage, 1], [K.low, sp, 0]]) {
+      if (!geo) continue;
+      const im = new THREE.InstancedMesh(geo, mat, ROAM);
+      im.castShadow = true;
+      im.frustumCulled = false;
+      im.count = 0;
+      im.onBeforeShadow = () => im.count = roams[k].n;
+      im.onAfterShadow = () => im.count = 0;
+      im.boundingSphere = new THREE.Sphere();
+      im.userData.lod = [0, -1e9];
+      im.userData.leaf = !!leaf;
+      im.visible = false;
+      scene.add(im);
+      L.push(im);
+    }
+    roams[k] = { L, n: 0 };
+  }
+  const roam = (x, z, R) => {
+    for (const k in roams) roams[k].n = 0;
+    const L = [];
+    if (R) {
+      for (let i = Math.floor((x - R) / C); i <= Math.floor((x + R) / C); i++) {
+        for (let j = Math.floor((z - R) / C); j <= Math.floor((z + R) / C); j++) {
+          const key = i * 4096 + j;
+          thaw(key);
+          for (const t of H.get(key) || []) {
+            const d = Math.max(Math.abs(t.x - x), Math.abs(t.z - z));
+            if (d < R && !own.has(t)) L.push([d, t]);
+          }
+        }
+      }
+    }
+    L.sort((a, b) => a[0] - b[0]);
+    for (const [, t] of L) {
+      const q = roams[t.k];
+      if (!q || q.n >= ROAM) continue;
+      for (const im of q.L) im.instanceMatrix.array.set(t.matrix, q.n * 16);
+      q.n++;
+    }
+    for (const k in roams) for (const im of roams[k].L) im.instanceMatrix.needsUpdate = true;
+  };
   const it = [], see = { k: 1, revision: 0 }, away = makeFarTrees(scene);
   for (const t of list) away.add(t.x, t.z, t.k, t.h, r());
   let impostors;
@@ -744,14 +802,8 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         if (cd > R + C || (cull && !cl && cd > 70 && (cx * vx + cz * vz) / cd < lim - 0.5)) {
           continue;
         }
-        const key = i * 4096 + j, late = cold.get(key);
-        if (late) {
-          cold.delete(key);
-          for (let q = 0; q < late.length; q += 6) {
-            const kind = NAMES[late[q + 2]], s = late[q + 3];
-            put(late[q], 0, late[q + 1], kind, late[q + 4] % kinds[kind].length, late[q + 5], s, s, false);
-          }
-        }
+        const key = i * 4096 + j;
+        thaw(key);
         const L = H.get(key);
         if (!L) continue;
         for (const t of L) {
@@ -807,6 +859,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     };
   return {
     see,
+    roam,
     batches: P,
     bake(R) {
       if (!Q.advanced || impostors) return;
@@ -950,7 +1003,7 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
       w = r.range(2.2, 5),
       k = Math.round(r.range(120, 235)),
       q = g.createLinearGradient(0, y, 0, y - h);
-    q.addColorStop(0, `rgb(${k * 0.55 | 0},${k * 0.6 | 0},${k * 0.5 | 0})`);
+    q.addColorStop(0, `rgb(${k * 0.8 | 0},${k * 0.84 | 0},${k * 0.7 | 0})`);
     q.addColorStop(1, `rgb(${k},${k},${k * 0.86 | 0})`);
     g.fillStyle = q;
     g.beginPath();
@@ -1018,7 +1071,7 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     if (!c.grass) return;
     const pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
       dry = Math.max(0, h2(i * 0.23 | 0, j * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),
-      k = 0.62 + pt * 0.34 + a * 0.2;
+      k = 0.94 + pt * 0.34 + a * 0.24;
     c.x = x;
     c.y = G.height(x, z) - 0.02;
     c.z = z;
@@ -1026,8 +1079,8 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     c.h = (0.17 + a * 0.17) * (0.6 + pt * 0.75);
     c.cos = Math.cos(a * 6.28);
     c.sin = Math.sin(a * 6.28);
-    c.r = k * (1 + dry * 0.45);
-    c.g = k * (1 + dry * 0.06);
+    c.r = k * (1.12 + dry * 0.45);
+    c.g = k * (1.04 + dry * 0.06);
     c.b = k * (0.86 - dry * 0.1);
   };
   const m = new THREE.Matrix4(), col = new THREE.Color();
