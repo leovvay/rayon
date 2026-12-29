@@ -448,7 +448,8 @@ export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
         }
         if (f.pram && f.pram.parent !== f.g) f.g.add(f.pram);
         if (f.cane) f.cane.visible = true;
-        if (f.task) continue;
+        // Приседание и наклон головы прибавляем только к свежей позе из life.
+        if (f.task || f.skipPose) continue;
         if (f.mood && !f.o.pram) continue;
         if (f.o.pram || f.o.kind || f.o.cane || f.o.cart || f.stand?.pose) pose(f, dt, t);
       }

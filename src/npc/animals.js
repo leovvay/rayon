@@ -3,6 +3,7 @@ import { Q } from '../core/quality.js';
 import { clamp, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
 import { seg, skinOf, smin } from '../characters/body.js';
 import { rigid } from '../world/terrain.js';
+import { adaptive, interval, tick } from './cadence.js';
 
 // Бездомные кошки и собаки: гуляют, сидят, удирают, дают себя погладить. Их можно пнуть, подстрелить, сбить, поднять и швырнуть.
 const LITE = Q.lite,
@@ -561,7 +562,14 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api }) 
       return;
     }
     if (o.st === 'go') {
-      const d = move(o, o.tx, o.tz, S.walk, dt);
+      // На прогулке шаг короче радиуса зверя, чтобы не прошёл через ограду.
+      // Дробим только движение, решение и позу обновляем один раз.
+      const count = Math.ceil(dt / 0.1);
+      let d;
+      for (let i = 0; i < count; i++) {
+        d = move(o, o.tx, o.tz, S.walk, dt / count);
+        if (d < 0.35) break;
+      }
       if (d < 0.35 || o.t < 0) {
         o.st = 'idle';
         o.pose = pick(cat ? ['sit', 'sit', 'stand', 'lie'] : ['stand', 'sit', 'lie']);
@@ -830,6 +838,7 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api }) 
         const d = dist(o.pos, cam);
         o.g.visible = d < FAR;
         if (o.st === 'held') {
+          o.cadence = null;
           const P = api.grip();
           o.pos.set(P.x, P.y - o.S.back[1][0], P.z);
           o.a = api.yaw() + Math.PI / 2;
@@ -858,12 +867,16 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api }) 
           }
         }
         if (o.st === 'fall' || o.st === 'dead') {
+          o.cadence = null;
           fly(o, dt, t);
           continue;
         }
-        if (d > FAR * 1.6 && o.st === 'idle') continue;
-        brain(o, dt);
-        if (o.st !== 'fall' && o.st !== 'dead') show(o, dt, t);
+        if (!adaptive && d > FAR * 1.6 && o.st === 'idle') continue;
+        const calm = !o.wolf && !o.love && (o.st === 'idle' || o.st === 'go');
+        const step = adaptive ? tick(o, calm ? interval(api, o.pos) : 0, dt) : dt;
+        if (!step) continue;
+        brain(o, step);
+        if (o.st !== 'fall' && o.st !== 'dead') show(o, step, t);
       }
     },
   };
