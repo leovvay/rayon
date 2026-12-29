@@ -108,12 +108,19 @@ export const small = (t) => {
   if (!im || im.gone || !im.width || (im.data && im.data.length !== im.width * im.height * 4)) return null;
   return t.mini = shrink(im);
 };
+let blank = null;
 export function thin(t) {
   let ref = null;
   t.isThin = true;
+  // Картинку выбросили, а материал теней в three ещё помнит её с прошлого предмета и отправит на видеокарту снова.
+  // Исходника уже нет, поэтому подставляем пустую точку: тень от этой картинки не зависит.
+  t.addEventListener('dispose', () => {
+    const q = t.source.data;
+    if (q?.gone && !q.arr) t.source.data = ref?.deref() || (blank ||= canvas(1, 1)[0]);
+  });
   t.onUpdate = () => {
     const im = t.source.data;
-    if (!im || im.gone) return;
+    if (!im || im.gone || im === blank) return;
     if (t.mini === 1) t.mini = shrink(im);
     if (!globalThis.WeakRef) return;
     ref = new WeakRef(im.data || im);

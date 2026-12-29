@@ -8,6 +8,7 @@ import { AREA } from './area.js';
 import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
 import { S } from '../core/seasons.js';
+import { makeRoadway } from './roadway.js';
 import { inside } from './collision.js';
 import { buildSigns, shopSpots } from './city-shops.js';
 
@@ -728,6 +729,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
         x: (p[0] + q[0]) / 2,
         z: (p[1] + q[1]) / 2,
         l,
+        win: blind || st > 5 ? null : [u0, u1, fh, h.st === 4 || small ? 1 : h.lv, st], // сетка окон, см. world/glass.js
       });
     });
     if (h.st === 4 && n === 4) { // частный дом: скатная крыша со свесами
@@ -956,8 +958,9 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
   }
 
   // ── магазины: витрины с вывесками, пилястры у двухэтажных ──
+  const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
   const probe = (x, z, nx, nz) => { // сколько метров от стены до дороги или стоянки
-    for (let d = 3; d < 34; d += 1.5) if (at(m1, x + nx * d, z + nz * d, 1) > 128) return d;
+    for (let d = 3; d < 34; d += 1.5) if (paved(x + nx * d, z + nz * d)) return d;
     return 99;
   };
   const stores = shopSpots(B, doors, probe);
@@ -1032,7 +1035,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     const wall = (u0, v0, u1, v1) => {
       const [ax, az] = [x + nz * u0 + nx * v0, z - nx * u0 + nz * v0];
       const [bx, bz] = [x + nz * u1 + nx * v1, z - nx * u1 + nz * v1];
-      hard.push({ ax, az, bx, bz, y0: -5, y1: 2.7, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 6 });
+      hard.push({ ax, az, bx, bz, y0: -5, y1: 2.7, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 6, stop: true });
     };
     wall(-3, -0.85, 3, -0.85);
     wall(-3, -0.85, -3, 0.5);
@@ -1054,7 +1057,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       const wall = (u0, v0, u1, v1) => {
         const [ax, az] = [x + nz * u0 + nx * v0, z - nx * u0 + nz * v0];
         const [bx, bz] = [x + nz * u1 + nx * v1, z - nx * u1 + nz * v1];
-        hard.push({ ax, az, bx, bz, y0: -5, y1: 3, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 9 });
+        hard.push({ ax, az, bx, bz, y0: -5, y1: 3, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 9, metro: true });
       };
       wall(-2.4, -4, 2.4, -4);
       wall(-2.4, -4, -2.4, 3.6);
@@ -1238,6 +1241,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
           T.n = null;
         }
         for (const c of T.c) {
+          if (c.off) continue; // знак снесли
           mine.add(c);
           near.circles.push(c);
         }

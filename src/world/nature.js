@@ -4,6 +4,7 @@ import { S } from '../core/seasons.js';
 import { Q } from '../core/quality.js';
 import { canvas, lerp, lighter, merge, rng, rod, tex } from '../core/utils.js';
 import { matte } from '../render/matte.js';
+import { makeFarTrees } from './far-trees.js';
 import { bakeTrees } from './tree-impostors.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -418,10 +419,13 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
   const yellow = foliage.clone(); // берёзы и липы осенью жёлтые, красными бывают клёны
   yellow.onBeforeCompile = dress(0.22);
   yellow.customProgramCacheKey = () => 'yellow';
+  // без сглаживания (телефон и слабее) прутья по порогу слипались в чёрный столб: там редеем крупинками, как вдали
+  const GRAIN = Q.weak;
   const twigMid = new THREE.MeshStandardMaterial({
     map: T.twigs,
-    alphaTest: 0.2,
-    alphaToCoverage: true,
+    alphaTest: GRAIN ? 0 : 0.2,
+    alphaToCoverage: !GRAIN,
+    alphaHash: GRAIN,
     side: THREE.DoubleSide,
     roughness: 1,
     vertexColors: true,
@@ -449,7 +453,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         s.fragmentShader = 'uniform float uWinS;\n' + s.fragmentShader;
       }
       // вдали тонкие прутья в картинке тают: чуть возвращаем им плотность
-      const keep = m === twigFar
+      const keep = m === twigFar || (GRAIN && m === twigMid)
         ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a = min(.8, diffuseColor.a * (1.1 + max(0., log2(max(max(mq.x, mq.y), 1.))) * .16));\n'
         : m === twigMid
         ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a *= 1. + max(0., log2(max(max(mq.x, mq.y), 1.))) * .3;\n'
@@ -704,7 +708,8 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       scene.add(im);
     }
   }
-  const it = [], see = { k: 1, revision: 0 };
+  const it = [], see = { k: 1, revision: 0 }, away = makeFarTrees(scene);
+  for (const t of list) away.add(t.x, t.z, t.k, t.h, r());
   let impostors;
   let lx = 1e9, lz = 1e9, la = 9, lp = 9, lf0 = -1, lk = 0, lastHalf = 0, wasCulled = false;
   const update = (x, z, yaw = null, pitch = 0, half = 0.9) => {
@@ -726,6 +731,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     lf0 = lf;
     lk = see.k;
     for (const o of P) o.n = 0;
+    away.update(x, z, SEE * see.k);
     const R = SEE * see.k,
       vx = -Math.sin(yaw),
       vz = -Math.cos(yaw),
@@ -839,7 +845,10 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     addCity(x, z, kind, scale, variant, angle) {
       const k = cellKey(x, z);
       (cold.get(k) || cold.set(k, []).get(k)).push(x, z, NAMES.indexOf(kind), scale, variant, angle);
+      const K = kinds[kind];
+      away.add(x, z, kind, K[variant % K.length].h * scale, angle / 6.29);
     },
+    far: () => away.build(),
   };
 }
 

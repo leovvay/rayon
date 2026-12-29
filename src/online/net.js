@@ -150,7 +150,9 @@ export function unpack(b) {
 const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : null);
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
-export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPaint, onPower, say, boss }) {
+export function makeNet(
+  { scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPaint, onPower, say, boss, broken },
+) {
   // кого заглушили: по имени помним и после перезагрузки, безымянных только до их выхода
   const hushed = new Set();
   try {
@@ -356,6 +358,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
         o.ev = e[0];
       }
     }
+    if (P.b) broken?.read(P.b);
     if (Array.isArray(P.a)) hear(o, P.a);
   };
   function hear(o, a) {
@@ -549,7 +552,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
     let size = L.reduce((s, q) => s + q.n, 0), more = false;
     while (inkQ.length && L.length < 24) {
       const k = JSON.stringify(inkQ[0]).length;
-      if (size && size + k > 2400) break;
+      if (size && size + k > (mic ? 900 : 2400)) break; // вместе с голосом посылка не больше 4 КБ
       L.push({ c: inkQ.shift(), n: k, end: n + 1300 });
       size += k;
       more = true;
@@ -587,6 +590,7 @@ export function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, on
       ...(ev ? { e: ev } : {}),
       ...(pow && performance.now() < pow.end ? { m: pow.w } : {}),
       ...(ink ? { s: ink.length ? ink.map((q) => q.c) : null } : {}),
+      b: broken?.rows || null,
       ...(voice ? { a: [seq, ...frames] } : {}),
       ...(voice ? {} : { w: boss?.order || null }), // с голосом приказ не трогаем: он остаётся в посылке
     }).catch((e) => {
