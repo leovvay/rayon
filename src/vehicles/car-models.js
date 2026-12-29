@@ -274,6 +274,11 @@ SPECS.tractor = {
   tractor: 1,
 };
 // высота кузова сверху в точке u: капот, крыша, багажник. По ней ходят ногами
+for (const [k, q] of Object.entries(SPECS)) {
+  if (!q.top || !q.gh || k === 'gelik' || !['modern', 'octavia', 'sport'].includes(q.face) || q.med) continue;
+  curve(q.top);
+  curve(q.gh);
+}
 export function deck(S, u) {
   if (S.tractor) return u > 0.1 ? 1.5 : 2.45;
   if (!S.top) return u > 0.75 ? 1.12 : 1.9;
@@ -283,9 +288,28 @@ export function deck(S, u) {
 export function interp(tab, x) {
   if (x <= tab[0][0]) return tab[0][1];
   for (let i = 1; i < tab.length; i++) {
-    if (x <= tab[i][0]) return lerp(tab[i - 1][1], tab[i][1], (x - tab[i - 1][0]) / (tab[i][0] - tab[i - 1][0]));
+    if (x > tab[i][0]) continue;
+    const [x0, y0] = tab[i - 1], [x1, y1] = tab[i], h = x1 - x0, t = (x - x0) / h, m = tab.m;
+    if (!m) return lerp(y0, y1, t);
+    const t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m[i - 1] + (3 * t2 - 2 * t3) * y1 +
+      (t3 - t2) * h * m[i];
   }
   return tab.at(-1)[1];
+}
+// Наклоны для плавной линии через те же точки: без перегибов и выбросов за них (монотонный кубический сплайн).
+// Кузов перестаёт быть гранёным, а точки в таблицах остаются прежними.
+function curve(tab) {
+  const n = tab.length - 1, d = [];
+  for (let i = 0; i < n; i++) d.push((tab[i + 1][1] - tab[i][1]) / (tab[i + 1][0] - tab[i][0]));
+  tab.m = tab.map((_, i) => {
+    if (!i) return d[0];
+    if (i === n) return d[n - 1];
+    const a = d[i - 1], b = d[i];
+    if (a * b <= 0) return 0;
+    const h0 = tab[i][0] - tab[i - 1][0], h1 = tab[i + 1][0] - tab[i][0], u = 2 * h1 + h0, v = h1 + 2 * h0;
+    return (u + v) / (u / a + v / b);
+  });
 }
 function grid(stations, section) {
   const P = [], I = [], S = stations.map(section), m = S[0].length;
@@ -562,8 +586,32 @@ export function carGeometry(o) {
     st.push({ x, top: interp(top, x), e: 0 });
   }
   for (const y of [T1 - 0.04, 0.55, 0.45, y0]) st.push({ x: f + 0.01, top: Math.max(y, y0), e: 1 });
-  const tp = o.med ? 0.07 : o.tp ? o.tp : mod ? 0.17 : old ? 0.045 : 0.09,
-    hw = (x) => W - tp * Math.pow(smooth(mod ? 1.2 : 1.5, Math.max(f, -r), Math.abs(x)), mod ? 1.6 : 1);
+  const tp = o.med ? 0.07 : o.tp ? o.tp : mod ? (race ? 0.17 : 0.09) : old ? 0.045 : 0.09,
+    // борт идёт ровно почти до бампера и закругляется уже за колесом, иначе колёса торчат из крыльев
+    // rc: скруглённый угол бампера на последних 26 сантиметрах
+    rc = o.rc ?? (mod && !race && !o.med ? 0.1 : 0),
+    hw = (x) => {
+      const e = x < 0 ? -r : f, u = clamp((Math.abs(x) - e + 0.26) / 0.26, 0, 1);
+      return W - (x < 0 && o.tr ? o.tr : tp) *
+          Math.pow(smooth(mod ? 1.3 : 1.5, Math.max(f, -r), Math.abs(x)), race ? 2.2 : mod ? 1.9 : 1) -
+        rc * (1 - Math.sqrt(1 - u * u * 0.98));
+    };
+  // полоса по борту между xa и xb: короткими кусками огибает угол
+  const strip = (xa, xb, z, y, h, w, c, n = 9) =>
+    [...Array(n).keys()].map((i) => {
+      const a = lerp(xa, xb, i / n), b = lerp(xa, xb, (i + 1) / n), k = Math.sign(a - b), dz = hw(b) - hw(a);
+      return box(
+        Math.hypot(a - b, dz) + 0.006,
+        h,
+        w,
+        (a + b) / 2,
+        y,
+        z * (hw(a) + hw(b)) / 2,
+        c,
+        0,
+        z * Math.atan2(dz * k, Math.abs(a - b)),
+      );
+    });
   const bot = (x) => {
     let b = 0.25 + up0 + 0.06 * smooth(1.6, 2, Math.abs(x));
     for (const c of wx) {
@@ -599,7 +647,7 @@ export function carGeometry(o) {
       ...[0.66, 0.33, 0].map((q) => [
         t +
         (o.kind === 'p911' && s.x > 1.1
-          ? lerp(0.012, -0.05, smooth(1.1, 1.7, s.x)) * (1 - q * q * q)
+          ? lerp(0.012, -0.065, smooth(1.0, 1.7, s.x)) * (1 - q * q * q)
           : 0.012 * (1 - q * q)),
         (e - c) * q,
       ]),
@@ -814,32 +862,10 @@ export function carGeometry(o) {
         box(0.02, 0.013, H - 0.55, X + 0.026, 0.638, z * (0.54 + H) / 2, '#f3f7fa'),
         box(0.02, 0.01, H - 0.56, X + 0.024, 0.727, z * (0.55 + H) / 2, '#8d9498'),
       );
-      const x0 = X - 0.005, x1 = X - 0.42;
       D.push(
-        ...[[0.695, 0.09, gl, 0.018], [0.647, 0.012, '#f3f7fa', 0.03]].map(([y, h, c, w]) =>
-          box(
-            Math.hypot(x0 - x1, hw(x0) - hw(x1)),
-            h,
-            w,
-            (x0 + x1) / 2,
-            y,
-            z * (hw(x0) + hw(x1)) / 2,
-            c,
-            0,
-            z * Math.atan2(hw(x1) - hw(x0), x0 - x1),
-          )
-        ),
-        box(
-          0.17,
-          0.05,
-          0.02,
-          X - 0.1,
-          0.7,
-          z * (hw(X - 0.1) + 0.007),
-          '#aebcc4',
-          0,
-          z * Math.atan2(hw(x1) - hw(x0), x0 - x1),
-        ),
+        ...strip(X - 0.005, X - 0.42, z, 0.695, 0.09, 0.018, gl),
+        ...strip(X - 0.005, X - 0.42, z, 0.647, 0.012, 0.03, '#f3f7fa'),
+        ...strip(X - 0.03, X - 0.18, z, 0.7, 0.05, 0.026, '#aebcc4'),
         box(0.02, 0.1, 0.16, X + 0.004, 0.43, z * 0.72, '#1b1c1e'),
         box(0.018, 0.016, 0.13, X + 0.016, 0.45, z * 0.72, cm),
       );
@@ -871,7 +897,7 @@ export function carGeometry(o) {
         box(0.036, 0.022, 0.29, r - 0.022, 0.945, z * (rz - 0.15), '#a3161a'),
         box(0.036, 0.022, 0.2, r - 0.022, 0.83, z * (rz - 0.1), '#a3161a'),
         box(0.036, 0.13, 0.022, r - 0.022, 0.885, z * (rz - 0.02), '#a3161a'),
-        box(0.32, 0.12, 0.02, r + 0.17, 0.9, z * (hw(r + 0.17) + 0.001), '#4a0a0a', 0, z * 0.12),
+        ...strip(r + 0.005, r + 0.33, z, 0.9, 0.12, 0.02, '#4a0a0a'),
         box(0.02, 0.05, 0.22, r - 0.03, 0.42, z * 0.66, '#4a0a0a'),
       );
     }
@@ -896,7 +922,7 @@ export function carGeometry(o) {
       }
     });
   } else if (race) {
-    tail = sportParts(o, { D, hat, hw, top: (x) => interp(top, x), gh: (x) => interp(gh, x) });
+    tail = sportParts(o, { D, hat, hw, strip, top: (x) => interp(top, x), gh: (x) => interp(gh, x) });
   } else if (o.med) {
     D.push(
       box(0.14, 0.2, W * 1.84, X, 0.42, 0, '#26282b'),
@@ -932,7 +958,7 @@ export function carGeometry(o) {
       rz = hw(r),
       yR = T0 - (tall || o.tail ? 0.15 : 0.11),
       hR = tall || o.tail ? 0.2 : 0.13;
-    const wrap = (x0, x1, dy, h, c, w, at = (x) => interp(top, x), n = 4) => {
+    const wrap = (x0, x1, dy, h, c, w, at = (x) => interp(top, x), n = 8) => {
       for (let i = 0; i < n; i++) {
         const xa = lerp(x0, x1, i / n),
           xb = lerp(x0, x1, (i + 1) / n),
@@ -961,7 +987,7 @@ export function carGeometry(o) {
     };
     wrap(X - 0.01, X - 0.44, -0.082, (q) => 0.094 - q * 0.05, gl, 0.024);
     wrap(X - 0.01, X - 0.36, -0.12, (q) => 0.013 - q * 0.004, '#eef3f6', 0.032);
-    wrap(X - 0.05, X - 0.2, -0.074, 0.046, '#b9c6cd', 0.031, undefined, 2);
+    wrap(X - 0.05, X - 0.2, -0.074, 0.046, '#b9c6cd', 0.031, undefined, 5);
     wrap(X - 0.33, X - 0.42, -0.074, 0.026, '#a8622a', 0.03, undefined, 1);
     for (const z of [1, -1]) {
       const w = wide ? 0.25 : 0.29;
@@ -1029,8 +1055,8 @@ export function carGeometry(o) {
     for (let i = 0; i < 3; i++) D.push(box(0.032, 0.007, W * 0.95, X + 0.01, 0.39 + i * 0.028, 0, '#2b2e31'));
     // корма: фонари заходят на крыло, чёрный низ бампера с отражателями, ручка багажника
     const yT = () => yR;
-    wrap(r + 0.01, r + (tall ? 0.16 : 0.27), 0, hR * 0.92, '#4d0b0c', 0.022, yT, 3);
-    wrap(r + 0.02, r + (tall ? 0.13 : 0.22), hR * 0.2, 0.024, '#8d1417', 0.03, yT, 2);
+    wrap(r + 0.01, r + (tall ? 0.16 : 0.27), 0, hR * 0.92, '#4d0b0c', 0.022, yT, 6);
+    wrap(r + 0.02, r + (tall ? 0.13 : 0.22), hR * 0.2, 0.024, '#8d1417', 0.03, yT, 5);
     for (const z of [1, -1]) {
       D.push(
         box(0.026, hR + 0.018, 0.3, r - 0.016, yR, z * (rz - 0.15), '#430909'),
@@ -1366,7 +1392,7 @@ export function carGeometry(o) {
       box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, -lz, '#ffffff'),
     ]);
   const wheel = wheelGeo(R, face, o.rim), at = [];
-  for (const x of wx) for (const z of [1, -1]) at.push([x, R, z * (W - 0.095), z]);
+  for (const x of wx) for (const z of [1, -1]) at.push([x, R, z * (W - (mod ? 0.125 : 0.105)), z]);
   const whole = merge([
     ...D,
     ...at.map(([x, y, z, s]) => {
