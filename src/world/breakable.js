@@ -49,6 +49,7 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
     leaves(t, 0.5, 16);
     api.sound('rustle', t);
     lost.push({ t, age: 0 });
+    api.tell?.(5, t.x, t.z, Math.sin(a), Math.cos(a), 5);
   };
   // деревце: ствол переламывается у земли и падает от удара
   const fell = (t, dx, dz, v = 5) => {
@@ -84,6 +85,7 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
     api.sound('snap', t);
     api.sound('rustle', t);
     api.felled?.(t);
+    api.tell?.(5, t.x, t.z, dx, dz, Math.min(20, v));
     if (down.length > 14) drop(down[0]);
     return o;
   };
@@ -128,6 +130,17 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
       });
     },
     fell,
+    // сломал другой игрок
+    take(x, z, dx, dz, v) {
+      let best = null, d = 0.35;
+      around(x, z, 1, (t, l) => {
+        if (l < d) [best, d] = [t, l];
+      });
+      if (!best) return false;
+      if (best.k === 'bush') crush(best, Math.atan2(dx, dz));
+      else fell(best, dx, dz, Math.max(2, v));
+      return true;
+    },
     update(dt, p) {
       for (let i = down.length - 1; i >= 0; i--) {
         const o = down[i];

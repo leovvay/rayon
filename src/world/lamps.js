@@ -56,6 +56,7 @@ export function makeLamps({ scene, world, night, renderer, parked, fx, api }) {
     fx.burst(at, 14, { color: '#d5dfe0', spread: [0.2, 0.08, 0.2], vel: [0, 0.2, 0], kick: 1.2, size: 0.03 });
     fx.burst(at, 12, { color: '#ffd48a', spread: [0.1, 0.05, 0.1], vel: [0, 0.6, 0], kick: 2.2, size: 0.012 });
     api.sound('glass', at);
+    api.tell?.(3, b.x, b.z);
     return true;
   }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
@@ -95,6 +96,7 @@ export function makeLamps({ scene, world, night, renderer, parked, fx, api }) {
     fx.burst(at, 16, { color: '#ffd48a', vel: [dx * 2, 1.4, dz * 2], spread: [0.1, 0.2, 0.1], kick: 2, size: 0.012 });
     api.sound('crash', at);
     api.shadows();
+    api.tell?.(4, e.x, e.z, dx, dz, Math.min(20, v));
     if (down.length > 12) heal(down.shift());
   }
   function heal(o) {
@@ -105,6 +107,22 @@ export function makeLamps({ scene, world, night, renderer, parked, fx, api }) {
     night.recount();
   }
   return {
+    // лампу или столб сломал другой игрок
+    take(x, z) {
+      let hit = false;
+      bulbs.around(x, z, 1, (b) => {
+        if (!hit && Math.hypot(b.x - x, b.z - z) < 0.35) hit = out(b);
+      });
+      return hit;
+    },
+    takePost(x, z, dx, dz, v) {
+      let best = null;
+      posts.around(x, z, 1, (e) => {
+        if (!e.p.down && Math.hypot(e.x - x, e.z - z) < 0.35) best = e;
+      });
+      if (best) fell(best, dx, dz, Math.max(6, v));
+      return !!best;
+    },
     // пуля: погасла ли лампа на её пути
     shot(from, dir, len) {
       const l = Math.hypot(dir.x, dir.z), e0 = relief.at(from.x, from.z);

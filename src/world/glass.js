@@ -114,6 +114,7 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
     im.count = Math.max(im.count, holes.length);
     im.instanceMatrix.needsUpdate = true;
     ring(at.clone().addScaledVector(n, 0.08 + out), false, n);
+    api.tell?.(6, at.x, at.z, n.x, n.z, at.y);
     return true;
   }
   // окно дома: по стене знаем, где у неё стекло
@@ -184,6 +185,7 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
     }
     e.age = 0;
     lost.push(e);
+    api.tell?.(1, x, z);
     return true;
   }
   const local = (e, p) => {
@@ -225,11 +227,30 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
     }
     api.sound('clink', m.position);
     api.sound('crash', m.position, 3);
+    api.tell?.(1, e.at[0], e.at[2], dx, dz, Math.min(20, v));
     e.age = 0;
     lost.push(e);
   }
   const post = (e) => e.kind === 'sign' || e.kind === 'pole';
   return {
+    // сломал другой игрок: остановка, витрина, метро или знак
+    take(x, z, dx, dz, v) {
+      let best = null, d = 0.35;
+      details.near(x, z, 1, (e) => {
+        const l = Math.hypot(e.at[0] - x, e.at[2] - z);
+        if (l < d && !e.kind.endsWith('x')) [best, d] = [e, l];
+      });
+      if (!best) return false;
+      if (post(best)) knock(best, dx, dz, Math.max(3, v));
+      else shatter(best);
+      return true;
+    },
+    // дыра в окне от другого игрока: сами находим эту стену коротким лучом
+    window(x, z, nx, nz, y, cast) {
+      const n = V(nx, 0, nz),
+        h = cast(V(x, y, z).addScaledVector(n, 0.8), n.clone().negate(), 1.6, { folk: false, cars: false });
+      return h.kind === 'wall' && !h.o?.room && house(h);
+    },
     // пуля пришла в стену: true, если там было стекло
     shot(h) {
       if (h.kind !== 'wall' || h.o?.room) return false;

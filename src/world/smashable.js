@@ -111,6 +111,7 @@ export function makeSmash({ scene, world, list, loose, fx, api }) {
     if (e.bench) e.bench.gone = true;
     lost.push(e);
     api.broke?.(e, K.R);
+    api.tell?.(0, e.x, e.z, dx, dz, Math.min(20, v));
     const at = { x: e.x, y: world.height(e.x, e.z, 1), z: e.z };
     api.sound(K.snd, at);
     if (e.kind === 'fence' || e.kind === 'rail') api.sound('clink', at);
@@ -127,6 +128,15 @@ export function makeSmash({ scene, world, list, loose, fx, api }) {
   return {
     list,
     smash,
+    // сломал другой игрок: ищем ту же вещь по месту
+    take(x, z, dx, dz, v) {
+      let best = null, d = 0.35;
+      around(x, z, 1, (e) => {
+        const l = Math.hypot(e.x - x, e.z - z);
+        if (l < d) [best, d] = [e, l];
+      });
+      return !!best && smash(best, dx, dz, Math.max(2, v));
+    },
     // машина: спереди и сзади по ходу; возвращает долю оставшейся скорости
     plow(o) {
       const v = Math.abs(o.v);

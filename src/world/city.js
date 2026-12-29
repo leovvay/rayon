@@ -8,6 +8,7 @@ import { AREA } from './area.js';
 import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
 import { S } from '../core/seasons.js';
+import { makeRoadway } from './roadway.js';
 import { inside } from './collision.js';
 import { buildSigns, shopSpots } from './city-shops.js';
 
@@ -957,8 +958,9 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
   }
 
   // ── магазины: витрины с вывесками, пилястры у двухэтажных ──
+  const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
   const probe = (x, z, nx, nz) => { // сколько метров от стены до дороги или стоянки
-    for (let d = 3; d < 34; d += 1.5) if (at(m1, x + nx * d, z + nz * d, 1) > 128) return d;
+    for (let d = 3; d < 34; d += 1.5) if (paved(x + nx * d, z + nz * d)) return d;
     return 99;
   };
   const stores = shopSpots(B, doors, probe);
