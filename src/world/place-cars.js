@@ -238,6 +238,74 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
   LAW.forEach(([kit, type, color], i) =>
     list.push({ x: 5000, z: 5030 + i * 9, a: 0, y: 0, type, color, tag: 'patrol', kit, dirt: 0.15, snow: 0.35 })
   );
+  { // Восток: машины вдоль дворовых проездов, прижаты к бордюру, проехать рядом можно.
+    // Список в самом конце и от своего счётчика: номера остальных машин не сдвигаются, порядок у всех одинаковый
+    const q = rng(9091), S = 40, near = new Map(), key = (x, z) => Math.floor(x / S) + ',' + Math.floor(z / S);
+    const line = (R, i0) => {
+      const p = [];
+      for (let i = i0, x = 0, z = 0; i + 1 < R.length; i += 2) p.push([(x += R[i]) / 10, (z += R[i + 1]) / 10]);
+      return p;
+    };
+    const east = (x, z) => EXTRA.hubs.some((h) => Math.hypot(h[0] - x, h[1] - z) < h[2]);
+    const add = (kind, a, b, o) => { // отрезок во все клетки, до которых от него меньше 30 м
+      const x0 = Math.min(a[0], b[0]) - 30, x1 = Math.max(a[0], b[0]) + 30;
+      const z0 = Math.min(a[1], b[1]) - 30, z1 = Math.max(a[1], b[1]) + 30;
+      for (let x = Math.floor(x0 / S); x <= Math.floor(x1 / S); x++) {
+        for (let z = Math.floor(z0 / S); z <= Math.floor(z1 / S); z++) {
+          const k = x + ',' + z;
+          if (!near.has(k)) near.set(k, { way: [], wall: [] });
+          near.get(k)[kind].push([a, b, o]);
+        }
+      }
+    };
+    const dist = (a, b, x, z) => {
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z);
+    };
+    const pads = (D.city?.a?.lot || []).map((L) => line(L, 0)).filter((e) => e.length && east(e[0][0], e[0][1]));
+    const yards = [];
+    for (const R of D.city?.r || []) {
+      const p = line(R, 3);
+      if (R[0] > 3 || !p.some((e) => east(e[0], e[1]))) continue;
+      const o = { p, w: R[1] / 10, c: R[0] };
+      for (let i = 1; i < p.length; i++) add('way', p[i - 1], p[i], o);
+      if (o.c === 2 && o.w > 4.2 && o.w < 5.8) yards.push(o);
+    }
+    for (const b of D.city?.b || []) {
+      const p = line(b, 2);
+      if (!east(p[0][0], p[0][1])) continue;
+      for (let i = 0; i < p.length; i++) add('wall', p[i], p[(i + 1) % p.length]);
+    }
+    for (let i = yards.length - 1; i > 0; i--) { // по всем дворам понемногу, а не подряд
+      const j = Math.floor(q() * (i + 1));
+      [yards[i], yards[j]] = [yards[j], yards[i]];
+    }
+    let left = 170;
+    for (const o of yards) {
+      let mine = 0;
+      for (let i = 1; i < o.p.length && left > 0 && mine < 5; i++) {
+        const a = o.p[i - 1], b = o.p[i], L = len(a, b);
+        if (L < 14) continue;
+        const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], side = q() < 0.5 ? 1 : -1, off = side * (o.w / 2 - 0.72);
+        for (let s = 5 + q() * 5; s < L - 5 && left > 0 && mine < 5; s += 5.7 + q() * 0.9) {
+          const go = q() < 0.62, type = q.pick(TYPES), color = q.pick(HUES), turn = q() < 0.14 ? Math.PI : 0;
+          const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1), skew = q.range(-0.03, 0.03);
+          const x = a[0] + u[0] * s - u[1] * off, z = a[1] + u[1] * s + u[0] * off, N = near.get(key(x, z));
+          if (!go || !N || !east(x, z)) continue;
+          const wall = N.wall.reduce((m, e) => Math.min(m, dist(e[0], e[1], x, z)), 99);
+          if (wall < 3 || wall > 28) continue; // не в арке, не под стеной и не вдали от домов
+          // съезды и дорожки поперёк не загораживаем
+          if (N.way.some(([c, d, e]) => e !== o && dist(c, d, x, z) < e.w / 2 + (e.c > 2 ? 2.3 : 4))) continue;
+          if (list.some((e) => Math.hypot(e.x - x, e.z - z) < 5.3) || pads.some((e) => inside(x, z, e))) continue;
+          const face = Math.atan2(-u[1], u[0]) + (side > 0 ? 0 : Math.PI) + turn + skew; // вдоль проезда, по правой стороне
+          list.push({ x, z, y: 0, a: face, type, color, dirt, snow });
+          mine++;
+          left--;
+        }
+      }
+    }
+  }
   const fx = makeFx(scene, world),
     autos = makeAutos({ scene, world, fx, list, thaw: (...a) => G.thaw(...a), near: Q.by(12, 7, 6, 5) }),
     blackCar = autos.cars[0];
