@@ -22,6 +22,7 @@ const NAMES = [
   ['КАНЦТОВАРЫ', '#2a6f97'],
   ['РЕМОНТ ТЕЛЕФОНОВ', '#2b2f33'],
 ];
+export const CAFE = NAMES.findIndex((e) => e[0] === 'КАФЕ');
 const HOTEL = [574, 618]; // у гостиницы свой вход и вывеска
 const W = 5.6, H = 0.62, Y = 2.86;
 
@@ -40,24 +41,27 @@ export function shopSpots(B, doors, hit) {
   B.forEach((h) => {
     if (!h.surf) return;
     const store = h.st === 3 && h.lv < 5, house = h.st < 2 && h.lv > 4 && r() < 0.34;
-    if (!store && !house) return;
+    const hut = !!h.hut;
+    if (!store && !house && !hut) return;
     if (Math.hypot(h.x - HOTEL[0], h.z - HOTEL[1]) < 60) return;
     const n = h.p.length, walls = [];
     h.p.forEach((p, i) => {
       const q = h.p[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (l < (house ? 18 : 7)) return;
       const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l, d = hit((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, nx, nz);
-      if (d < (house ? 24 : 32)) walls.push({ p, q, l, nx, nz, d });
+      if (d < (hut ? 14 : house ? 24 : 32)) walls.push({ p, q, l, nx, nz, d });
     });
     walls.sort((a, b) => a.d - b.d);
-    let left = house ? 2 : Math.min(6, 1 + Math.floor(h.p.length / 6) + h.lv);
+    let left = hut ? 1 : house ? 2 : Math.min(6, 1 + Math.floor(h.p.length / 6) + h.lv);
     for (const w of walls.slice(0, house ? 1 : 2)) {
       const c = Math.max(1, Math.floor((w.l - 1) / (house ? 11 : 8.2)));
       for (let i = 0; i < c && left; i++) {
         const k = (i + 0.5) / c, x = w.p[0] + (w.q[0] - w.p[0]) * k, z = w.p[1] + (w.q[1] - w.p[1]) * k;
         if (taken(x, z)) continue;
         // на жилом доме ниже, чтобы вывеску не закрывал балкон второго этажа
-        out.push({ x, y: house ? -0.42 : 0, z, nx: w.nx, nz: w.nz, k: Math.floor(r() * NAMES.length) });
+        const own = hut || (store && h.lv === 1 && !i && Math.abs(Math.round(x * 7 + z * 3)) % 5 < 2);
+        const k0 = own ? CAFE : Math.floor(r() * NAMES.length);
+        out.push({ x, y: house ? -0.42 : 0, z, nx: w.nx, nz: w.nz, k: k0 });
         left--;
       }
     }
@@ -114,4 +118,22 @@ export function buildSigns(scene, spots, lite) {
   o.frustumCulled = false;
   scene.add(o);
   return { update: () => (m.emissiveIntensity = N.n.value * 0.85) };
+}
+
+// Одноэтажные домики у дороги на карте без подписи. Чаще всего это кафе: даём им витрины вместо глухой стены
+export function markHuts(B, road) {
+  for (const h of B) {
+    const n = h.p.length;
+    if (h.st !== 5 || h.lv !== 1 || n > 8) continue;
+    const X = h.p.map((q) => q[0]), Z = h.p.map((q) => q[1]);
+    if (Math.max(...X) - Math.min(...X) > 34 || Math.max(...Z) - Math.min(...Z) > 34) continue;
+    h.hut = h.p.some((p, i) => {
+      const q = h.p[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < 7) return false;
+      const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
+      for (let d = 3; d < 14; d += 1.5) if (road((p[0] + q[0]) / 2 + nx * d, (p[1] + q[1]) / 2 + nz * d)) return true;
+      return false;
+    });
+    if (h.hut) h.st = 3;
+  }
 }

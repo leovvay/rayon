@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { canvas, rng, tex } from '../core/utils.js';
 import { inside } from './collision.js';
 import { makeAutos } from '../vehicles/cars.js';
+import { parkPlan, stalls } from './parking.js';
 import { makeFx } from '../gameplay/shards.js';
 import { rigid } from './terrain.js';
 
@@ -155,9 +156,6 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       if (d > 306 && d < 700) lots.push({ p, c, d });
       else if (!e) lots.push({ p, c, d, east: true }); // восточные стоянки: у метро и во дворах
     }
-    // на востоке стоянок сотни: перемешиваем, чтобы машины разошлись по всем дворам
-    for (const e of lots) e.k = e.east ? 1e4 + q() * 1e4 : e.d;
-    lots.sort((a, b) => a.k - b.k);
     const crowd = new Map(), block = ([x, z]) => Math.floor(x / 90) + ',' + Math.floor(z / 90);
     // проезжая часть: машина не должна стоять на ней ни носом, ни хвостом
     const way = [];
@@ -178,33 +176,34 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
         const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
         return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < w + gap;
       });
-    const EAST = 230;
+    // на востоке стоянок сотни: перемешиваем, чтобы машины разошлись по всем дворам
+    const road = (x, z) => onWay(x, z, 0);
+    for (const e of lots) {
+      e.plan = parkPlan(e.p, road);
+      // карманы у дороги видны всем, кто едет мимо: их занимаем раньше дальних стоянок
+      e.k = e.east ? 1e4 + q() * 1e4 * (e.plan && e.plan.d < 7 && e.plan.w > 14 ? 0.35 : 1) : e.d;
+    }
+    lots.sort((a, b) => a.k - b.k);
+    const EAST = 380;
     let all = 0, more = 0;
-    for (const { p, c, east } of lots) {
-      // ряд ставим вдоль самой длинной стороны, которая не примыкает к улице
-      const side = p.map((a, i) => {
-        const b = p[(i + 1) % p.length], L = len(a, b), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-        const sg = Math.sign((c[0] - a[0]) * -u[1] + (c[1] - a[1]) * u[0]);
-        return { a, L, u, sg };
-      }).filter((e) => e.L > 6).sort((e, f) => f.L - e.L).slice(0, 4)
-        .find(({ a, L, u, sg }) =>
-          !onWay(a[0] + (u[0] * L) / 2 - u[1] * sg * 2.7, a[1] + (u[1] * L) / 2 + u[0] * sg * 2.7, 2.4)
-        );
-      if (!side) continue;
-      const { a, L, u, sg } = side, B = block(c);
+    for (const { p, c, east, plan: e } of lots) {
+      if (east ? more >= EAST : all >= 170) continue;
+      if (!e) continue;
+      // места по порядку заняли бы один угол большой стоянки, поэтому перемешиваем
+      const S = stalls(e), B = block(c), most = Math.min(12, Math.ceil(S.length * 0.5));
+      for (let i = S.length - 1; i > 0; i--) {
+        const k = Math.floor(q() * (i + 1));
+        [S[i], S[k]] = [S[k], S[i]];
+      }
+      const gap = e.kind === 'along' ? 0.8 : e.kind === 'slant' ? 1.7 : 2.1;
       let n = 0;
-      for (
-        let s = 1.6;
-        s < L - 1.3 && n < 7 && (east ? more < EAST && (crowd.get(B) || 0) < 4 : all < 110);
-        s += 2.75
-      ) {
-        const x = a[0] + u[0] * s - u[1] * sg * 2.7, z = a[1] + u[1] * s + u[0] * sg * 2.7;
-        const go = q() < 0.45, type = q.pick(TYPES), color = q.pick(HUES), turn = q() < 0.5 ? Math.PI : 0;
-        const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1);
-        if (!go || !inside(x, z, p) || onWay(x, z, 2.2) || list.some((o) => Math.hypot(o.x - x, o.z - z) < 2.6)) {
-          continue;
-        }
-        list.push({ x, z, y: 0, a: Math.atan2(-u[0], -u[1]) + turn + q.range(-0.05, 0.05), type, color, dirt, snow });
+      for (const { x, z, a } of S) {
+        if (n >= most || (east ? more >= EAST || (crowd.get(B) || 0) >= 11 : all >= 170)) break;
+        const type = q.pick(TYPES), color = q.pick(HUES), turn = e.kind !== 'slant' && q() < 0.4 ? Math.PI : 0;
+        const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1), skew = q.range(-0.05, 0.05);
+        const near = e.kind === 'along' ? 5.4 : 2.45;
+        if (!inside(x, z, p) || onWay(x, z, gap) || list.some((o) => Math.hypot(o.x - x, o.z - z) < near)) continue;
+        list.push({ x, z, y: 0, a: a + turn + skew, type, color, dirt, snow });
         if (east) {
           more++;
           crowd.set(B, (crowd.get(B) || 0) + 1);

@@ -193,9 +193,96 @@ export const KIT = {
   ],
 };
 
+// летняя терраса кафе: настил, столики под зонтами, ящики с цветами. Зимой зонты сложены, столы убраны
+const deck = () => [
+  box(4.6, 0.7, 2.7, 0, -0.23, 0, '#6b4a2f'),
+  ...[-1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2].map((z) => box(4.6, 0.006, 0.03, 0, 0.123, z, '#3c2919')),
+  ...[-1.15, 1.15].map((x) => rod([x, 0.1, 0], [x, 2.5, 0], 0.03, '#d9d4c6', 0.03, 7)),
+  ...[-1.15, 1.15].map((x) => cyl(0.27, 0.27, 0.08, x, 0.16, 0, '#2c2f31', 10)),
+  ...[-1.5, 0, 1.5].flatMap((x, n) => [
+    box(1.3, 0.42, 0.3, x, 0.33, 1.2, '#4a3524'),
+    ...[-0.45, -0.15, 0.15, 0.45].flatMap((d, i) => [
+      paint(
+        new THREE.IcosahedronGeometry(0.19, 0).scale(1, 0.85, 0.8).rotateY(i * 1.7 + n).translate(x + d, 0.62, 1.2),
+        i % 2 ? '#35602f' : '#44753a',
+      ),
+      ...[0, 1, 2].map((k) =>
+        paint(
+          new THREE.OctahedronGeometry(0.045, 0).translate(
+            x + d + Math.cos(k * 2.1 + i) * 0.1,
+            0.76 - (k % 2) * 0.05,
+            1.23 + Math.sin(k * 2.1 + i) * 0.1,
+          ),
+          ['#c2374b', '#e0b13c', '#d7d3e6'][(i + n) % 3],
+        )
+      ),
+    ]),
+  ]),
+];
+KIT.terrace = () => [
+  ...deck(),
+  ...[-1.15, 1.15].flatMap((x, n) => [
+    cyl(1.22, 0.06, 0.42, x, 2.42, 0, '#ffffff', 8),
+    cyl(1.24, 1.22, 0.14, x, 2.14, 0, '#ffffff', 8),
+    cyl(0.4, 0.4, 0.035, x, 0.84, 0, '#e2ddd0', 14),
+    cyl(0.03, 0.05, 0.05, x + 0.18, 0.88, 0.1, '#f2f0ea', 8),
+    cyl(0.03, 0.05, 0.05, x - 0.16, 0.88, -0.14, '#f2f0ea', 8),
+    ...[0, 1, 2].flatMap((i) => {
+      const a = i * 2.094 + n * 0.6, c = Math.cos(a), q = Math.sin(a), cx = x + c * 0.72, cz = q * 0.72 - 0.08;
+      return [
+        cyl(0.2, 0.2, 0.04, cx, 0.57, cz, '#8f3b2a', 9),
+        box(0.36, 0.34, 0.03, cx + c * 0.2, 0.82, cz + q * 0.2, '#8f3b2a', 0, Math.PI / 2 - a),
+        ...[0.8, 2.4, 3.9, 5.5].map((b) =>
+          rod(
+            [cx + Math.cos(b) * 0.2, 0.1, cz + Math.sin(b) * 0.2],
+            [cx + Math.cos(b) * 0.15, 0.57, cz + Math.sin(b) * 0.15],
+            0.013,
+            DARK,
+            0.013,
+            4,
+          )
+        ),
+      ];
+    }),
+  ]),
+];
+KIT.terracew = () => [
+  ...deck(),
+  ...[-1.15, 1.15].map((x) => cyl(0.17, 0.05, 1.35, x, 1.86, 0, '#ffffff', 8)),
+];
+// меловая доска раскладушкой у входа
+KIT.menu = () => [
+  ...[-1, 1].flatMap((s) => [
+    box(0.62, 1.02, 0.035, 0, 0.5, s * 0.17, '#7b5631', -s * 0.3),
+    box(0.52, 0.86, 0.04, 0, 0.52, s * 0.172, '#1c211f', -s * 0.3),
+    ...[0, 1, 2, 3, 4].map((i) =>
+      box(
+        [0.34, 0.4, 0.26, 0.38, 0.3][i],
+        0.03,
+        0.005,
+        0,
+        0.82 - i * 0.14,
+        s * (0.195 - (0.32 - i * 0.14) * 0.3 + 0.002),
+        i ? '#cfcdc2' : '#d9a441',
+        -s * 0.3,
+      )
+    ),
+  ]),
+];
+// полосатая маркиза над витриной
+KIT.awning = () => [
+  ...Array.from({ length: 13 }, (_, i) => {
+    const x = -2.7 + (i + 0.5) * 0.298, c = i % 2 ? '#e9e4d6' : '#ffffff';
+    return [box(0.298, 0.03, 1.16, x, 2.36, 0.62, c, 0.32), box(0.298, 0.2, 0.02, x, 2.08, 1.17, c)];
+  }).flat(),
+  ...[-2.66, 1.13].map((x) => rod([x, 2.02, 0.05], [x, 2.18, 1.14], 0.018, '#c4c9ca', 0.018, 5)),
+];
+
 const HUE = ['#4f8fc4', '#d2553c', '#4f9a57', '#e0a92e', '#8a62a8', '#e6e2d6'];
 // столбы, в которые упираешься: место внутри вещи и толщина
 const POSTS = {
+  terrace: [[-1.15, 0, 0.42], [1.15, 0, 0.42]],
+  menu: [[0, 0, 0.3]],
   swing: [[-1.75, 0, 0.12], [1.75, 0, 0.12]],
   tower: [[0, 0, 0.75]],
   sandbox: [[0, 0, 0.08]],
@@ -214,6 +301,7 @@ const POSTS = {
 };
 // полуразмеры места под вещь: вдоль, поперёк
 const SIZE = {
+  terrace: [2.4, 1.45],
   swing: [2.2, 1.6],
   tower: [1.2, 3],
   sandbox: [1.5, 1.5],
@@ -232,7 +320,7 @@ const PLAY = ['tower', 'swing', 'sandbox', 'round', 'seesaw', 'arch', 'spring', 
 
 // add(вид, x, z, nx, nz, ширина, цвет), pin(x, z, r), wall(ax, az, bx, bz, высота), free(x, z) место пустое,
 // lie(x, z) высота земли, mark(x, z) занять клетку, road(x, z) рядом проезд
-export function placeKits({ yards, pitches, houses, inn, add, pin, wall, free, lie, mark, road }) {
+export function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin, wall, free, lie, mark, road }) {
   const count = {};
   const dice = (x, z, k = 0) => {
     let h =
@@ -349,6 +437,26 @@ export function placeKits({ yards, pitches, houses, inn, add, pin, wall, free, l
         wall(...at((door + 1) * w), ...b, 1.2);
       }
     });
+  }
+  // кафе: терраса у витрины, доска с меню у двери, маркиза. Дверь справа, её не загораживаем
+  const TENT = ['#a8322b', '#2f6b4a', '#c98a1f', '#2d5f86', '#7a3550'];
+  for (const { x, z, nx, nz, y } of cafes) {
+    const hue = TENT[Math.floor(dice(x, z, 9)() * TENT.length)];
+    if (!y) add('awning', x, z, nx, nz, 1, hue);
+    const [mx, mz] = spot(x, z, nx, nz, 3.1, 1.3);
+    if (!road(mx, mz)) put('menu', mx, mz, nz * 0.8 + nx * 0.6, -nx * 0.8 + nz * 0.6, 1, '#ffffff');
+    for (const [u, v] of [[-5.3, 1.9], [-3.4, 2.7], [-1.7, 3]]) {
+      const [cx, cz] = spot(x, z, nx, nz, u, v);
+      const ok = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([a, b]) =>
+        !road(...spot(cx, cz, nx, nz, a * 2.5, b * 1.6))
+      );
+      // чужую дверь и витрину не загораживаем
+      if (shops.some((o) => o.x !== x && Math.hypot(o.x + o.nx * 2 - cx, o.z + o.nz * 2 - cz) < 5)) continue;
+      if (!ok || !flat(cx, cz, nx, nz, ...SIZE.terrace, 0.5)) continue;
+      put('terrace', cx, cz, nx, nz, 1, hue);
+      for (let a = -3; a <= 3; a++) for (let b = -2; b <= 2; b++) mark(...spot(cx, cz, nx, nz, a, b));
+      break;
+    }
   }
   // у домов: контейнеры у проезда, сушилка, ковёр и стол во дворе
   const set = [];

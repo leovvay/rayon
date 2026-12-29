@@ -184,7 +184,7 @@ export function cityDetails(scene, lite) {
   };
   for (const k in KIT) R[k] = k === 'goal' || k === 'board' ? FAR : Q.by(130, 90, 70, 50);
   const M = new THREE.Matrix4(), C = new THREE.Color();
-  let count = 0, ax = 1e9, az = 1e9;
+  let count = 0, ax = 1e9, az = 1e9, cold = false;
   return {
     // y: пол этажа, nx nz: куда смотрит стена, w: ширина
     add(kind, x, y, z, nx, nz, w, color) {
@@ -216,7 +216,9 @@ export function cityDetails(scene, lite) {
     },
     geo: (kind) => (shapes[kind] ||= indexed(merge(G[kind]()))),
     update(p) {
-      if (Math.hypot(p.x - ax, p.z - az) < 12) return;
+      const win = S.win.value > 0.5;
+      if (Math.hypot(p.x - ax, p.z - az) < 12 && win === cold) return;
+      cold = win;
       ax = p.x;
       az = p.z;
       const L = Object.fromEntries(KINDS.map((k) => [k, []])), r = Math.ceil(FAR / CELL);
@@ -227,7 +229,9 @@ export function cityDetails(scene, lite) {
           for (let q = 0; q < F.length; q += 8) {
             const kind = KINDS[F[q]];
             if (!kind) continue;
-            if ((F[q + 1] - p.x) ** 2 + (F[q + 3] - p.z) ** 2 < (R[kind] || FAR) ** 2) L[kind].push(F.slice(q, q + 8));
+            if ((F[q + 1] - p.x) ** 2 + (F[q + 3] - p.z) ** 2 < (R[kind] || FAR) ** 2) {
+              L[win && kind === 'terrace' ? 'terracew' : kind].push(F.slice(q, q + 8));
+            }
           }
         }
       }

@@ -10,8 +10,9 @@ import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
 import { S } from '../core/seasons.js';
 import { makeRoadway } from './roadway.js';
+import { onPlan, parkPlan } from './parking.js';
 import { inside } from './collision.js';
-import { buildSigns, shopSpots } from './city-shops.js';
+import { buildSigns, CAFE, markHuts, shopSpots } from './city-shops.js';
 
 // Большая карта вокруг двора: дома, улицы, вода, зелень. Двор внутри квадрата ±300 построен отдельно и подробно.
 export { AREA };
@@ -336,10 +337,10 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     tri(kind, a, b, c);
   };
   const out = (p) => Math.max(Math.abs(p[0]), Math.abs(p[1])) > 297;
-  const poly = (kind, p, ln = 0) => {
+  const poly = (kind, p, ln = 0, plan = null) => {
     const V = p.map((q) => new THREE.Vector2(q[0], q[1]));
     for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(V, [])) {
-      const f = [p[i], p[j], p[k]].map((q) => [q[0], q[1], 0, 0, 0, ln]);
+      const f = [p[i], p[j], p[k]].map((q) => [q[0], q[1], ...(plan ? onPlan(plan, q[0], q[1]) : [0, 0]), 0, ln]);
       tess(kind, ...f);
     }
   };
@@ -466,7 +467,11 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   }
   for (const q of roads) if (q.c < 3) ribbon(1, q.p, q.w + 0.34, 0, Object.assign(q.join, { w: q.w }));
   for (const q of roads) if (q.c > 2) ribbon(q.c === 4 ? 7 : 2, q.p, q.w);
-  for (const p of A.lot) poly(3, p);
+  const asphalt = makeRoadway(roads.filter((q) => q.c < 3), []);
+  for (const p of A.lot) {
+    const plan = parkPlan(p, asphalt);
+    poly(3, p, plan ? plan.code : 0, plan);
+  }
   for (const q of roads) if (q.c < 3) ribbon(4, q.p, q.w, q.c === 0 ? Math.max(2, q.ln) : q.c === 1 ? 2 : 0, q.join);
   for (const p of A.pitch) poly(5, p);
   for (const p of A.yard) poly(7, p);
@@ -586,6 +591,13 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       else if (k == 3. || k == 4. || k == 8.) { c = mix(rd, slush, uWin); gR = .8;
         if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
           c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
+        else if (k == 3. && vQ.w < -.5) { // стоянка: полосы мест, см. world/parking.js
+          float M = -vQ.w - 10., t = vQ.y, md = M > 0. ? mod(t, M) : t, dep = M > 0. ? min(md, M - md) : t, way = floor(.5 - vQ.w);
+          float stp = way == 2. ? 3.17 : way == 3. ? 6.2 : 2.7, x = way == 2. ? vQ.x + t * .7 : vQ.x, px = fwidth(x);
+          float li = abs(fract(x / stp + .5) - .5) * stp, ln = (1. - smoothstep(.05, .05 + px, li)) * step(dep, 5.);
+          if (M > 0.) ln = max(ln, (1. - smoothstep(.05, .05 + px, dep)) * step(2., t));
+          ln *= min(1., .2 / max(px, .001)); float oil = (1. - smoothstep(.2, .75, length(vec2((fract(x / stp) - .5) * stp, (dep - 3.1) * .8)))) * smoothstep(.45, .62, n1 * .6 + n2 * .4) * step(way, 2.);
+          c = mix(c * (1. - .35 * oil * (1. - uWin)), vec3(.36), ln * mix(.75, .15, uWin) * smoothstep(.3, .56, n2 * .7 + n1 * .3 + .08)); }
         else if (vQ.w > .5) { float W = vQ.z * 2., lw2 = W / vQ.w, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, vQ.w - .5), cen = vQ.w > 3.5 ? step(abs(id - floor(vQ.w * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
       else if (k == 5.) { float bald = smoothstep(.40, .62, n0 * .35 + n1 * .4 + n2 * .25); c = mix(land * vec3(.94, .98, .86), mix(vec3(.23, .185, .125), vec3(.29, .245, .18), n2) * mix(.8, 1.1, n1), bald * .85 * (1. - uWin)); }
 else if (k == 6.) { // вода: рябь, муть, тина и мокрая полоса у берега. Насыпь через воду остаётся землёй
@@ -664,6 +676,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
   };
   const hard = [];
   let made = 0;
+  markHuts(B, asphalt);
   for (const h of B) {
     const P = h.p, n = P.length, cx = P.reduce((s, p) => s + p[0], 0) / n, cz = P.reduce((s, p) => s + p[1], 0) / n;
     h.x = cx;
@@ -1131,6 +1144,8 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     yards: A.yard,
     pitches: A.pitch,
     houses: [...by.values()],
+    cafes: stores.filter((o) => o.k === CAFE),
+    shops: stores,
     inn: (x, z, m) => Math.max(Math.abs(x), Math.abs(z)) < 303 + m,
     add: (kind, x, z, nx, nz, w, c) => extra.add(kind, x, 0, z, nx, nz, w, c),
     pin,
