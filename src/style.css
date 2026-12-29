@@ -2440,10 +2440,18 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 }
 @media (orientation: portrait) {
   html:not(.turn) .touch {
-    --up: 78px;
+    --up: 92px;
   }
   .wheeled:not(.turn) .touch {
     --up: 100px;
+  }
+  html:not(.turn) .touch #pad #tPhone {
+    left: auto;
+  }
+  html:not(.turn) .touch #start.off ~ #net {
+    padding: 0;
+    left: calc(var(--sl) + 16px);
+    margin-left: 0;
   }
 }
 /* место кнопки: --r --l --t --b, размер --s; сдвиг и размер из настройки: --dx --dy --k --o */

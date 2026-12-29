@@ -83,6 +83,8 @@ import { makeSurface } from './render/surface.js';
 import { makeScene } from './render/scene.js';
 import { makeTreeFilter } from './render/tree-visibility.js';
 import { makeCrowd } from './render/crowd.js';
+import { makeFeetShade } from './render/feet-shade.js';
+import { makeRoamingShade } from './render/roaming-shade.js';
 import { makeVisibility } from './render/visibility.js';
 import { splitShared } from './render/materials.js';
 import { slimmer } from './render/lod.js';
@@ -3632,6 +3634,63 @@ if (touch) {
 }
 
 const crowd = makeCrowd(life);
+// Люди, звери и всё, что едет: в неподвижную карту теней им нельзя. Кто из них кто, узнаём по костям и дороге
+const alive = new WeakMap(),
+  bony = (o) => {
+    if (!alive.has(o)) {
+      let k = false;
+      o.traverse((m) => k ||= !!(m.isBone || m.isSkinnedMesh));
+      alive.set(o, k);
+    }
+    return alive.get(o);
+  };
+// кому положить тень под ноги: всем, кто ходит сам
+const walkers = [], bodyAt = new THREE.Vector3(), feetL = [];
+let walkN = 0;
+const feet = makeFeetShade({
+  scene,
+  sun,
+  list: () => {
+    if (walkN++ % 40 === 0) {
+      const cars = new Set(autos.cars.map((o) => o.live?.root).concat(traffic.all.map((c) => c.bus?.g)));
+      const beasts = new Set(zoo.all.map((o) => o.g)), wings = new Set(birds.all.map((o) => o.g || o.o));
+      walkers.length = 0;
+      for (const g of scene.children) {
+        if (g.isMesh || g === hero.obj || !g.children.length || cars.has(g) || wings.has(g) || !bony(g)) continue;
+        let b = null;
+        g.traverse((m) => b ||= m.isBone ? m : null);
+        if (b) walkers.push({ g, b, beast: beasts.has(g) });
+      }
+    }
+    feetL.length = 0;
+    for (const { g, b, beast } of walkers) {
+      if (!g.visible || !g.parent) continue;
+      const e = b.matrixWorld.elements, P = g.position;
+      if (beast) feetL.push({ at: P, flat: true, a: g.rotation.y, w: 0.3 * g.scale.x, l: 0.75 * g.scale.x });
+      else if (e[5] > 0.55 * g.scale.y) feetL.push({ at: P, h: g.scale.y });
+      else {
+        bodyAt.setFromMatrixPosition(b.matrixWorld);
+        const y = world.height(bodyAt.x, bodyAt.z, bodyAt.y + 0.2);
+        if (bodyAt.y - y < 0.8) {
+          feetL.push({ at: { x: bodyAt.x, y, z: bodyAt.z }, flat: true, a: Math.atan2(e[4], e[6]), w: 0.9, l: 1.9 });
+        }
+      }
+    }
+    if (playing && !fly && !life.ride && flop <= 0 && !editor.on) feetL.push({ at: p, h: hero.obj.scale.y });
+    return feetL;
+  },
+});
+const roamShade = makeRoamingShade({
+  sun,
+  trees: forest,
+  moving: () => {
+    const L = scene.children.filter((o) => !o.isMesh && o.children.length && bony(o));
+    for (const o of autos.cars) if (o.live && (o.by || Math.abs(o.v) > 0.05)) L.push(o.live.root);
+    for (const c of traffic.all) for (const g of [c.o?.live?.root, c.bus?.g]) if (g) L.push(g);
+    return L;
+  },
+  bake: () => autos.api.shadows(),
+});
 const tiny = makeTiny(scene, Q.by(touch ? 6 : 5, 6, 7, 9)); // чем слабее устройство, тем раньше прячем мелочь
 const lodUpdate = (shadows) => {
   const range = cfg.auto ? LK[tier] : cfg.draw / 100, leafy = S.leaf.value > 0;
@@ -3754,6 +3813,7 @@ function frame(dt) {
   nav.guide(t, p, !!life.ride?.car);
   if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density);
+  if (Q.advanced && !Q.weak) roamShade.update(p);
   signs.update(cam.position);
   median.update(cam.position);
   players.update(t);
@@ -4020,6 +4080,7 @@ function frame(dt) {
   crew.update(dt, t);
   zoo.update(dt, t);
   spook(dt, t, ins && !inBus);
+  feet.update(ins && !inBus ? 0 : sun.intensity, scene.environmentIntensity, cam.position);
   traffic.update(dt, t);
   busRide.carry(dt, cam.position, hero.obj.position);
   phone.update(dt);
@@ -4058,8 +4119,10 @@ function paint() {
   if (deferShadow) R.shadowMap.needsUpdate = false;
   try {
     crowd.hide(view);
+    if (shadows) roamShade.before();
     film.draw(scene, cam);
   } finally {
+    if (shadows) roamShade.after();
     if (deferShadow) R.shadowMap.needsUpdate = true;
     crowd.restore();
   }
@@ -4324,6 +4387,8 @@ window.district = {
   lower,
   farFolk,
   tiny,
+  roamShade,
+  feet,
   get tier() {
     return tier;
   },
