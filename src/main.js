@@ -62,6 +62,8 @@ import { makeSkate, SPOT } from './vehicles/skateboard.js';
 import { setStyle, TOON } from './render/comic-style.js';
 import { makeBreakable } from './world/breakable.js';
 import { makeSmash } from './world/smashable.js';
+import { makeGlass } from './world/glass.js';
+import { panes } from './world/building.js';
 import { inside } from './world/collision.js';
 import { makeOrchard } from './world/orchard.js';
 import { buildSteps, loadRelief, relief, rigid } from './world/terrain.js';
@@ -1859,6 +1861,7 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
       trees: (c, R) => {
         breakable.blast(c, R);
         smash.blast(c, R);
+        glass.blast(c, R, guns.cast);
       },
       event: (e) => setTimeout(() => net.event(e), 140),
       shake: (k) => {
@@ -1895,6 +1898,7 @@ guns = makeGuns({
     den: (q) => flat2.inside(q.x, q.z, q.y - 1.5),
     snow: () => S.win.value > 0.5,
     crime: (...a) => law.crime(...a),
+    glass: (h) => glass.shot(h),
     calm: () => law.stars < 2,
     down: (f) => {
       if (f.o.gear) law.add(0.55);
@@ -2450,7 +2454,10 @@ const warHud = () => {
   warV.hidden = armor <= 0;
   warV.firstElementChild.style.width = armor + '%';
 };
-hands.link(boom, loose, guns, { hit: (...a) => smash.hit(...a) });
+hands.link(boom, loose, guns, {
+  hit: (...a) => smash.hit(...a) || glass.hit(...a),
+  shot: (...a) => smash.hit(...a),
+});
 pack = makePack({
   box: $('pack'),
   scene,
@@ -2558,7 +2565,17 @@ const orchard = makeOrchard({
       taken: (e) => life.sitters.some((f) => Math.hypot(f.g.position.x - e.x, f.g.position.z - e.z) < 1.3),
     },
   });
-autos.api.plow = (o) => breakable.plow(o) * smash.plow(o);
+const glass = makeGlass({
+  scene,
+  world,
+  details: city.extra,
+  panes,
+  loose,
+  fx,
+  lite,
+  api: { sound: (k, at, v) => audio.hit(k, at, v) },
+});
+autos.api.plow = (o) => breakable.plow(o) * smash.plow(o) * glass.plow(o);
 {
   const gc = {};
   for (const b of bins) {
@@ -3614,6 +3631,7 @@ function frame(dt) {
   skate.update(dt);
   breakable.update(dt, p);
   smash.update(dt, p);
+  glass.update(dt, p);
   orchard.update(dt);
   boom.update(dt, cam.position, scene.fog, (S.q.win ? 1 : 1.15) * (1 - 0.9 * N.n.value));
   {
@@ -4137,6 +4155,7 @@ cv.addEventListener('webglcontextlost', (e) => {
   if (n < 3) setTimeout(() => location.reload(), 1600);
 });
 window.district = {
+  glass,
   remote,
   pageInfo,
   homes,
