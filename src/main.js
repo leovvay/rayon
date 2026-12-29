@@ -10,6 +10,8 @@ import { box, canvas, clamp, drain, rng, tex } from './core/utils.js';
 import { buildGround } from './world/ground.js';
 import { together, work } from './core/bits.js';
 import { remote, settled, start as startThreads } from './core/remote.js';
+import { makeResolution } from './render/resolution.js';
+import { makeProfile } from './render/profile.js';
 import { pageInfo, pageStep } from './render/paging.js';
 import { makeHero, orderHero, warmHero } from './characters/hero.js';
 import { orderTextures } from './render/textures.js';
@@ -77,6 +79,8 @@ import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
 import { makeSurface } from './render/surface.js';
 import { makeScene } from './render/scene.js';
+import { makeTreeFilter } from './render/tree-visibility.js';
+import { makeCrowd } from './render/crowd.js';
 import { makeVisibility } from './render/visibility.js';
 import { splitShared } from './render/materials.js';
 import { slimmer } from './render/lod.js';
@@ -127,7 +131,7 @@ D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p ||
 // lite: мир полегче (меньше людей, деревьев, мелочей). На телефоне так всегда, на компьютере только на слабом
 const lite = Q.lite;
 loadCfg(touch);
-const { M, R, T, cam, pmrem, scene, shadowSizes, sky, skyPower, sun, world } = await makeScene({
+const { M, R, T, cam, passes, pmrem, scene, shadowSizes, sky, skyPower, sun, world } = await makeScene({
   breath,
   touch,
   weak,
@@ -149,7 +153,7 @@ const things = () => {
     ...busRide.buses.map((c) => ({ id: 'bus' + c.n, root: c.bus.g, R: 6.6 })),
   ];
 };
-const film = makeFilm({ R, cam, touch }), post = film.post;
+const film = makeFilm({ R, cam, touch, passes }), post = film.post;
 boot.tidy = () => drain(R, 8);
 const {
   backs,
@@ -208,6 +212,7 @@ const { city, flat2, forest, garden, lawn, near, plants, shops, trees } = await 
   lite,
   world,
 });
+forest.bake(R);
 const { bins, propInfo } = await placeSmall({
   D,
   G,
@@ -266,7 +271,8 @@ try {
 let life = null;
 
 // При смене сезона обновляем тот же атлас отражений.
-const visibility = makeVisibility(facades, plants, G.cull);
+const treeFilter = makeTreeFilter(forest);
+const visibility = makeVisibility({ city, stair, flat, flat2 }, facades, plants, G.cull, treeFilter.select);
 let reflections;
 const mirror = () => {
   if (weak || !pmrem) return;
@@ -287,12 +293,16 @@ const mirror = () => {
   scene.add(cc);
   try {
     relief.e0 = relief.at(carP.x, carP.z);
+    // В куб попадают все шесть направлений и деревья нового сезона.
+    forest.fresh();
+    forest.update(carP.x, carP.z, null);
     visibility();
     cc.update(R, scene);
     reflections = pmrem.fromCubemap(rt.texture, reflections);
     autos.env = reflections.texture;
   } finally {
     relief.e0 = e1;
+    forest.fresh();
     scene.remove(cc);
     rt.dispose();
     autos.show(true);
@@ -368,12 +378,14 @@ try {
   tier = clamp(+(localStorage.getItem(TK) || 0) | 0, 0, 3);
   if (tier && !+(sessionStorage.getItem('rayon.lost') || 0)) tier--;
 } catch { /* хранилища нет */ }
+const resolution = Q.advanced ? makeResolution(Q.weak, touch) : null;
 let pr = cap();
 const lower = () => {
     if (tier > 2) return false;
     tier++;
     keepT();
     if (cfg.auto) {
+      resolution?.reset();
       pr = Math.min(pr, cap());
       size();
     }
@@ -393,6 +405,7 @@ const regrade = () => {
 let easy = 0, ups = 0;
 const raise = () => {
   if (ups > 2) return;
+  if (resolution && pr < cap() - 0.02) return;
   if (pr < cap() - 0.02) {
     ups++;
     pr = Math.min(cap(), pr + 0.15);
@@ -2892,6 +2905,7 @@ lateChars(chars, () => {
 const lookCfg = (k) => { // всё, что крутят в «графике», меняется на глазах
   const U = post.uniforms, all = k === 'all';
   if (all || ['res', 'auto', 'draw', 'grass', 'shadow'].includes(k)) {
+    resolution?.reset();
     pr = cap();
     size();
   }
@@ -3562,6 +3576,7 @@ if (touch) {
   });
 }
 
+const crowd = makeCrowd(life);
 const tiny = makeTiny(scene, Q.by(touch ? 6 : 5, 6, 7, 9)); // чем слабее устройство, тем раньше прячем мелочь
 const lodUpdate = (shadows) => {
   const range = cfg.auto ? LK[tier] : cfg.draw / 100, leafy = S.leaf.value > 0;
@@ -3972,9 +3987,20 @@ function paint() {
   const shadows = sun.castShadow && R.shadowMap.needsUpdate ? sun.shadow.getFrustum() : null;
   if (shadows || lodN++ % 8 === 0) lodUpdate(shadows);
   if (shadows) lodN = 0; // на следующем кадре сразу вернём видимость для камеры
-  autos.cull(cam, shadows);
-  visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
-  film.draw(scene, cam);
+  const view = visibility(cam, cfg.auto ? LK[tier] : cfg.draw / 100, shadows);
+  treeFilter.refresh(view);
+  autos.cull(view);
+  // Новая модель машины могла запросить обновление уже после отбора по солнцу.
+  // Во всех режимах ждём кадра, когда собраны и объекты за спиной.
+  const deferShadow = !shadows && R.shadowMap.needsUpdate;
+  if (deferShadow) R.shadowMap.needsUpdate = false;
+  try {
+    crowd.hide(view);
+    film.draw(scene, cam);
+  } finally {
+    if (deferShadow) R.shadowMap.needsUpdate = true;
+    crowd.restore();
+  }
 }
 // селфи: камера на вытянутой руке смотрит в лицо
 function selfie() {
@@ -4024,20 +4050,32 @@ const pose = (x, y, z, a, b, fl = true) => {
   vel.set(0, 0, 0);
 };
 if (q) pose(...q.split(',').map(Number));
+const profile = makeProfile(R);
 let errN = 0;
 function loop(ms) {
   requestAnimationFrame(loop);
   if (!playing && !touch && !editor.on && ms - last < 45) return; // на стартовом экране и в паузе хватает 20 кадров: вкладка в фоне не должна греть компьютер
   const raw = (ms - last) / 1000;
   last = ms;
+  const started = resolution && cfg.auto ? performance.now() : 0;
+  profile?.begin(raw);
   try {
     frame(clamp(raw, 0.001, 0.05));
   } catch (e) {
     if (errN++ < 5) console.error(e);
     film.draw(scene, cam);
+  } finally {
+    profile?.end();
   } // одна ошибка не должна останавливать картинку
   if (playing && document.visibilityState === 'visible' && raw < 1.5) {
     slow += (raw - slow) * Math.min(0.5, raw * 1.8);
+    if (cfg.auto && resolution) {
+      const next = resolution.step(raw, (performance.now() - started) / 1000, pr, cap());
+      if (next !== pr) {
+        pr = next;
+        size();
+      }
+    }
     heavy += raw;
     frames++;
     if (heavy > 3.5 && frames > 8) {
@@ -4052,7 +4090,7 @@ function loop(ms) {
         lawn.show(grassOn());
       } else {
         stuck = Math.min(stuck, 0);
-        if (slow > 0.02 && pr > low0) {
+        if (!resolution && slow > 0.02 && pr > low0) {
           pr = Math.max(low0, pr - 0.15);
           size();
         }
@@ -4065,7 +4103,7 @@ function loop(ms) {
       heavy = 0;
       frames = 0;
     }
-  }
+  } else resolution?.reset();
 }
 if (touch) { // картинки на видеокарту по одной, иначе память скачет вдвое
   const L = new Set();
@@ -4156,6 +4194,12 @@ cv.addEventListener('webglcontextlost', (e) => {
 });
 window.district = {
   glass,
+  profile,
+  passes: passes?.stats,
+  treeStats: treeFilter.stats,
+  get skippedPeople() {
+    return crowd.skipped;
+  },
   remote,
   pageInfo,
   homes,
