@@ -20890,7 +20890,7 @@ const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v,
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
 function makeNet(
-  { scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPaint, onPower, say, boss, broken },
+  { scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onMaim, onPaint, onPower, say, boss, broken },
 ) {
 
   const hushed = new Set();
@@ -20979,6 +20979,7 @@ function makeNet(
     const o = others.get(id);
     if (!o) return;
     others.delete(id);
+    if (o.cut) o.cut.gone = true;
     o.hero.free();
     if (o.tag) o.tag.removeFromParent();
     o.aura?.removeFromParent();
@@ -21028,6 +21029,7 @@ function makeNet(
       num(g[4], 0, 255),
       num(g[5], -1, 4999),
       num(g[6], -2, 2),
+      num(g[7] ?? 0, 0, 9),
     ];
     if (v.includes(null)) return;
     if (P.w) boss?.read(P.w);
@@ -21048,6 +21050,8 @@ function makeNet(
     o.tune = typeof P.t === 'string' ? P.t : undefined;
     o.item = Number.isInteger(P.h) && P.h > 0 && P.h < 22 ? P.h : 0;
     if (put) {
+      if (o.cut) o.cut.gone = true;
+      o.cut = null;
       o.hero?.free();
       o.key = key;
       o.rawLook = raw;
@@ -21314,6 +21318,7 @@ function makeNet(
         (m.climb ? (m.climb.low ? 96 : 32) : 0),
         m.ride,
         +m.st.toFixed(2),
+        ...(m.maim ? [m.maim] : []),
       ],
       key = g.join() + m.look + m.name + m.tune + m.item;
     if (!voice && key === lastKey) return;
@@ -21493,7 +21498,12 @@ function makeNet(
         const lay = !!(f & 8) && !veh && life.rag;
         if (lay && !o.fell && !o.rag) {
           o.rag = life.rag.begin(o.hero.rig, (o.px || 0) * 3.5, 1.6, (o.pz || 0) * 3.5, 'punch');
+          o.cut = V[7] ? onMaim?.(o.hero.rig, V[7], o.px, o.pz) : null;
           o.px = o.pz = 0;
+        }
+        if (!lay && o.cut) {
+          o.cut.dead = false;
+          o.cut = null;
         }
         o.fell = lay;
         if (o.rag) {
@@ -36227,6 +36237,14 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
     cross?.classList.add('hit', ...(dead ? ['dead'] : []), ...(top ? ['top'] : []));
   };
 
+  const PARTS = ['el', 'arms', 'kn', 'l'];
+  const chopAt = (q) => {
+    if (!q) return 0;
+    if (q.k === 'head') return 1;
+    const k = q.k === 'arms' && q.s > 0.55 ? 'el' : q.k === 'l' && q.s > 0.4 ? 'kn' : q.k;
+    return 2 + PARTS.indexOf(k) * 2 + q.i;
+  };
+
   const d1 = V();
   const hack = (f) => {
     const q = limbs?.aim(f, eye, dir);
@@ -36273,7 +36291,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       const o = mt.o, l = Math.hypot(dir.x, dir.z) || 1;
       o.px = dir.x / l;
       o.pz = dir.z / l;
-      api.event([10, o.j % 1e6, mode, dir.x / l, dir.z / l]);
+      api.event([10, o.j % 1e6, mode, dir.x / l, dir.z / l, ch ? chopAt(limbs?.aim(o.hero.rig, eye, dir)) : 0]);
       tmp.set(o.x, o.y + (kn ? 1.15 : 1.55), o.z);
       audio.hit(kn ? 'stab' : 'punch', tmp);
       if (bt) audio.hit('bat', tmp);
@@ -36497,6 +36515,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
         if (pend && pend.o !== pm.o) pend = null;
         pend ||= { o: pm.o, n: 0 };
         pend.n += HURT[N > 1 && pm.part === 'head' ? 'body' : pm.part];
+        pend.top = N < 2 && pm.part === 'head';
         if (!mates++) {
           hitMark(false, pm.part === 'head' && N < 2);
           audio.hit('flesh', pm.at);
@@ -36595,7 +36614,19 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
     }
     if (!g.auto || (g.cd > 0.08 ? shots % 2 : !(shots % 3))) {
       const b = h.at;
-      api.event([9, mode, from.x, from.y - 0.12, from.z, b.x, b.y, b.z, pend ? pend.n : 0, pend ? pend.o.j % 1e6 : 0]);
+      api.event([
+        9,
+        mode,
+        from.x,
+        from.y - 0.12,
+        from.z,
+        b.x,
+        b.y,
+        b.z,
+        pend ? pend.n : 0,
+        pend ? pend.o.j % 1e6 : 0,
+        pend?.top ? 1 : 0,
+      ]);
       pend = null;
     }
     if (!s.mag && s.ammo) setTimeout(reload, 180);
@@ -37048,6 +37079,15 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       }
     },
 
+    maim(rig, code, dx = 0, dz = 0) {
+      const f = { ...rig, dead: true, gone: false, o: {} }, d = V(dx, 0, dz);
+      if (d.lengthSq() < 1e-4) d.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+      if (code === 1 ? !heads?.off(f, d) : !limbs?.off(f, PARTS[(code - 2) >> 1], code & 1, d)) return null;
+      rig.head.getWorldPosition(tmp);
+      if (code === 1) guns.blood.hit(tmp, d.normalize(), 2, { wall: true });
+      return f;
+    },
+
     remote(e, o) {
       if (e[0] > 16) {
         charges?.remote(e, o);
@@ -37068,6 +37108,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
             V(e[5], e[6], e[7]),
             e[9] && e[9] === api.tag() ? clamp(+e[8] || 0, 0, GUN[k].pel ? 10 : 8) : 0,
             o,
+            e[10] === 1,
           );
         }
         q.gun = k;
@@ -37105,7 +37146,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
         o.hero.auto = true;
         o.hero.arm = 1;
         if (e[1] === api.tag() && Math.hypot(api.p.x - o.x, api.p.z - o.z) < 5) {
-          api.beaten(e[2] | 0, clamp(+e[3] || 0, -1, 1), clamp(+e[4] || 0, -1, 1), o);
+          api.beaten(e[2] | 0, clamp(+e[3] || 0, -1, 1), clamp(+e[4] || 0, -1, 1), o, clamp(e[5] | 0, 0, 9));
         }
         return;
       }
@@ -38410,7 +38451,7 @@ function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, autos, lif
     mark,
     shake: r,
 
-    remote(k, a, b, hits = 0, who = null) {
+    remote(k, a, b, hits = 0, who = null, top = false) {
       const g = GUN[k] || GUN[7];
       d1.copy(b).sub(a);
       const L = d1.length();
@@ -38419,7 +38460,7 @@ function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, autos, lif
       flash(a, g.pel || g.back ? 0.95 : 0.5);
       audio.hit(g.snd, a);
       streak(a, dir, L);
-      if (hits) api.shot(Math.min(130, g.dmg * 0.4 * hits), dir.x, dir.z, who || true);
+      if (hits) api.shot(Math.min(130, g.dmg * 0.4 * hits), dir.x, dir.z, who || true, top);
     },
     update(dt, p, cam) {
       for (const o of tr.L) {
@@ -68203,6 +68244,7 @@ setInterval(() => {
 const dir = new THREE.Vector3(), tmp = new THREE.Vector3();
 let sport = null, skaters = null, viewWas = false;
 let brisk = 1;
+let maim = 0, cut = null;
 let flop = 0, sled = false, hinted = false;
 
 const sway = { x: 0, z: 0, vx: 0, vz: 0, stun: 0, roll: 0, wall: 0, rx: 0, rz: 0 };
@@ -68480,7 +68522,7 @@ const hurt = (dx, dz) => {
   return true;
 };
 
-const shot = (d, dx, dz, pal = false) => {
+const shot = (d, dx, dz, pal = false, top = false) => {
   if (flop > 0 || fly || !playing) return;
   if (armor > 0) {
     const a = Math.min(armor, d * 0.66);
@@ -68499,12 +68541,13 @@ const shot = (d, dx, dz, pal = false) => {
   health = 45;
   if (life.ride) life.leave();
   knocked(6, dx * 3, dz * 3);
+  maim = top ? 1 : 0;
   say(pal ? 'тебя подстрелил игрок ' + (pal.name || 'без имени') : 'тебя подстрелили');
   if (pal?.j) died(pal);
 };
 
 const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
-  beaten = (m, dx, dz, o) => {
+  beaten = (m, dx, dz, o, code = 0) => {
     if (flop > 0 || fly || !playing || life.ride) return;
     health -= m === CHOP ? 60 : m === 6 ? 40 : m === 5 ? 36 : 20;
     hpT = 6;
@@ -68516,6 +68559,7 @@ const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
     if (health > 0) return;
     health = 45;
     knocked(m === 5 ? 5 : 4, dx * 4.4, dz * 4.4);
+    maim = m === CHOP ? code : 0;
     say('тебя уложил игрок ' + (o.name || 'без имени'));
     died(o);
   };
@@ -68562,6 +68606,7 @@ const knocked = (s = 2.4, vx = vel.x * 0.6, vz = vel.z * 0.6) => {
   fallV = [vx, vz];
   talk?.close();
   flop = s;
+  maim = 0;
   brisk = 1;
   shake = Math.max(shake, 1);
   stick.f = stick.s = 0;
@@ -68957,6 +69002,7 @@ const net = makeNet({
     air,
     fly,
     down: flop > 0,
+    maim: flop > 0 ? maim : 0,
     held: !!grab.k,
     climb: climb.on,
     ride: life.rideNo(),
@@ -68967,6 +69013,7 @@ const net = makeNet({
     item: playing && !fly ? inHand() : 0,
   }),
   onItem: (q, k) => hands.wear(q, k),
+  onMaim: (...a) => hands.maim(...a),
   onPaint: (L, o) => hands.graf?.read(L, o),
   onCount: (n) => {
     chip.textContent = n > 1 ? `онлайн: ${n}${touch ? '' : ', Tab'}` : n ? 'онлайн, пока один' : 'играешь один';
@@ -69031,6 +69078,8 @@ const micAuto = () => {
 };
 const dress = () => {
   pack?.stop();
+  if (cut) cut.gone = true;
+  cut = null;
   hero.free();
   hero = makeHero(T, me.look);
   scene.add(rigid(hero.obj));
@@ -71057,7 +71106,7 @@ function frame(dt) {
       med: medCar,
     });
   }
-  const tp = third || flop > 0;
+  const tp = third || flop > 0 || !!hero.down;
   if ((hpT -= dt) <= 0 && health < 100) health = Math.min(100, health + dt * 11);
   warHud();
   if (gunBar) gunBar();
@@ -71103,6 +71152,7 @@ function frame(dt) {
         hero.obj.rotation.order = 'YXZ';
         hero.down = life.rag.begin(hero.rig, fallV[0], 1.2 + Math.hypot(...fallV) * 0.22, fallV[1], 'punch');
         if (air && vy < -4) life.rag.plunge(hero.down, fallV[0], vy, fallV[1]);
+        cut = maim ? hands.maim(hero.rig, maim, fallV[0], fallV[1]) : null;
       }
       const d = hero.down;
       life.rag.step(d, dt);
@@ -71126,6 +71176,8 @@ function frame(dt) {
         life.rag.rise(d);
       }
       if (d.up >= 0) {
+        if (cut) cut.dead = false;
+        cut = null;
         p.x = d.at.x;
         p.z = d.at.z;
       } else {
@@ -71135,6 +71187,8 @@ function frame(dt) {
     } else if (hero.down) {
       face = hero.down.yaw ?? face;
       hero.down = null;
+      if (cut) cut.dead = false;
+      cut = null;
       for (const o of [...hero.rig.arms, ...hero.rig.el, ...hero.rig.l, ...hero.rig.kn, hero.rig.head, hero.rig.body]) {
         o.rotation.set(0, 0, 0);
       }
