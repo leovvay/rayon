@@ -857,6 +857,7 @@ const torch = () => {
   audio.hit('tick', p);
   say(lit ? (N.n.value > 0.3 ? 'фонарик включён' : 'фонарик включён, но сейчас и так светло') : 'фонарик выключен');
 };
+let pads = null; // кнопки на экране телефона
 // легенда кнопок: пока держишь Z
 const legendEl = $('legend'), legend = (v = !legendEl.classList.contains('on')) => legendEl.classList.toggle('on', v);
 {
@@ -868,6 +869,9 @@ setInterval(() => {
   H.toggle('ride', !!life?.ride);
   H.toggle('car', !!life?.ride?.car);
   H.toggle('board', !!life?.ride?.pose);
+  const on = !!life?.ride && !life.ride.pose;
+  H.toggle('wheeled', on);
+  pads?.wheel(on);
 }, 150);
 const dir = new THREE.Vector3(), tmp = new THREE.Vector3();
 let sport = null, skaters = null, viewWas = false;
@@ -1160,7 +1164,7 @@ const shot = (d, dx, dz, pal = false, top = false) => {
   }
   health -= d;
   hpT = 6;
-  guns.blood.hit(goreAt.copy(p).setY(p.y + 1.1 - low * 0.5), goreDir.set(dx, 0, dz), 0.8);
+  guns.blood.hit(goreAt.copy(p).setY(p.y + 1.1 - low * 0.5), goreDir.set(dx, 0, dz), 0.8, { f: hero.rig });
   shake = Math.max(shake, 0.55);
   red(0.5);
   audio.hit('flesh', p);
@@ -1179,7 +1183,10 @@ const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
     if (flop > 0 || fly || !playing || life.ride) return;
     health -= m === CHOP ? 60 : m === 6 ? 40 : m === 5 ? 36 : 20;
     hpT = 6;
-    guns.blood.hit(goreAt.copy(p).setY(p.y + 1.3), goreDir.set(dx, 0, dz), m > 4 ? 0.8 : 0.35, { wall: false });
+    guns.blood.hit(goreAt.copy(p).setY(p.y + 1.3), goreDir.set(dx, 0, dz), m > 4 ? 0.8 : 0.35, {
+      f: hero.rig,
+      wall: false,
+    });
     shake = Math.max(shake, 0.9);
     red(0.55);
     audio.hit(m === CHOP ? 'chop' : m === 6 ? 'stab' : 'punch', p);
@@ -1896,10 +1903,13 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
       shake: (k) => {
         shake = Math.max(shake, k);
       },
-      floor: (dx, dz, t) => {
+      floor: (dx, dz, t, m = 0) => {
+        const was = flop > 0;
         knocked(3.6, dx, dz);
+        if (!was && flop > 0) maim = m;
         say(t);
       },
+      scar: (c, R) => guns.scars.blast(c, R, guns.cast),
       flash: (d) => {
         flashK = Math.max(flashK, 1.6 / (1 + d * 0.06));
       },
@@ -2954,6 +2964,7 @@ const lookCfg = (k) => { // всё, что крутят в «графике», �
     size();
   }
   document.documentElement.classList.toggle('nofire2', !cfg.fire2);
+  for (let i = 0; i < 3; i++) document.documentElement.classList.toggle('drv' + i, cfg.drv === i);
   U.uK.value = cfg.sharp / 100;
   U.uA.value = cfg.blur / 100;
   U.uB.value = cfg.bright / 100;
@@ -3552,7 +3563,7 @@ scene.traverse((o) => {
 });
 const treeV = new THREE.Vector3();
 if (touch) {
-  touchControls({
+  pads = touchControls({
     get fly() {
       return fly;
     },

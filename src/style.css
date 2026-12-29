@@ -2442,6 +2442,9 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   html:not(.turn) .touch {
     --up: 78px;
   }
+  .wheeled:not(.turn) .touch {
+    --up: 100px;
+  }
 }
 /* место кнопки: --r --l --t --b, размер --s; сдвиг и размер из настройки: --dx --dy --k --o */
 #pad button,
@@ -2471,7 +2474,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   stroke-linejoin: round;
   pointer-events: none;
 }
-#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam, #tForce, #tNos) {
+#pad :is(#tHit, #tHit2, #tJump, #tLow, #tAim, #tLoad, #tSpit, #tSwear, #tBrake, #tBeam, #tForce, #tNos, #tGas, #tBack) {
   right: calc(var(--sr) + var(--r));
   bottom: calc(var(--sb) + var(--b) + var(--up));
 }
@@ -2521,11 +2524,37 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   --r: 156px;
   --b: 130px;
 }
-/* в машине: справа столбиком тормоз, нитро и «выйти», левее огонь, над ним прицел и перезарядка */
+/* за рулём как в PUBG: слева влево и вправо, справа газ и тормоз, над ними нитро, ручник и «выйти»;
+   левее огонь, над ним прицел и перезарядка */
+#pad :is(#tLeft, #tRight) {
+  --s: 74px;
+  left: calc(var(--sl) + var(--l));
+  bottom: calc(var(--sb) + 26px + var(--up));
+}
+#pad #tLeft {
+  --l: 18px;
+}
+#pad #tRight {
+  --l: 102px;
+}
+#pad #tGas {
+  --s: 80px;
+  --r: 18px;
+  --b: 22px;
+}
+#pad #tBack {
+  --s: 62px;
+  --r: 110px;
+  --b: 22px;
+}
+#pad button.hit {
+  background: rgba(224,180,92,.5);
+  border-color: rgba(255,226,170,.9);
+}
 #pad #tBrake {
-  --s: 76px;
-  --r: 22px;
-  --b: 26px;
+  --s: 50px;
+  --r: 116px;
+  --b: 96px;
 }
 #pad #tBeam {
   --s: 42px;
@@ -2533,9 +2562,9 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   --b: 170px;
 }
 #pad #tNos {
-  --s: 54px;
-  --r: 33px;
-  --b: 110px;
+  --s: 52px;
+  --r: 32px;
+  --b: 112px;
   display: none;
   background: conic-gradient(rgba(58,130,240,.75) calc(var(--nos, 0) * 360deg), rgba(12,13,14,.5) 0);
 }
@@ -2585,7 +2614,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   bottom: calc(var(--sb) + 20px);
   border-radius: 6px;
 }
-#pad :is(#tHit2, #tAim, #tLoad, #tBrake, #tBeam, #tGive),
+#pad :is(#tHit2, #tAim, #tLoad, #tBrake, #tBeam, #tGive, #tLeft, #tRight, #tGas, #tBack),
 #pad .shot,
 .gun #pad .fist,
 .ride #pad :is(#tHit, #tJump, #tLow, #tFly, #tSpit, #tSwear) {
@@ -2595,6 +2624,8 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 .gun:is(.board, .car) #pad :is(#tHit, #tAim, #tLoad),
 .gun #pad .shot,
 .car #pad #tBrake,
+.wheeled:not(.drv2) #pad :is(#tGas, #tBack),
+.wheeled.drv0 #pad :is(#tLeft, #tRight),
 .uaz #pad #tBeam,
 .hunt #pad #tGive,
 .board #pad :is(#tJump, #tLow) {
@@ -2602,18 +2633,18 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 }
 .gun.car #pad #tHit {
   --s: 66px;
-  --r: 108px;
-  --b: 50px;
+  --r: 184px;
+  --b: 40px;
 }
 .gun.car #pad #tAim {
   --s: 46px;
-  --r: 104px;
-  --b: 124px;
+  --r: 178px;
+  --b: 114px;
 }
 .gun.car #pad #tLoad {
   --s: 42px;
-  --r: 160px;
-  --b: 121px;
+  --r: 232px;
+  --b: 120px;
 }
 .bomb:not(.c4) #pad #tAim,
 .c4 #pad #tLoad {
@@ -2836,6 +2867,60 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   line-height: 38px;
   text-align: center;
   opacity: 0;
+}
+.wheeled.drv0 #stick {
+  display: none;
+}
+/* за рулём справа тесно: сумка и стволы чуть левее */
+.wheeled .touch #start.off ~ #gunbar {
+  margin-left: -138px;
+}
+.wheeled #pad #tPack {
+  left: calc(50% - 184px);
+}
+.wheeled .touch #war div {
+  translate: -40px 0;
+}
+.w760.wheeled #pad #tLeft {
+  --s: 62px;
+  --l: 14px;
+}
+.w760.wheeled #pad #tRight {
+  --s: 62px;
+  --l: 81px;
+}
+.w760.wheeled #pad #tGas {
+  --s: 70px;
+  --r: 14px;
+}
+.w760.wheeled #pad #tBack {
+  --s: 54px;
+  --r: 92px;
+}
+.w760.wheeled #pad #tBrake {
+  --s: 46px;
+  --r: 96px;
+  --b: 86px;
+}
+.w760.wheeled #pad #tNos {
+  --s: 48px;
+  --r: 25px;
+  --b: 102px;
+}
+.w760.wheeled.gun.car #pad #tHit {
+  --s: 58px;
+  --r: 152px;
+  --b: 36px;
+}
+.w760.wheeled.gun.car #pad #tAim {
+  --s: 44px;
+  --r: 150px;
+  --b: 104px;
+}
+.w760.wheeled.gun.car #pad #tLoad {
+  --s: 42px;
+  --r: 202px;
+  --b: 118px;
 }
 /* полоса стволов */
 #gunbar {
@@ -3083,7 +3168,10 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   display: block !important;
   visibility: visible !important;
 }
-.padedit.padfoot #pad :is(#tBrake, #tBeam, #tNos),
+.padedit.padfoot #pad :is(#tBrake, #tBeam, #tNos, #tLeft, #tRight, #tGas, #tBack),
+.padedit.padcar.drv0 #start.off ~ #stick,
+.padedit.padcar:not(.drv0) #pad :is(#tLeft, #tRight),
+.padedit.padcar.drv2 #pad :is(#tGas, #tBack),
 .padedit.padcar #pad :is(#tHit, #tHit2, #tAim, #tLoad, #tJump, #tLow, #tSpit, #tSwear, #tFly, #tSkate),
 .padedit.padcar #start.off ~ #gunbar {
   display: none !important;
