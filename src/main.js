@@ -207,7 +207,6 @@ const { city, flat2, forest, garden, lawn, near, plants, shops, trees } = await 
   lotG,
   mainAt,
   porches,
-  r,
   roadDist,
   scene,
   shade: sun.shadow.getFrustum(),

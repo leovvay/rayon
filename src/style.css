@@ -2521,20 +2521,21 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   --r: 156px;
   --b: 130px;
 }
+/* в машине: справа столбиком тормоз, нитро и «выйти», левее огонь, над ним прицел и перезарядка */
 #pad #tBrake {
   --s: 76px;
-  --r: 26px;
-  --b: 40px;
+  --r: 22px;
+  --b: 26px;
 }
 #pad #tBeam {
-  --s: 50px;
-  --r: 118px;
-  --b: 52px;
+  --s: 42px;
+  --r: 160px;
+  --b: 170px;
 }
 #pad #tNos {
-  --s: 60px;
-  --r: 34px;
-  --b: 132px;
+  --s: 54px;
+  --r: 33px;
+  --b: 110px;
   display: none;
   background: conic-gradient(rgba(58,130,240,.75) calc(var(--nos, 0) * 360deg), rgba(12,13,14,.5) 0);
 }
@@ -2600,16 +2601,19 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   display: block;
 }
 .gun.car #pad #tHit {
-  --r: 112px;
-  --b: 118px;
+  --s: 66px;
+  --r: 108px;
+  --b: 50px;
 }
 .gun.car #pad #tAim {
-  --r: 184px;
-  --b: 164px;
+  --s: 46px;
+  --r: 104px;
+  --b: 124px;
 }
 .gun.car #pad #tLoad {
-  --r: 200px;
-  --b: 100px;
+  --s: 42px;
+  --r: 160px;
+  --b: 121px;
 }
 .bomb:not(.c4) #pad #tAim,
 .c4 #pad #tLoad {
@@ -2954,7 +2958,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 .touch #start.off ~ #act {
   left: auto;
   right: calc(var(--sr) + 226px);
-  bottom: calc(var(--sb) + 84px + var(--up));
+  bottom: calc(var(--sb) + 121px + var(--up));
   transform: none;
   padding: 12px 18px;
   border-radius: 6px;
@@ -2962,8 +2966,9 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 }
 .touch.car #start.off ~ #act,
 .car .touch #start.off ~ #act {
-  bottom: calc(var(--sb) + 136px + var(--up));
-  right: calc(var(--sr) + 26px);
+  bottom: calc(var(--sb) + 169px + var(--up));
+  right: calc(var(--sr) + 18px);
+  padding: 8px 16px;
 }
 .touch #goal {
   top: calc(var(--st) + 92px);
