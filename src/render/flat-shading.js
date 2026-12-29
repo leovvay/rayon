@@ -36,7 +36,7 @@ if (FLAT) {
     `
 	vec3 sky = irradiance * RECIPROCAL_PI; float gl = 1. - material.roughness;
 	reflectedLight.indirectDiffuse += sky * material.diffuseColor;
-	if ( gl > .55 ) { float f = pow( 1. - saturate( dot( geometryNormal, geometryViewDir ) ), 3. ); reflectedLight.indirectSpecular += sky * mix( material.specularColor, vec3( 1. ), f * .6 ) * gl * 1.6; }
+	if ( gl > .55 ) { float f = pow( 1. - saturate( dot( geometryNormal, geometryViewDir ) ), 3. ); reflectedLight.indirectSpecular += sky * mix( material.specularColor * .7, vec3( 1. ), f * .3 ) * gl * 1.15; }
 	`,
   );
   cut('RE_IndirectSpecular_Physical', '');
