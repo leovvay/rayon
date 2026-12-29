@@ -60,14 +60,25 @@ export function makeLimbs({ loose, blood, audio, lite }) {
     if (!C) cuts.set(g, C = new Map());
     if (C.has(key)) return C.get(key);
     const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count, mine = new Uint8Array(n), out = [];
+    // вершин десятки тысяч: берём числа прямо из массивов
+    const A = si.array, W = sw.array, own = new Uint8Array(256), half = sw.normalized ? 127.5 : 0.5;
+    const plain = !si.isInterleavedBufferAttribute && !sw.isInterleavedBufferAttribute && si.itemSize === 4 &&
+      sw.itemSize === 4 && (!sw.normalized || W instanceof Uint8Array);
+    for (const b of S) own[b] = 1;
     for (let i = 0; i < n; i++) {
       let w = 0;
+      if (plain) {
+        const j = i * 4;
+        w = own[A[j]] * W[j] + own[A[j + 1]] * W[j + 1] + own[A[j + 2]] * W[j + 2] + own[A[j + 3]] * W[j + 3];
+        mine[i] = w > half ? 1 : 0;
+        continue;
+      }
       for (let k = 0; k < 4; k++) if (S.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       mine[i] = w > 0.5 ? 1 : 0;
     }
-    const ix = g.index, N = ix ? ix.count : n;
+    const ix = g.index, N = ix ? ix.count : n, X = ix?.array;
     for (let i = 0; i < N; i += 3) {
-      const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2;
+      const a = X ? X[i] : i, b = X ? X[i + 1] : i + 1, c = X ? X[i + 2] : i + 2;
       if (mine[a] && mine[b] && mine[c]) out.push(a, b, c);
     }
     let q = null;

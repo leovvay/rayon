@@ -1,3 +1,4 @@
+import { skinRay } from './skin-ray.js';
 import * as THREE from 'three';
 import { canvas, clamp, rng, tex } from '../core/utils.js';
 import { cfg } from '../ui/settings.js';
@@ -247,14 +248,15 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
     ray.set(d1.copy(at).addScaledVector(dir, -0.7), n1.copy(dir).normalize());
     ray.far = 1.6;
     // только одежда и тело: подпись над игроком луч не понимает и роняет кадр
-    const L = [];
+    const L = [], h = { distance: Infinity, point: V() };
     f.g.traverse((o) => {
-      if (o.isMesh && !o.userData.far && !o.userData.rag && !o.userData.skin && seen(o, f.g)) {
-        ray.intersectObject(o, false, L);
-      }
+      if (!o.isMesh || o.userData.far || o.userData.rag || o.userData.skin || !seen(o, f.g)) return;
+      if (o.isSkinnedMesh) h.distance = Math.min(h.distance, skinRay(o, ray.ray, ray.far));
+      else ray.intersectObject(o, false, L);
     });
-    const h = L.sort((a, b) => a.distance - b.distance).find((o) => o.face);
-    if (!h) return;
+    for (const q of L) if (q.face) h.distance = Math.min(h.distance, q.distance);
+    if (h.distance === Infinity) return;
+    ray.ray.at(h.distance, h.point);
     let to = f.body.scale.x > 0.01 ? f.body : f.g, best = 1e9;
     for (const b of [f.head, ...(f.arms || []), ...(f.el || []), ...(f.l || []), ...(f.kn || [])]) {
       if (!b || !seen(b, f.g)) continue;
