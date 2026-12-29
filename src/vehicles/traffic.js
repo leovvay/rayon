@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EXTRA } from '../core/config.js';
 import { clamp } from '../core/utils.js';
+import { adaptive, interval, tick } from '../npc/cadence.js';
 import { BUS, makeBus } from './bus.js';
 
 // Движение по большой улице: автобусы и троллейбусы по расписанию, легковые между ними.
@@ -178,6 +179,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
         c.off = c.lane;
         c.v = c.max * 0.6;
         c.stop = c.last = null;
+        c.cadence = c.plan = null;
         c.open = c.wait = 0;
         c.out = false;
       }
@@ -280,6 +282,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     f.hp = undefined;
     f.m = 0;
     f.go = null;
+    f.cadence = null;
     f.g.position.set(q.x, world.height(q.x, q.z, 1), q.z);
     f.c[2] = 0.24;
     life.suit(f);
@@ -358,8 +361,23 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       }
     }
   };
+  const passenger = (f, dt, t) => {
+    // У дверей и при испуге каждый шаг важен. Вдали пассажиры всё равно должны
+    // добраться до остановки, пока автобус идёт по расписанию.
+    const waiting = f.st === 'wait', active = f.mood || f.med || (waiting && all.some((c) => c.stop === f.halt));
+    const period = active ? 0 : interval(api, f.g.position);
+    const step = tick(f, waiting ? period : Math.min(period, 1), dt);
+    if (!step) return;
+    if (waiting && step > 0.1) {
+      const q = seatAt(f.halt, f.no2), p = f.g.position;
+      if (Math.hypot(q.x - p.x, q.z - p.z) <= 0.5) return mind(f, step, t);
+    }
+    // На пути домой и к остановке не перепрыгиваем через стенки и углы маршрута.
+    const count = Math.ceil(step / 0.1);
+    for (let i = 0; i < count && !f.gone; i++) mind(f, step / count, t);
+  };
   const crowd = people.map((o, i) => {
-    const f = life.extra(o, mind);
+    const f = life.extra(o, adaptive ? passenger : mind);
     f.no2 = i;
     f.pace = 1.15 + (i % 3) * 0.17;
     f.st = 'in';
@@ -447,6 +465,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       K: { name: 'за руль', seat: eye[1] - 1.76, back: eye[0] - 0.13, side: -eye[2], eye, max: 13, fast: 19 },
     };
     c.stop = null;
+    c.cadence = c.plan = null;
     c.out = false;
     c.idle = 0;
     return B;
@@ -523,6 +542,86 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
     }
   };
   let mid = null, midT = 0; // где по улице сейчас игрок
+  const gather = () => {
+    obstacles.length = 0;
+    if (api.live()) obstacles.push({ x: A.x, z: A.z, r: api.mine() ? 1.4 : 0.45, me: true, o: api.mine() });
+    for (const o of autos.cars) {
+      if (!o.flow && o.live && (o.tag || o.used) && o !== api.mine()) {
+        obstacles.push({ x: o.pos.x, z: o.pos.z, r: 1, o });
+      }
+    }
+    for (const c of all) {
+      if (!c.own || c.own === api.mine()) continue;
+      for (const u of [-4.6, 0, 4.6]) {
+        obstacles.push({ x: c.x + Math.sin(c.a) * u, z: c.z + Math.cos(c.a) * u, r: 1.4 });
+      }
+    }
+    for (const f of life.folk) {
+      if (!f.gone && !f.down && Math.abs(f.g.position.y) < 1.5) {
+        obstacles.push({ x: f.g.position.x, z: f.g.position.z, r: 0.3 });
+      }
+    }
+  };
+  // Обзор дороги можно делать реже. До неподвижной помехи вычитаем свой путь,
+  // до машины впереди каждый кадр берём её настоящий пробег, даже если она резко тормозит.
+  const survey = (c) => {
+    const h = c.o, plan = c.plan ??= {};
+    plan.s = c.s;
+    plan.lead = null;
+    plan.me = false;
+    plan.room = h?.flat.size ? 0 : 1e9;
+    let gap = 1e9;
+    for (const q of all) {
+      if (q === c || q.own || q.dir !== c.dir || Math.abs(q.off - c.off) > 2.4) continue;
+      const g = (q.s - c.s) * c.dir;
+      if (g > 0 && g + q.r < gap) {
+        gap = g + q.r;
+        plan.lead = q;
+      }
+    }
+    if (c.x !== undefined) {
+      const s = Math.sin(c.a), k = Math.cos(c.a), width = c.bus ? BUS.W : 0.9;
+      for (const q of obstacles) {
+        if (q.o === h) continue;
+        const dx = q.x - c.x, dz = q.z - c.z;
+        if (Math.abs(dx) > 34 + width + q.r || Math.abs(dz) > 34 + width + q.r) continue;
+        const u = dx * s + dz * k;
+        if (u > c.f - 0.5 && u < 34 && Math.abs(-dx * k + dz * s) < width + q.r) {
+          const g = u - c.f - q.r - 1.4;
+          if (g < plan.room) {
+            plan.room = g;
+            plan.me = q.me;
+          }
+        }
+      }
+    }
+    plan.halt = c.bus &&
+      halts.find((e) => e.dir === c.dir && e !== c.last && (e.s - c.s) * c.dir > -1 && (e.s - c.s) * c.dir < 60);
+  };
+  const due = (c, dt) => {
+    const h = c.o, plan = c.plan;
+    if (!plan || life.ride?.c === c || h?.flat.size || h?.live || c.inside) {
+      c.cadence = null;
+      return true;
+    }
+    const lead = plan.lead;
+    if (lead && (lead.own || lead.dir !== c.dir || lead.o?.flow === false || (lead.s - c.s) * c.dir <= 0)) return true;
+    let period = interval(api, c);
+    if (period === Infinity) {
+      // Дальняя машина должна вернуться, автобус — приехать по расписанию.
+      // Новый обзор по мере продвижения, в заторе проверяем, освободилась ли дорога.
+      if (Math.abs(c.s - plan.s) >= 12) return true;
+      if (plan.room < 34 || (lead && Math.abs(lead.s - c.s) < 45)) period = 1;
+    }
+    return tick(c, period, dt) !== 0;
+  };
+  const place = (c) => {
+    const q = at(c.s, c.dir, c.off);
+    c.x = q.x;
+    c.z = q.z;
+    c.a = q.a;
+    c.stale = false;
+  };
   const drive = (c, dt) => {
     if (c.own) {
       own(c, dt);
@@ -547,35 +646,20 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       leave(c);
       return false;
     }
-    // что впереди
-    let room = h?.flat.size ? 0 : 1e9, me = false; // с пробитым колесом тормозит
-    for (const q of all) {
-      if (q === c || q.own || q.dir !== c.dir || Math.abs(q.off - c.off) > 2.4) continue;
-      const g = (q.s - c.s) * c.dir;
-      if (g > 0) room = Math.min(room, g + q.r - c.f - GAP);
+    if (c.scan) {
+      if (c.stale) place(c);
+      survey(c);
     }
-    if (c.x !== undefined) {
-      const s = Math.sin(c.a), k = Math.cos(c.a), width = c.bus ? BUS.W : 0.9;
-      for (const q of obstacles) {
-        if (q.o === h) continue;
-        const dx = q.x - c.x, dz = q.z - c.z;
-        if (Math.abs(dx) > 34 + width + q.r || Math.abs(dz) > 34 + width + q.r) continue;
-        const u = dx * s + dz * k;
-        if (u > c.f - 0.5 && u < 34 && Math.abs(-dx * k + dz * s) < width + q.r) {
-          const g = u - c.f - q.r - 1.4;
-          if (g < room) {
-            room = g;
-            me = q.me;
-          }
-        }
-      }
-    }
+    const plan = c.plan, lead = plan.lead;
+    // Успел развернуться или переехать на другой конец улицы в этом же кадре.
+    const ahead = lead && lead.dir === c.dir && (lead.s - c.s) * c.dir > 0;
+    const gap = ahead ? (lead.s - c.s) * c.dir + lead.r - c.f - GAP : 1e9;
+    const blocked = plan.room - (c.s - plan.s) * c.dir, me = plan.me && blocked < gap;
+    let room = Math.min(gap, blocked);
     // остановка
     let off = c.lane;
     if (c.bus) {
-      const n = halts.find((e) =>
-        e.dir === c.dir && e !== c.last && (e.s - c.s) * c.dir > -1 && (e.s - c.s) * c.dir < 60
-      );
+      const n = plan.halt;
       if (n) {
         const g = (n.s - c.s) * c.dir;
         if (g < 34) off = Math.max(c.lane, Math.min(n.off - 3.8, 7.5));
@@ -603,6 +687,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
         if (shut && c.open <= 0) {
           c.last = c.stop;
           c.stop = null;
+          c.plan = c.cadence = null;
           c.out = false;
         }
       }
@@ -620,6 +705,7 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       c.dir *= -1;
       c.s = clamp(c.s, LO + 1, HI - 1);
       c.last = null;
+      c.plan = c.cadence = null;
     }
     // проехал мимо и укатил: снова выезжает с дальнего конца, поэтому улица не пустеет
     if (h && mid && (c.s - mid.s) * c.dir > 175 && (c.jump = (c.jump || 0) - dt) < 0) {
@@ -627,17 +713,21 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       const s = mid.s - c.dir * (165 + Math.random() * 25);
       if (s > LO + 5 && s < HI - 5 && !all.some((e) => e !== c && e.dir === c.dir && Math.abs(e.s - s) < 19)) {
         c.s = s;
+        c.plan = c.cadence = null;
         c.v = c.max * 0.8;
         c.off = c.lane;
       }
     }
-    const q = at(c.s, c.dir, c.off);
-    c.x = q.x;
-    c.z = q.z;
-    c.a = q.a;
+    // Вне отрисовки достаточно пробега. Запас до границы 330 м больше пути между обзорами.
+    // При остановке уточняем координаты дверей даже вдали: через них выйдут пассажиры.
+    if (!c.scan && c.plan && !c.stop && c.d > 345 && (c.x - api.cam.x) ** 2 + (c.z - api.cam.z) ** 2 > 345 ** 2) {
+      c.stale = true;
+      return true;
+    }
+    place(c);
     if (h) {
-      c.d = Math.hypot(q.x - api.cam.x, q.z - api.cam.z);
-      autos.glide(h, q.x, q.z, q.a, c.v, dt, c.d < 330);
+      c.d = Math.hypot(c.x - api.cam.x, c.z - api.cam.z);
+      autos.glide(h, c.x, c.z, c.a, c.v, dt, c.d < 330);
     } else {
       box4(c);
       paintBus(c, dt);
@@ -684,24 +774,12 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
         const q = project(A.x, A.z);
         mid = q.d < 170 ? q : null;
       }
-      obstacles.length = 0;
-      if (api.live()) obstacles.push({ x: A.x, z: A.z, r: api.mine() ? 1.4 : 0.45, me: true, o: api.mine() });
-      for (const o of autos.cars) {
-        if (!o.flow && o.live && (o.tag || o.used) && o !== api.mine()) {
-          obstacles.push({ x: o.pos.x, z: o.pos.z, r: 1, o });
-        }
-      }
+      let needObstacles = false;
       for (const c of all) {
-        if (!c.own || c.own === api.mine()) continue;
-        for (const u of [-4.6, 0, 4.6]) {
-          obstacles.push({ x: c.x + Math.sin(c.a) * u, z: c.z + Math.cos(c.a) * u, r: 1.4 });
-        }
+        c.scan = !c.own && (!adaptive || due(c, dt));
+        if (c.scan) needObstacles = true;
       }
-      for (const f of life.folk) {
-        if (!f.gone && !f.down && Math.abs(f.g.position.y) < 1.5) {
-          obstacles.push({ x: f.g.position.x, z: f.g.position.z, r: 0.3 });
-        }
-      }
+      if (needObstacles) gather();
       for (let i = all.length; i--;) if (!drive(all[i], dt)) all.splice(i, 1);
       riders(t, dt);
       const loud = all.filter((c) => c.d < 90 && !(c.own && !c.own.by)).sort((a, b) => a.d - b.d);
