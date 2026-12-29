@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cfg } from '../ui/settings.js';
+import { bake, meatMap, split } from './slicing.js';
 
 // Мачете отрубает руку или ногу: кусок улетает вместе с рукавом или штаниной, на теле остаётся культя.
 // Одежда сшита одной сеткой на все кости, поэтому кусок берёт из неё только свои треугольники, а позу запоминает.
@@ -10,16 +11,18 @@ const CUT = {
   arms: { r: 0.06, h: [0.06, 0.29, 0.06], hurt: 0.55 },
   kn: { r: 0.058, h: [0.07, 0.24, 0.09], hurt: 2 },
   l: { r: 0.088, h: [0.08, 0.44, 0.1], hurt: 2 },
+  body: { r: 0.15, h: [0.2, 0.39, 0.13], hurt: 9, up: 1, flat: 0.68 }, // пополам в поясе: сустав внизу куска
 };
+const joint = (f, k, i) => (k === 'body' ? f.body : f[k]?.[i]);
 const capG = new THREE.SphereGeometry(1, 12, 6, 0, 6.2832, 0, 1.45).scale(1, 0.4, 1),
   boneG = new THREE.CylinderGeometry(0.22, 0.26, 0.7, 8).translate(0, 0.32, 0),
-  meat = new THREE.MeshStandardMaterial({ color: '#5a0c0c', roughness: 0.35 }),
+  meat = new THREE.MeshStandardMaterial({ color: '#c9a0a0', roughness: 0.35, map: meatMap(), side: THREE.DoubleSide }),
   bone = new THREE.MeshStandardMaterial({ color: '#d8c9a8', roughness: 0.7 });
-const stump = (r, up) => {
+const stump = (r, up, flat = 1) => {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(capG, meat), new THREE.Mesh(boneG, bone));
-  g.scale.set(r, up ? r : -r, r);
-  g.traverse((o) => (o.userData.live = o.userData.far = true));
+  g.scale.set(r, up ? r : -r, r * flat);
+  g.traverse((o) => (o.userData.live = o.userData.far = o.userData.cap = true));
   return g;
 };
 // расстояние от луча a + v·t до отрезка p…q и где именно
@@ -34,14 +37,23 @@ const gap = (a, v, p, q) => {
 
 export function makeLimbs({ loose, blood, audio, lite }) {
   const list = [],
-    MAX = lite ? 6 : 16,
+    MAX = lite ? 8 : 24,
+    BITS = lite ? 16 : 44,
     cuts = new WeakMap(),
     at = V(),
     d0 = V(),
     a0 = V(),
     b0 = V(),
     m = new THREE.Matrix4();
-  const has = (f, k, i) => f[k]?.[i] && f[k][i].scale.x > 0.01;
+  const whole = (f) => !f.body || f.body.scale.x > 0.01, // верхняя половина на месте
+    has = (f, k, i) => joint(f, k, i)?.scale.x > 0.01 && (k === 'l' || k === 'kn' || whole(f));
+  const bits = []; // куски мяса на земле: их можно рубить дальше
+  const flesh = (b) => {
+    b.meat = true;
+    bits.push(b);
+    if (bits.length > BITS) loose.kill(bits.shift());
+    return b;
+  };
   // треугольники, которые держатся на костях куска
   const slice = (g, S, key) => {
     let C = cuts.get(g);
@@ -67,7 +79,7 @@ export function makeLimbs({ loose, blood, audio, lite }) {
     C.set(key, q);
     return q;
   };
-  const piece = (f, joint, box, c) => {
+  const piece = (joint, box, c) => {
     const own = new Set();
     joint.traverse((o) => own.add(o));
     joint.updateWorldMatrix(true, true);
@@ -89,7 +101,7 @@ export function makeLimbs({ loose, blood, audio, lite }) {
     top.updateWorldMatrix(true, true);
     // дальняя фигура прячет ближнюю целиком, но сами куски одежды при этом включены
     top.traverse((o) => {
-      if (!o.isMesh || !o.visible || o.userData.far || !o.material.color) return;
+      if (!o.isMesh || !o.visible || (o.userData.far && !o.userData.cap) || !o.material.color) return;
       if (o.isSkinnedMesh) {
         const B = o.skeleton.bones, S = new Set(B.map((b, i) => (own.has(b) ? i : -1)).filter((i) => i >= 0));
         if (!S.size) return;
@@ -125,7 +137,7 @@ export function makeLimbs({ loose, blood, audio, lite }) {
     if (o.f.maim) o.f.maim--;
   };
   const fit = (o) => {
-    const j = o.f[o.k][o.i];
+    const j = joint(o.f, o.k, o.i);
     if (j !== o.joint) { // человек сменил фигуру: старой вернуть, новой отрубить
       o.joint.scale.setScalar(1);
       o.joint = j;
@@ -133,7 +145,7 @@ export function makeLimbs({ loose, blood, audio, lite }) {
     j.scale.setScalar(GONE);
     if (o.cap.parent !== j.parent) j.parent.add(o.cap);
     o.cap.position.copy(j.position);
-    o.cap.position.y += CUT[o.k].r * 0.25;
+    o.cap.position.y += CUT[o.k].up ? 0.015 : CUT[o.k].r * 0.25;
   };
   return {
     list,
@@ -156,39 +168,55 @@ export function makeLimbs({ loose, blood, audio, lite }) {
           see(b0, a0, k2, i, 1);
         }
       }
-      if (f.head && f.head.scale.x > 0.01) {
+      if (f.body && whole(f)) {
+        a0.set(0, 0.06, 0).applyMatrix4(f.body.matrixWorld);
+        b0.set(0, 0.4, 0).applyMatrix4(f.body.matrixWorld);
+        see(a0, b0, 'body', 0, 0.62);
+      }
+      if (f.head && f.head.scale.x > 0.01 && whole(f)) {
         f.head.getWorldPosition(a0);
         b0.set(0, 0.2, 0).applyMatrix4(f.head.matrixWorld);
         see(a0, b0, 'head', 0, 0.75);
       }
       return b;
     },
-    off(f, k, i, dir) {
+    // pow: во сколько раз сильнее обычного отбрасывает (взрыв)
+    off(f, k, i, dir, pow = 1) {
       if (!(cfg.gore > 0) || f.o?.safe || f.o?.kid || !has(f, k, i)) return false;
-      const q = CUT[k], j = f[k][i];
+      const q = CUT[k], j = joint(f, k, i), up = q.up ? 1 : -1;
       j.updateWorldMatrix(true, true);
-      const c = V(0, -q.h[1], 0).applyMatrix4(j.matrixWorld), ball = piece(f, j, q.h, c);
+      const c = V(0, up * q.h[1], 0).applyMatrix4(j.matrixWorld), ball = piece(j, q.h, c);
       if (!ball.children.length) return false;
-      const cap = stump(q.r * 0.96, true);
-      cap.position.y = q.h[1] - q.r * 0.2;
+      const cap = stump(q.r * 0.96, !q.up, q.flat);
+      cap.position.y = -up * (q.h[1] - q.r * 0.2);
       ball.add(cap);
-      const b = loose.add(ball, { h: q.h, m: 0.4, e: 0.2, mu: 0.75, snd: 'flesh', ttl: 75 }),
+      const big = k === 'body', M = big ? 1.6 : 0.4;
+      const b = flesh(loose.add(ball, { h: q.h, m: M, e: 0.2, mu: 0.75, snd: 'flesh', ttl: 120 })),
         l = Math.hypot(dir.x, dir.z) || 1,
-        s = 0.55 + Math.random() * 0.4;
+        s = (0.55 + Math.random() * 0.4) * pow * (big ? 2 : 1);
       loose.push(
         b,
         at.set(0, q.h[1] * 0.7, 0).applyQuaternion(ball.quaternion).add(c).clone(),
         ((dir.x + (dir.z * (i ? 1 : -1)) / 2) / l) * s,
-        0.75 + Math.random() * 0.35,
+        (0.75 + Math.random() * 0.35) * (big ? 1.4 : 1) * Math.sqrt(pow),
         ((dir.z - (dir.x * (i ? 1 : -1)) / 2) / l) * s,
       );
+      // что было отрублено раньше выше по телу, уходит вместе с половиной
+      if (big) {
+        for (let n = list.length - 1; n >= 0; n--) {
+          const o = list[n];
+          if (o.f !== f || (o.k !== 'el' && o.k !== 'arms')) continue;
+          o.cap.removeFromParent();
+          list.splice(n, 1);
+        }
+      }
       // отрубили плечо, где раньше отрубили кисть: старая культя уходит вместе с куском
       const deep = { arms: 'el', l: 'kn' }[k], old = list.findIndex((o) => o.f === f && o.i === i && o.k === deep);
       if (old >= 0) {
         drop(list[old]);
         list.splice(old, 1);
       }
-      const o = { f, k, i, joint: j, cap: stump(q.r, false), t: 0, sp: 0, b, dead: !!f.dead };
+      const o = { f, k, i, joint: j, cap: stump(q.r, !!q.up, q.flat), t: 0, sp: 0, b, dead: !!f.dead };
       f.maim = (f.maim || 0) + 1;
       fit(o);
       list.push(o);
@@ -196,7 +224,67 @@ export function makeLimbs({ loose, blood, audio, lite }) {
       audio.hit('chop', c);
       return q.hurt;
     },
+    // кусок под лезвием: ближайший на луче
+    bit(eye, dir, far) {
+      let best = null;
+      const v = d0.copy(dir).normalize();
+      for (const b of bits) {
+        if (b.gone || b.p.distanceTo(eye) > far + 0.5) continue;
+        const Q = b.q.clone().invert(), a = a0.copy(eye).sub(b.p).applyQuaternion(Q), w = b0.copy(v).applyQuaternion(Q);
+        let t0 = 0, t1 = far;
+        for (const [p, u, h] of [[a.x, w.x, b.h[0]], [a.y, w.y, b.h[1]], [a.z, w.z, b.h[2]]]) {
+          const H = h + 0.05;
+          if (Math.abs(u) < 1e-5) {
+            if (Math.abs(p) > H) t1 = -1;
+            continue;
+          }
+          const A = (-H - p) / u, B = (H - p) / u;
+          t0 = Math.max(t0, Math.min(A, B));
+          t1 = Math.min(t1, Math.max(A, B));
+        }
+        if (t0 <= t1 && t0 < (best?.t ?? 1e9)) best = { t: t0, b, at: V().copy(eye).addScaledVector(v, (t0 + t1) / 2) };
+      }
+      return best;
+    },
+    // перерубить кусок поперёк. Слишком мелкий уже не делится
+    chop({ b, at: p }, dir) {
+      const o = b.o;
+      o.updateMatrixWorld(true);
+      const ax = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)][b.h.indexOf(Math.max(...b.h))].applyQuaternion(b.q),
+        n = ax.addScaledVector(dir, -ax.dot(dir));
+      if (n.length() < 0.35) n.set(-dir.z, 0, dir.x);
+      n.normalize().add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.5))
+        .normalize();
+      const Q = b.q.clone().invert(),
+        halves = split(bake(o), n.clone().applyQuaternion(Q), p.clone().sub(o.position).applyQuaternion(Q), meat, bone);
+      audio.hit('chop', b.p);
+      if (!halves) {
+        loose.push(b, p.clone(), dir.x * 0.3 * b.m, 0.6 * b.m, dir.z * 0.3 * b.m);
+        return false;
+      }
+      const vol = halves.map((q) => q.h[0] * q.h[1] * q.h[2]), sum = vol[0] + vol[1];
+      halves.forEach((q, i) => {
+        q.o.quaternion.copy(b.q);
+        q.o.position.copy(q.c).applyQuaternion(b.q).add(o.position);
+        const e = flesh(
+          loose.add(q.o, { h: q.h, m: Math.max(0.12, b.m * vol[i] / sum), e: 0.15, mu: 0.8, snd: 'flesh', ttl: 120 }),
+        );
+        e.own = q.own;
+        e.v.copy(b.v);
+        const s = (i ? -1 : 1) * (0.55 + Math.random() * 0.5) * e.m;
+        loose.push(e, e.p.clone().add(V(0, 0.03, 0)), n.x * s, (0.7 + Math.random() * 0.5) * e.m, n.z * s);
+      });
+      loose.kill(b);
+      return true;
+    },
+    bits,
+    flesh,
     update(dt) {
+      for (let n = bits.length - 1; n >= 0; n--) {
+        if (!bits[n].gone) continue;
+        bits[n].own?.forEach((g) => g.dispose());
+        bits.splice(n, 1);
+      }
       for (let n = list.length - 1; n >= 0; n--) {
         const o = list[n];
         o.dead ||= !!o.f.dead;

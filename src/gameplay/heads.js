@@ -5,7 +5,7 @@ import { cfg } from '../ui/settings.js';
 // Работает только на убитых взрослых и только если кровь включена в настройках.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), GONE = 0.0001;
 
-export function makeHeads({ loose, blood, audio, lite }) {
+export function makeHeads({ loose, blood, audio, lite, flesh = (b) => b }) {
   const list = [], MAX = lite ? 5 : 12, at = V(), d0 = V(), c0 = V(), box = new THREE.Box3();
   const meat = new THREE.MeshStandardMaterial({ color: '#5a0c0c', roughness: 0.35 }),
     bone = new THREE.MeshStandardMaterial({ color: '#d8c9a8', roughness: 0.7 }),
@@ -40,8 +40,8 @@ export function makeHeads({ loose, blood, audio, lite }) {
   return {
     list,
     // f: у кого есть head; still(): лежит ли он ещё мёртвым
-    off(f, dir, still = () => !!f.dead) {
-      if (!(cfg.gore > 0) || f.cut || f.o?.safe || f.o?.kid || !f.head) return false;
+    off(f, dir, still = () => !!f.dead, pow = 1) {
+      if (!(cfg.gore > 0) || f.cut || f.o?.safe || f.o?.kid || !f.head || f.body?.scale.x < 0.01) return false;
       const h = f.head;
       h.updateWorldMatrix(true, true);
       const ball = new THREE.Group(), copy = h.clone(true);
@@ -69,16 +69,16 @@ export function makeHeads({ loose, blood, audio, lite }) {
         m.matrixAutoUpdate = true;
         if (m.isMesh) m.frustumCulled = true;
       });
-      const b = loose.add(ball, {
+      const b = flesh(loose.add(ball, {
         h: [0.09, 0.105, 0.1],
         m: 0.3,
         round: true,
         e: 0.34,
         mu: 0.7,
         snd: 'flesh',
-        ttl: 75,
-      });
-      const l = Math.hypot(dir.x, dir.z) || 1, k = 0.5 + Math.random() * 0.35;
+        ttl: 120,
+      }));
+      const l = Math.hypot(dir.x, dir.z) || 1, k = (0.5 + Math.random() * 0.35) * pow;
       d0.copy(dir).setY(0).divideScalar(l);
       loose.push(
         b,

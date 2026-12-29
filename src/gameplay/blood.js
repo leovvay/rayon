@@ -73,6 +73,70 @@ function paint(r) {
   return tex(c, { repeat: false });
 }
 
+// раны на теле: пуля, разрез, ожог с копотью, брызги. Клетки 2×2
+export const SHOT = 0;
+export const GASH = 1;
+export const BURN = 2;
+export const SPLAT = 3;
+function sores(r) {
+  const C = 128, [c, g] = canvas(C * 2);
+  const cell = (i, f) => {
+    g.save();
+    g.beginPath();
+    g.rect((i % 2) * C + 1, (i >> 1) * C + 1, C - 2, C - 2);
+    g.clip();
+    g.translate((i % 2) * C + C / 2, (i >> 1) * C + C / 2);
+    f();
+    g.restore();
+  };
+  const red = (a, k = 1) => `rgba(${(78 + r() * 34) * k | 0},${3 + r() * 5 | 0},${4 + r() * 4 | 0},${a})`;
+  const blob = (x, y, rx, ry, col, w = 0.3) => {
+    g.fillStyle = col;
+    g.beginPath();
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * 6.2832, l = 1 + (r() - 0.5) * w;
+      g.lineTo(x + Math.cos(a) * rx * l, y + Math.sin(a) * ry * l);
+    }
+    g.fill();
+  };
+  const drops = (n, R) => {
+    for (let i = 0; i < n; i++) {
+      const a = r() * 6.28, l = R * r.range(0.6, 1.25), s = r.range(1, 4);
+      blob(Math.cos(a) * l, Math.sin(a) * l, s, s, red(0.9));
+    }
+  };
+  cell(SHOT, () => {
+    blob(0, 4, 33, 38, red(0.75), 0.35);
+    blob(0, 2, 22, 25, red(0.92), 0.3);
+    drops(16, 42);
+    blob(0, 0, 10, 10, 'rgba(150,40,34,1)', 0.35);
+    blob(0, 0, 6.5, 6.5, 'rgba(8,2,2,1)', 0.25);
+  });
+  cell(GASH, () => {
+    blob(0, 6, 55, 24, red(0.72), 0.4);
+    drops(18, 46);
+    blob(0, 0, 52, 9, 'rgba(168,58,48,1)', 0.25);
+    blob(0, 0, 47, 5.5, 'rgba(52,4,5,1)', 0.3);
+    for (let i = 0; i < 6; i++) blob(r.range(-36, 36), r.range(-1, 2), 4, 1.4, 'rgba(206,164,132,.85)');
+  });
+  cell(BURN, () => {
+    for (let i = 0; i < 90; i++) {
+      const a = r() * 6.28, l = r() ** 0.7 * 44, R = r.range(5, 16), x = Math.cos(a) * l, y = Math.sin(a) * l;
+      const f = g.createRadialGradient(x, y, 0, x, y, R);
+      f.addColorStop(0, 'rgba(13,10,9,.34)');
+      f.addColorStop(1, 'rgba(13,10,9,0)');
+      g.fillStyle = f;
+      g.fillRect(x - R, y - R, R * 2, R * 2);
+    }
+    for (let i = 0; i < 9; i++) blob(r.range(-24, 24), r.range(-24, 24), r.range(3, 9), r.range(2, 6), red(0.85), 0.6);
+  });
+  cell(SPLAT, () => {
+    blob(0, 0, 26, 30, red(0.85), 0.5);
+    drops(34, 38);
+  });
+  return tex(c, { repeat: false });
+}
+
 export function makeBlood({ scene, world, relief, fx, cast, lite }) {
   const r = rng(4177), map = paint(r), N = lite ? 90 : 260, on = () => cfg.gore > 0;
   const geo = new THREE.PlaneGeometry(1, 1),
@@ -157,32 +221,41 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
   }
 
   // пятна на одежде: лоскут чуть изогнут по телу и висит на ближайшей кости
-  const rag = new THREE.PlaneGeometry(1, 1, 5, 5),
+  const rag = [0, 1, 2, 3].map((k) => {
+      const q = new THREE.PlaneGeometry(1, 1, 5, 5), P = q.attributes.position, U = q.attributes.uv;
+      for (let i = 0; i < P.count; i++) {
+        P.setZ(i, -0.42 * (P.getX(i) ** 2 + P.getY(i) ** 2));
+        U.setXY(i, (k % 2 + 0.01 + U.getX(i) * 0.98) / 2, 1 - ((k >> 1) + 1 - 0.01 - U.getY(i) * 0.98) / 2);
+      }
+      q.computeVertexNormals();
+      return q;
+    }),
     rags = [],
-    RN = lite ? 16 : 44,
-    ragM = wet({ roughness: 0.6, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
+    RN = lite ? 26 : 110,
+    ragM = wet({ map: sores(rng(611)), roughness: 0.5, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
     ray = new THREE.Raycaster();
-  {
-    const P = rag.attributes.position, U = rag.attributes.uv;
-    for (let i = 0; i < P.count; i++) {
-      P.setZ(i, -0.42 * (P.getX(i) ** 2 + P.getY(i) ** 2));
-      U.setXY(i, 0.1 + U.getX(i) * 0.3, 0.6 + U.getY(i) * 0.3);
-    }
-    rag.computeVertexNormals();
-  }
   const seen = (o, top) => {
-    for (; o && o !== top; o = o.parent) if (!o.visible) return false;
+    for (; o && o !== top; o = o.parent) {
+      if (o.scale.x < 0.01) return false; // отрублено
+      // издалека вместо фигуры стоит лёгкая копия: раны всё равно вешаем на настоящую
+      if (!o.visible && !o.parent?.children.some((q) => q.userData.far && q.visible)) return false;
+    }
     return true;
   };
-  function stain(f, at, dir, size) {
-    if (!f?.g || !f.body || (lite && rags.length > 0 && r() < 0.35)) return;
+  function stain(f, at, dir, size, k = SHOT) {
+    if (!f?.g || !f.body || (lite && rags.length > 0 && r() < 0.25)) return;
     ray.set(d1.copy(at).addScaledVector(dir, -0.7), n1.copy(dir).normalize());
     ray.far = 1.6;
-    const h = ray.intersectObject(f.g, true).find((o) =>
-      o.object.isMesh && o.object.geometry !== rag && seen(o.object, f.g)
-    );
-    if (!h?.face) return;
-    let to = f.body, best = 1e9;
+    // только одежда и тело: подпись над игроком луч не понимает и роняет кадр
+    const L = [];
+    f.g.traverse((o) => {
+      if (o.isMesh && !o.userData.far && !o.userData.rag && !o.userData.skin && seen(o, f.g)) {
+        ray.intersectObject(o, false, L);
+      }
+    });
+    const h = L.sort((a, b) => a.distance - b.distance).find((o) => o.face);
+    if (!h) return;
+    let to = f.body.scale.x > 0.01 ? f.body : f.g, best = 1e9;
     for (const b of [f.head, ...(f.arms || []), ...(f.el || []), ...(f.l || []), ...(f.kn || [])]) {
       if (!b || !seen(b, f.g)) continue;
       b.getWorldPosition(u1);
@@ -192,12 +265,16 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
         to = b;
       }
     }
-    const e = new THREE.Mesh(rag, ragM);
+    if (to === f.g) return; // держаться уже не на чем
+    const e = new THREE.Mesh(rag[k], ragM);
+    e.userData.rag = true;
     e.userData.live = true;
     e.renderOrder = 3;
     const n = n1.clone().negate(); // к стрелявшему: грань сетки на складках скачет
     e.position.copy(h.point).addScaledVector(n, 0.006);
-    e.quaternion.setFromUnitVectors(Z, n).multiply(q2.setFromAxisAngle(Z, r() * 6.283));
+    e.quaternion.setFromUnitVectors(Z, n).multiply(
+      q2.setFromAxisAngle(Z, k === SHOT ? r.range(-0.5, 0.5) : r() * 6.283),
+    );
     e.scale.setScalar(size);
     to.updateWorldMatrix(true, false);
     e.matrix.compose(e.position, e.quaternion, e.scale).premultiply(m.copy(to.matrixWorld).invert());
@@ -211,7 +288,7 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
   let tick = 0, look = -1;
   const blood = {
     // попали: k сила (1 пуля, 0.4 кулак), wall: летит ли веер назад
-    hit(at, dir, k = 1, { f = null, wall = true, size = 1 } = {}) {
+    hit(at, dir, k = 1, { f = null, wall = true, size = 1, sore = k < 0.5 ? SPLAT : SHOT } = {}) {
       if (!on()) return;
       const M = cfg.gore > 1 ? 1.7 : 1, l = Math.hypot(dir.x, dir.z) || 1, dx = dir.x / l, dz = dir.z / l;
       fx.burst(at, Math.round((5 + 9 * k) * M), {
@@ -265,8 +342,9 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
           });
         }
       }
-      if (f) stain(f, at, dir, r.range(0.2, 0.29) * (0.7 + 0.3 * k) * M ** 0.4);
+      if (f) stain(f, at, dir, r.range(0.2, 0.29) * (0.7 + 0.3 * Math.min(k, 1.6)) * M ** 0.4, sore);
     },
+    stain: (...a) => on() && stain(...a),
     // толчок из раны вдоль d
     spurt(at, d, k = 1) {
       if (!on()) return;
@@ -323,7 +401,7 @@ export function makeBlood({ scene, world, relief, fx, cast, lite }) {
       for (let i = rags.length - 1; i >= 0; i--) {
         const o = rags[i];
         o.t += 0.45;
-        if (o.t < 150 && !(o.hp && o.f.hp === undefined)) continue;
+        if (o.t < (o.f.dead ? 1200 : 150) && !(o.hp && o.f.hp === undefined)) continue;
         o.e.removeFromParent();
         rags.splice(i, 1);
       }

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { rigid } from '../world/terrain.js';
 import { canvas, clamp, rng, tex } from '../core/utils.js';
 import { makeBlood } from './blood.js';
+import { HOLE, makeScars, STEEL } from './scars.js';
 import { GEO, GUN, gunMaterial, HURT, part } from './arsenal.js';
 
 // Стволы в деле. Пуля летит сразу до первого препятствия: стены, деревья, машины, люди, земля.
@@ -34,17 +35,6 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     g.beginPath();
     g.arc(64, 64, 26, 0, 7);
     g.fill();
-    return tex(c, { repeat: false });
-  })();
-  const holeT = (() => {
-    const [c, g] = canvas(64), q = g.createRadialGradient(32, 32, 0, 32, 32, 30);
-    q.addColorStop(0, 'rgba(5,5,5,1)');
-    q.addColorStop(0.2, 'rgba(12,11,10,.95)');
-    q.addColorStop(0.3, 'rgba(150,144,134,.75)');
-    q.addColorStop(0.55, 'rgba(120,115,106,.3)');
-    q.addColorStop(1, 'rgba(110,105,96,0)');
-    g.fillStyle = q;
-    g.fillRect(0, 0, 64, 64);
     return tex(c, { repeat: false });
   })();
   const pool = (n, make) => {
@@ -96,24 +86,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
           }),
         ),
     );
-  const pg = new THREE.PlaneGeometry(1, 1),
-    flat = (map) =>
-      new THREE.MeshBasicMaterial({
-        map,
-        transparent: true,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -4,
-      }),
-    holeM = flat(holeT),
-    HN = 70,
-    holes = new THREE.InstancedMesh(pg, holeM, HN),
-    hole = rigid(new THREE.Object3D());
-  let holeI = 0;
-  holes.count = 0;
-  holes.frustumCulled = false;
-  holes.userData.live = true;
-  scene.add(holes);
+  const scars = makeScars({ scene, autos, lite: api.lite });
   const Z = V(0, 0, 1), d1 = V(), a1 = V(), ray = new THREE.Raycaster();
   function streak(from, dir, len) {
     if (len < 2) return;
@@ -258,13 +231,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
   }
   const mark = (h) => {
     if (h.kind !== 'wall' && h.kind !== 'floor') return;
-    hole.position.copy(h.at).addScaledVector(h.n, 0.006);
-    hole.quaternion.setFromUnitVectors(Z, h.n);
-    hole.scale.setScalar(r.range(0.07, 0.11));
-    hole.updateMatrix();
-    holes.setMatrixAt(holeI++ % HN, hole.matrix);
-    holes.instanceMatrix.needsUpdate = true;
-    holes.count = Math.min(HN, holeI);
+    scars.mark(HOLE, h.at, h.n, r.range(0.09, 0.15));
   };
   function splash(h, dir) {
     if (api.glass?.(h)) return;
@@ -296,6 +263,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
         kick: 2,
         size: 0.007,
       });
+      scars.car(h.o, STEEL, h.at, dir, r.range(0.085, 0.12));
       audio.hit('steel', h.at);
     } else if (h.kind === 'man' || h.kind === 'rider' || h.kind === 'beast' || h.kind === 'bird') {
       blood.hit(h.at, dir, h.part === 'head' ? 1.5 : 1, {
@@ -480,6 +448,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     flash,
     splash,
     blood,
+    scars,
     wound,
     drop,
     items,

@@ -440,11 +440,13 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
   // ударная волна: люди, игрок, машины, предметы, стёкла
   function blast(c, R, k, mine, not = null) {
     api.trees?.(c, R);
+    api.scar?.(c, R);
     for (const f of life.folk) {
       const p = f.g.position, dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz) || 1;
       if (d < R * 0.85 && Math.abs(p.y - c.y) < 3) {
         const F = (11 * k * (1 - d / R)) / d;
         life.knock(f, dx * F, dz * F, 'boom');
+        if (d < R * 0.55) hands.tear?.(f, dx / d, dz / d, k * (1 - d / (R * 0.55)) ** 0.7);
       }
     }
     life.crowd(c.x, c.z, c.y, 'boom', 32);
@@ -453,7 +455,9 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     const dx = api.p.x - c.x, dz = api.p.z - c.z, d = Math.hypot(dx, dz) || 0.3;
     api.shake(clamp(2.2 - d * 0.045, 0, 2));
     if (d < R * 0.8 && Math.abs(api.p.y - c.y) < 4 && not !== life.ride) {
-      api.floor((dx / d) * 10 * (1 - d / R), (dz / d) * 10 * (1 - d / R), 'накрыло взрывом');
+      // рядом с эпицентром отрывает руку или ногу, пока лежишь
+      const m = d < R * 0.4 ? 2 + Math.floor(r() * 8) : 0;
+      api.floor((dx / d) * 10 * (1 - d / R), (dz / d) * 10 * (1 - d / R), 'накрыло взрывом', m);
     }
     loose.blast(V(c.x, c.y - 0.4, c.z), R * 1.1, 7 * k);
     for (const e of autos.cars) {
@@ -472,6 +476,7 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
         nu = clamp(u, e.S.r, e.S.f),
         nw = clamp(w, -e.S.W, e.S.W),
         ll = Math.hypot(u - nu, w - nw) || 1;
+      autos.char(e, 0.45 * f * f);
       autos.dent(e, nu, 0.7, nw, -(u - nu) / ll, -(w - nw) / ll, 0.8, 0.2 * f);
       setTimeout(() => hurt(e, 46 * f * f * k + 4, mine), 300 + r() * 500);
     }

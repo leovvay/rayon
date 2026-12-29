@@ -8,6 +8,9 @@ import { ARMS, CHOP, GUN, HURT, part, shoots } from './arsenal.js';
 import { makeCharges } from './charges.js';
 import { makeHeads } from './heads.js';
 import { makeLimbs } from './limbs.js';
+import { BURN, GASH } from './blood.js';
+import { cfg } from '../ui/settings.js';
+import { SLASH } from './scars.js';
 import { CAN, makeGraffiti, paintModel, paints } from './graffiti.js';
 
 // Руки: кулак, бутылки, спички. Всё, что летит, считается честно: стены, потолок, машины, люди.
@@ -39,6 +42,7 @@ const bottleGeo = () =>
 const COL = ['#3f6b3a', '#6b3d18', '#5d7f86', '#6b3d18'];
 
 export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops, api, places }) {
+  const tears = []; // что оторвёт взрывом в ближайшие кадры
   let heads = null, limbs = null; // отлетевшие головы, руки и ноги
   const headless = (q) => {
     const f = q.o.slump?.find((s) => s.k === q.k);
@@ -883,6 +887,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (d < 2.7 && Math.abs(p.y - at.y) < 1.8) {
         const k = (5.2 * (1 - d / 3.4)) / (d || 1);
         life.knock(f, dx * k, dz * k, 'boom');
+        if (d < 1.8) hands.tear(f, dx / (d || 1), dz / (d || 1), 0.75 * (1 - d / 1.9));
       }
     }
     life.crowd(at.x, at.z, at.y, 'boom', 16);
@@ -944,11 +949,12 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   const chopAt = (q) => {
     if (!q) return 0;
     if (q.k === 'head') return 1;
+    if (q.k === 'body') return 4 + (Math.random() < 0.5 ? 1 : 0);
     const k = q.k === 'arms' && q.s > 0.55 ? 'el' : q.k === 'l' && q.s > 0.4 ? 'kn' : q.k;
     return 2 + PARTS.indexOf(k) * 2 + q.i;
   };
   // мачете: куда смотришь, то и отлетает
-  const d1 = V();
+  const d1 = V(), a1 = V();
   const hack = (f) => {
     const q = limbs?.aim(f, eye, dir);
     if (!q) return false;
@@ -957,6 +963,24 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     if (part === 'arms' && q.s > 0.55) part = 'el';
     if (part === 'l' && q.s > 0.4) part = 'kn';
     d1.set(dir.x / l, 0, dir.z / l);
+    // корпус: первый удар режет, по лежащему второй в то же место рубит пополам
+    if (part === 'body') {
+      if (!(cfg.gore > 0) || f.o.kid) return false;
+      const n = f.down ? (f.down.cleft = (f.down.cleft || 0) + 1) : 0;
+      a1.copy(eye).addScaledVector(dir, q.t);
+      if (was && n > 1 && limbs.off(f, 'body', 0, d1)) {
+        guns.blood.hit(a1, d1, 2, { wall: true });
+        guns.blood.pool(f, 0.3, 1.2);
+      } else {
+        guns.blood.hit(a1, dir, 1.4, { f, wall: true, sore: GASH });
+        audio.hit('chop', a1);
+        guns.wound(f, 26, d1, 'body', true, 0.3);
+      }
+      hitMark(!was && !!f.dead);
+      api.crime?.('knife', p, f);
+      api.shake(0.5);
+      return true;
+    }
     f.head.getWorldPosition(tmp);
     if (part === 'head') {
       if (!was) guns.wound(f, 400, d1, 'head', true, 0.5);
@@ -967,7 +991,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       f[part][side].getWorldPosition(tmp);
       const hurt = limbs.off(f, part, side, d1);
       if (!hurt) return false;
-      guns.blood.hit(tmp, d1, 1.6, { f, wall: true });
+      guns.blood.hit(tmp, d1, 1.6, { f, wall: true, sore: GASH });
       if (!was) {
         // без ноги не ходят, вооружённый без руки не воюет, без двух рук тоже не жилец
         guns.wound(f, f.o.gear || f.maim > 1 || hurt > 1 ? 400 : 40 * hurt, d1, 'body', true, 0.2);
@@ -983,6 +1007,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     api.shake(0.5);
     return true;
   };
+  const tilt = () => (r() < 0.5 ? -1 : 1) * r.range(0.35, 1.1); // наклон зарубки
   let pend = null, props = null; // props: лавки и заборы, которые можно разнести
   function strike() {
     eye.copy(api.eye());
@@ -1000,7 +1025,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (bt) audio.hit('bat', tmp);
       api.shake(0.55);
       hitMark();
-      guns.blood.hit(tmp, dir, kn || bt ? 1 : 0.35, { wall: kn || bt });
+      guns.blood.hit(tmp, dir, kn || bt ? 1 : 0.35, { f: o.hero.rig, wall: kn || bt, ...(kn ? { sore: GASH } : {}) });
       return;
     }
     const an = api.zoo?.()?.near(eye, dir, bt || ch ? 2.1 : 1.75);
@@ -1028,6 +1053,15 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         if (!best || w < best.d) best = { d: w, f };
       }
     }
+    if (ch && limbs) {
+      const m = limbs.bit(eye, dir, 2.4), q = m && best && !best.f.sit && limbs.aim(best.f, eye, dir);
+      if (m && (!q || q.d > 0.2 || q.t > m.t + 0.1)) {
+        limbs.chop(m, dir);
+        guns.blood.hit(m.at, dir, 0.9, { wall: false });
+        api.shake(0.4);
+        return;
+      }
+    }
     if (best) {
       const f = best.f, p = f.g.position;
       if (f.sit) {
@@ -1048,7 +1082,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         api.shake(kn ? 0.35 : 0.6);
         f.head.getWorldPosition(tmp);
         if (kn) tmp.y -= 0.42;
-        guns.blood.hit(tmp, dir, kn || bt ? 1 : 0.35, { f, wall: kn || bt });
+        guns.blood.hit(tmp, dir, kn || bt ? 1 : 0.35, { f, wall: kn || bt, ...(kn ? { sore: GASH } : {}) });
         if (r() < 0.3) {
           fx.burst(tmp, 1, {
             color: '#efe9d8',
@@ -1070,6 +1104,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     if (c) {
       if (kn) {
         audio.hit('steel', c.at);
+        if (!c.glass) guns.scars.car(c.o, SLASH, c.at, dir, ch ? 0.42 : 0.2, tilt());
         fx.burst(c.at, 7, {
           color: '#ffd9a0',
           spread: [0.02, 0.02, 0.02],
@@ -1100,6 +1135,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     const h = trace(eye, tmp.copy(eye).addScaledVector(dir, 1.35).clone());
     if (h) {
       audio.hit(kn ? 'steel' : 'punch', h.at);
+      if (kn) guns.scars.mark(SLASH, h.at, h.n, ch ? 0.44 : 0.18, tilt());
       api.shake(0.35);
       fx.burst(h.at, 7, {
         color: h.kind === 'floor' ? '#c9ccd0' : '#8d877c',
@@ -1222,7 +1258,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         if (!mates++) {
           hitMark(false, pm.part === 'head' && N < 2);
           audio.hit('flesh', pm.at);
-          guns.blood.hit(pm.at, dir1);
+          guns.blood.hit(pm.at, dir1, 1, { f: pm.o.hero.rig });
         }
       }
       h.dir = dir1;
@@ -1301,6 +1337,14 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         audio.hit('splat', m.q.at);
         guns.blood.hit(m.q.at, m.q.dir, 2);
         if (f.dead) heads.off(f, m.q.dir);
+      }
+      // сноп картечи или крупный калибр в упор: что под стволом, то и отрывает
+      if (f.dead && !top && (N > 1 ? m.n > 4 : (g.push || 0) > 0.9) && m.q.t < (N > 1 ? 5 : 14)) {
+        const q = limbs.aim(f, from, m.q.dir);
+        if (q?.k === 'head') heads.off(f, m.q.dir, undefined, 1.5);
+        else if (q && q.k !== 'body') {
+          limbs.off(f, q.k === 'arms' && q.s > 0.5 ? 'el' : q.k === 'l' && q.s > 0.4 ? 'kn' : q.k, q.i, m.q.dir, 1.8);
+        }
       }
     }
     if (car) {
@@ -1518,8 +1562,8 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       boomer = b;
       loose = l;
       guns = g;
-      heads = hands.heads = makeHeads({ loose: l, blood: g.blood, audio, lite: api.lite });
       limbs = hands.limbs = makeLimbs({ loose: l, blood: g.blood, audio, lite: api.lite });
+      heads = hands.heads = makeHeads({ loose: l, blood: g.blood, audio, lite: api.lite, flesh: limbs.flesh });
       charges = hands.charges = makeCharges({
         scene,
         M: g.M,
@@ -1779,6 +1823,29 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         q.hand.add(q.toy);
         q.hold = k;
         q.auto = true;
+      }
+    },
+    // взрыв рядом: чем ближе, тем больше отрывает. Рубим по одному куску за кадр, чтобы не дёргалось
+    tear(f, dx, dz, k) {
+      if (!(cfg.gore > 0) || f.o?.safe || f.o?.kid || !f.dead) return;
+      const L = [];
+      for (const [p, c] of [['kn', 0.75], ['el', 0.6], ['l', 0.35], ['arms', 0.35]]) {
+        for (const i of [0, 1]) if (Math.random() < c * k) L.push([p, i]);
+      }
+      if (Math.random() < 0.55 * k) L.push(['head', 0]);
+      if (k > 0.55 && Math.random() < 0.6 * k) L.push(['body', 0]);
+      if (!L.length && k > 0.3) L.push([Math.random() < 0.5 ? 'kn' : 'el', Math.random() < 0.5 ? 0 : 1]);
+      f.head.getWorldPosition(tmp);
+      tmp.y -= 0.35;
+      for (let i = 0; i < (api.lite ? 1 : 3); i++) {
+        a1.set(dx + (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.5, dz + (Math.random() - 0.5) * 0.9)
+          .normalize();
+        guns.blood.stain(f, tmp, a1, 0.3 + Math.random() * 0.25, BURN);
+      }
+      if (tears.length < (api.lite ? 14 : 60)) {
+        for (const [p, i] of L) {
+          tears.push({ f, p, i, dx, dz, k, d: f.down });
+        }
       }
     },
     // уложили живого игрока: пока лежит, голова или рука с ногой лежат отдельно. Ставишь dead = false, и всё снова на месте
@@ -2075,6 +2142,16 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         );
       } else charges?.arc(null);
       charges?.update(dt, t);
+      for (let n = api.lite ? 1 : 2; n && tears.length; n--) {
+        const { f, p, i, dx, dz, k, d } = tears.shift(), v = a1.set(dx, 0, dz);
+        if (f.gone || !f.dead || f.down !== d) continue;
+        const ok = p === 'head' ? heads.off(f, v, undefined, 1.5 + k * 2) : limbs.off(f, p, i, v, 1.6 + k * 2.6);
+        if (ok) {
+          guns.blood.hit((p === 'head' ? f.head : p === 'body' ? f.body : f[p][i]).getWorldPosition(tmp), v, 1.5, {
+            wall: true,
+          });
+        }
+      }
       heads?.update(dt);
       limbs?.update(dt);
       const parent = first ? arms[1].userData.wide(wideOf(mode)) : H.hand;
