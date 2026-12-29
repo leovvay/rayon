@@ -118,8 +118,9 @@ export async function makeScene({ breath, touch, weak, shadows = 2 }) {
     });
   }
   const sun = new THREE.DirectionalLight('#dfe5ea', 1.25);
-  sun.position.set(28, 90, -32);
+  // солнце стоит невысоко, как в нашей широте: тени домов и деревьев ложатся на землю, а не прячутся под ними
   sun.target.position.set(8, 0, -14);
+  sun.position.set(77.8, 134, -70).add(sun.target.position);
   const shadowSizes = [
     0,
     Q.low ? 512 : 1024,
@@ -130,8 +131,8 @@ export async function makeScene({ breath, touch, weak, shadows = 2 }) {
   if (sun.castShadow) sun.shadow.mapSize.setScalar(shadowSizes[shadows]);
   sun.shadow.radius = 9;
   sun.shadow.blurSamples = 18;
-  sun.shadow.bias = -0.0004;
-  Object.assign(sun.shadow.camera, { left: -78, right: 78, top: 78, bottom: -78, near: 10, far: 170 });
+  sun.shadow.bias = -0.00028;
+  Object.assign(sun.shadow.camera, { left: -78, right: 78, top: 78, bottom: -78, near: 20, far: 260 });
   scene.add(sun, sun.target);
   // Солнце меняет цвет и яркость, но область статических теней у него постоянная.
   sun.updateMatrixWorld();

@@ -39,7 +39,7 @@ const SHADE_V = `
 				float far = sc.z - ds.x, vr = max( 0.0, ds.y * ds.y );
 				hard = clamp( max( hard, clamp( ( vr / ( vr + far * far ) - 0.3 ) / 0.65, 0.0, 1.0 ) ), 0.0, 1.0 );
 			}
-			vShade = mix( 1.0, hard, directionalLightShadows[ 0 ].shadowIntensity );
+			vShade = mix( 1.0, hard, directionalLightShadows[ 0 ].shadowIntensity * (1. - smoothstep(.8, .97, max(abs(sc.x - .5), abs(sc.y - .5)) * 2.)) );
 		}
 	}
 #endif
