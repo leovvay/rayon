@@ -267,6 +267,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     holes.count = Math.min(HN, holeI);
   };
   function splash(h, dir) {
+    if (api.glass?.(h)) return;
     if (h.kind === 'wall') {
       fx.burst(h.at, 8, {
         color: '#a89f92',
