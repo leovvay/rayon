@@ -12,6 +12,7 @@ import { buildShed } from './props.js';
 import { buildStairwell } from './stairwell.js';
 import { distSeg } from './collision.js';
 import { facadeDetails } from './facade-details.js';
+import { districtFacades } from './district-facades.js';
 import { makeKit, orient, porchGeo, roof, roofs, simplify, wall } from './building.js';
 import { padRing } from '../vehicles/skateboard.js';
 
@@ -19,7 +20,10 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
   M.cloth ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   await breath(14);
   let yardIn = null;
-  const kit = makeKit(M), norm = (r) => simplify(orient(r)), B = new StaticInstances();
+  const B = new StaticInstances(),
+    distant = Q.advanced ? districtFacades(B, M, T) : null,
+    kit = makeKit(M, distant),
+    norm = (r) => simplify(orient(r));
   const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const along = (a, b, p) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / len(a, b);
   const roofY = (fl) => LOOK.plinthH + fl * LOOK.floorH + 0.88;
@@ -284,7 +288,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     }), p.m);
   }
   roofs(scene, tops, M);
-  const facades = B.build(scene);
+  const facades = distant ? distant.build(scene) : B.build(scene);
   await breath(18);
   const stair = buildStairwell(scene, world, T, mainAt.m, HOME.floors[HOME.mainEntrance - 1], flatBays[0].e - 1.15),
     flat = buildFlat(stair, world, T, mainAt.m, flatBays),

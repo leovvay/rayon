@@ -188,7 +188,7 @@ function loggiaGlaze(kind) {
   return merge(L);
 }
 
-export function makeKit(M) {
+export function makeKit(M, distant = null) {
   const kit = { panel: {}, frame: {}, frameOld: {}, glass: {}, sill: {} };
   for (const k in BAY) {
     const b = BAY[k];
@@ -228,7 +228,7 @@ export function makeKit(M) {
     g.translate(0, 0.1, 0.0);
     return merge([g, rod([0, 0, 0], [0, 0, 0.42], 0.02, '#777')]);
   })();
-  return { kit, M };
+  return { kit, M, distant };
 }
 
 const WOOD = ['#6d5a48', '#8c8a80', '#a9a598', '#5c4a3b', '#7b8588'];
@@ -237,7 +237,7 @@ const SCREEN = ['#a9a7a1', '#b4b1a9', '#9b9c98', '#bdb9ae', '#8f979a', '#a89c8c'
 // где у стен двора стёкла: по этому списку их бьют пули (world/glass.js)
 export const panes = [];
 // Квадрат стены: a->b слева направо, если смотреть снаружи
-export function wall(B, { kit, M }, a, b, opt) {
+export function wall(B, { kit, M, distant }, a, b, opt) {
   const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
   const {
       floors,
@@ -357,6 +357,9 @@ export function wall(B, { kit, M }, a, b, opt) {
     fixed = (bi, f) => (fix || []).find((q) => q[0] === f && bi - si >= q[1] && bi - si <= q[2]); // заплатки, что видны на панораме
   bays.forEach((bay, bi) => {
     const { k, s, sc } = bay, def = BAY[k], w = def.w * sc;
+    // У длинного дома один торец может быть совсем рядом, а другой в двухстах метрах.
+    if (distant && bi % 8 === 0) B.next();
+    const column = distant?.column(at, bay, def, opt, soft, far || FLAT, LD);
     // цоколь
     if (k !== 'stair') {
       B.add(
@@ -389,6 +392,8 @@ export function wall(B, { kit, M }, a, b, opt) {
       if (k === 'stair' && f === 0) {
         B.add('door' + F, () => ({ geo: kit.door, mat }), at(s, base), vary(tint));
         B.add('stairTop' + F, () => ({ geo: kit.stairTop, mat }), at(s, base + PL + 1.4), vary(tint));
+        column?.paint(f, C);
+        column?.glass(f, 11);
         if (!bay.st.main) B.add('glS1' + F, () => ({ geo: kit.glass.stairb, mat: M.glass }), m, null, 11);
         if (!far && !FLAT) {
           B.add('frS1', () => ({ geo: frameGeo(BAY.stair.o[1], 1, false), mat: M.bare, lod: 75 }), m, C.set('#8b8a85'));
@@ -414,9 +419,11 @@ export function wall(B, { kit, M }, a, b, opt) {
           m,
           vary(r.pick(st?.screen || SCREEN), st ? 0.025 : 0.06),
         );
+        column?.paint(f, C);
         if (r() > 0.06) {
           const tile = 12 + Math.floor(r() * 4), wood = gz === 1 || r() < 0.25;
           B.add('lgl', () => ({ geo: kit.logGlass, mat: M.glass }), m, null, tile);
+          column?.glass(f, tile);
           if (!far && !FLAT) {
             B.add(
               'lg' + gz,
@@ -439,12 +446,15 @@ export function wall(B, { kit, M }, a, b, opt) {
           at(s, y, 0.07, sc),
           vary(fx ? fx[3] : st ? new THREE.Color('#dcdcd8').multiplyScalar(1.35) : '#cfcfcd', 0.03),
         );
+        column?.paint(f, C, true);
       }
       B.add('p' + k + F, () => ({ geo: kit.panel[k], mat }), m, vary(tint));
+      if (!render) column?.paint(f, C);
       if (!def.o.length) continue;
       const isHero = hero === f && bay.hero !== false && k === 'w2' && !B.heroDone;
       if (isHero) B.heroDone = true;
       const tile = k === 'stair' ? 11 : isHero ? 10 : r() < 0.035 ? 8 + Math.floor(r() * 2) : Math.floor(r() * 8);
+      column?.glass(f, tile);
       const skip = k === 'stair' && bay.st.main;
       if (!skip) {
         const fr = (far || FLAT) && k !== 'stair';

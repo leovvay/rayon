@@ -5,6 +5,7 @@ import { Q } from '../core/quality.js';
 import { canvas, lerp, lighter, merge, rng, rod, tex } from '../core/utils.js';
 import { matte } from '../render/matte.js';
 import { makeFarTrees } from './far-trees.js';
+import { bakeTrees } from './tree-impostors.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // куст травы шире своей середины: у самого края асфальта он лёг бы на дорогу. За двором карта дорог грубее, отступ больше
@@ -418,10 +419,13 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
   const yellow = foliage.clone(); // берёзы и липы осенью жёлтые, красными бывают клёны
   yellow.onBeforeCompile = dress(0.22);
   yellow.customProgramCacheKey = () => 'yellow';
+  // без сглаживания (телефон и слабее) прутья по порогу слипались в чёрный столб: там редеем крупинками, как вдали
+  const GRAIN = Q.weak;
   const twigMid = new THREE.MeshStandardMaterial({
     map: T.twigs,
-    alphaTest: 0.2,
-    alphaToCoverage: true,
+    alphaTest: GRAIN ? 0 : 0.2,
+    alphaToCoverage: !GRAIN,
+    alphaHash: GRAIN,
     side: THREE.DoubleSide,
     roughness: 1,
     vertexColors: true,
@@ -449,7 +453,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         s.fragmentShader = 'uniform float uWinS;\n' + s.fragmentShader;
       }
       // вдали тонкие прутья в картинке тают: чуть возвращаем им плотность
-      const keep = m === twigFar
+      const keep = m === twigFar || (GRAIN && m === twigMid)
         ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a = min(.8, diffuseColor.a * (1.1 + max(0., log2(max(max(mq.x, mq.y), 1.))) * .16));\n'
         : m === twigMid
         ? 'vec2 mq = fwidth(vMapUv) * 512.; diffuseColor.a *= 1. + max(0., log2(max(max(mq.x, mq.y), 1.))) * .3;\n'
@@ -618,7 +622,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           if (i === 2 && K.twig) im.renderOrder = 2;
           scene.add(im);
-          const o = { im, lo, hi, cap, n: 0, on, far: SHARE && !!far };
+          const o = { im, lo, hi, cap, n: 0, on, far: SHARE && !!far, buffers: [im.instanceMatrix] };
           if (o.far) {
             common[far] = o;
             shared.add(k);
@@ -704,17 +708,22 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       scene.add(im);
     }
   }
-  const it = [], see = { k: 1 }, away = makeFarTrees(scene);
+  const it = [], see = { k: 1, revision: 0 }, away = makeFarTrees(scene);
   for (const t of list) away.add(t.x, t.z, t.k, t.h, r());
-  let lx = 1e9, lz = 1e9, la = 9, lp = 9, lf0 = -1, lk = 0;
+  let impostors;
+  let lx = 1e9, lz = 1e9, la = 9, lp = 9, lf0 = -1, lk = 0, lastHalf = 0, wasCulled = false;
   const update = (x, z, yaw = null, pitch = 0, half = 0.9) => {
     const lf = S.leaf.value > 0 ? 1 : 0, cull = yaw !== null && Math.abs(pitch) < 0.75;
     let da = Math.abs(yaw - la) % 6.2832;
     if (da > 3.1416) da = 6.2832 - da;
     if (
       Math.hypot(x - lx, z - lz) < 4 && (!cull || da < 0.22) && Math.abs(pitch - lp) < 0.35 && lf === lf0 &&
-      lk === see.k
+      lk === see.k && cull === wasCulled && (!cull || half <= lastHalf + 0.03)
     ) return;
+    // После выхода из прицела или наклона камеры за пределы сектора
+    // прежняя выборка уже не покрывает всё поле зрения.
+    wasCulled = cull;
+    lastHalf = half;
     lx = x;
     lz = z;
     la = yaw;
@@ -756,6 +765,16 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     }
     const V2 = it.slice(0, n).sort((a, b) => a.d - b.d);
     for (const { d, t } of V2) {
+      // Целое дерево переходит на одну карточку, включая ствол. Кусты и туи сюда не попадают.
+      if (impostors && t.b.card && d >= impostors.lo ** 2) {
+        const o = impostors;
+        if (o.n < o.cap) {
+          o.im.instanceMatrix.array.set(t.matrix, o.n * 16);
+          o.card.array.set(lf ? t.b.card.leafy : t.b.card.bare, o.n * 4);
+          o.n++;
+        }
+        continue;
+      }
       for (const o of t.b) {
         if (d >= o.lo * o.lo && d < o.hi * o.hi && o.n < o.cap && (!o.on || (o.on > 0) === !!lf)) {
           o.im.instanceMatrix.array.set(o.far && t.far ? t.far : t.matrix, o.n++ * 16);
@@ -766,11 +785,13 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       o.im.count = o.n;
       o.im.visible = o.n > 0;
       if (!o.n) continue;
-      const A = o.im.instanceMatrix;
-      A.clearUpdateRanges();
-      A.addUpdateRange(0, o.n * 16);
-      A.needsUpdate = true;
+      for (const A of o.buffers) {
+        A.clearUpdateRanges();
+        A.addUpdateRange(0, o.n * A.itemSize);
+        A.needsUpdate = true;
+      }
     }
+    see.revision++;
   };
   // дерево сломали: убрать из общей пачки, дать отдельные куски, вернуть назад
   const cell = (t) => H.get(cellKey(t.x, t.z)),
@@ -786,6 +807,13 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
     };
   return {
     see,
+    batches: P,
+    bake(R) {
+      if (!Q.advanced || impostors) return;
+      impostors = bakeTrees(R, scene, kinds, mats, foliage.map, bags, cap1, SEE);
+      P.push(impostors);
+      fresh();
+    },
     update,
     shade,
     fresh,

@@ -30,7 +30,12 @@ export function groundStrips(scene, geo, mat) {
       for (const i of t) bounds.expandByPoint(v.set(pos.getX(i), Y[i], pos.getZ(i)));
       box.union(bounds);
       indices.set(t, offset);
-      tiles.push({ bounds, start: offset, end: offset + t.length });
+      tiles.push({
+        bounds,
+        sphere: bounds.getBoundingSphere(new THREE.Sphere()),
+        start: offset,
+        end: offset + t.length,
+      });
       offset += t.length;
     }
     g.setIndex(new THREE.BufferAttribute(indices, 1));
@@ -44,16 +49,20 @@ export function groundStrips(scene, geo, mat) {
     scene.add(mesh);
     strips.push({ mesh, tiles });
   }
-  return ({ eye, frustum, shadow }) => {
+  // В одной полосе можно задать лишь непрерывный диапазон индексов.
+  // Достаточно найти две крайние видимые плитки, середину не проверяем.
+  const visible = (t, view) =>
+    !view.eye || view.shadow?.intersectsBox(t.bounds) ||
+    (view.frustum.intersectsBox(t.bounds) && !view.occluded?.(t.sphere));
+  return (view) => {
     for (const { mesh, tiles } of strips) {
-      let start = Infinity, end = 0;
-      for (const t of tiles) {
-        if (eye && !frustum.intersectsBox(t.bounds) && !shadow?.intersectsBox(t.bounds)) continue;
-        start = Math.min(start, t.start);
-        end = t.end;
-      }
-      mesh.visible = end > 0;
-      if (end) mesh.geometry.setDrawRange(start, end - start);
+      let left = 0, right = tiles.length - 1;
+      while (left <= right && !visible(tiles[left], view)) left++;
+      mesh.visible = left <= right;
+      if (!mesh.visible) continue;
+      while (right > left && !visible(tiles[right], view)) right--;
+      const start = tiles[left].start;
+      mesh.geometry.setDrawRange(start, tiles[right].end - start);
     }
   };
 }

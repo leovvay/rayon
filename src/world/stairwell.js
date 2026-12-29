@@ -517,6 +517,28 @@ export function buildStairwell(scene, world, T, basis, floors, TX = 3.66) {
   }
   g.add(new THREE.Mesh(merge(windows), pane));
   g.applyMatrix4(basis);
+  // Проёмы в стенах центральной лестницы: [от, до, низ, верх].
+  // Оставляем весь ход каждой створки открытым, в том числе у лифта.
+  const front = [[-X, X, G0, PL], [-0.78, 0.78, PL, 2.34]], side = [], lift = [];
+  for (let i = 0; i < floors; i++) {
+    const f = F(i);
+    if (i) front.push([-0.78, 0.78, f + 0.52, f + 1.08]);
+    front.push([-0.78, 0.78, f + 1.77, f + 2.33]);
+    side.push([D0, D1, f, f + 2.1]);
+    lift.push([-LW, LW, f, f + 2.1]);
+  }
+  g.userData.rooms = [{
+    x0: -X,
+    x1: X,
+    z0: ZL,
+    z1: Z0,
+    y0: G0,
+    y1: top - 0.2,
+    front,
+    back: lift,
+    left: side,
+    right: side,
+  }];
   // подъезд изнутри издали не разглядеть: дальше ста метров его не рисуем
   g.userData.ball = new THREE.Sphere(new THREE.Vector3().setFromMatrixPosition(basis), 9);
   g.userData.lod = [0, Q.by(100, 80, 50, 30)];
