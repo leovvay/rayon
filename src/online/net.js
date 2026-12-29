@@ -151,7 +151,7 @@ const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v,
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
 export function makeNet(
-  { scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPaint, onPower, say, boss, broken },
+  { scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onMaim, onPaint, onPower, say, boss, broken },
 ) {
   // кого заглушили: по имени помним и после перезагрузки, безымянных только до их выхода
   const hushed = new Set();
@@ -240,6 +240,7 @@ export function makeNet(
     const o = others.get(id);
     if (!o) return;
     others.delete(id);
+    if (o.cut) o.cut.gone = true;
     o.hero.free();
     if (o.tag) o.tag.removeFromParent();
     o.aura?.removeFromParent();
@@ -289,6 +290,7 @@ export function makeNet(
       num(g[4], 0, 255),
       num(g[5], -1, 4999),
       num(g[6], -2, 2),
+      num(g[7] ?? 0, 0, 9), // что отлетело, пока лежит
     ];
     if (v.includes(null)) return;
     if (P.w) boss?.read(P.w);
@@ -309,6 +311,8 @@ export function makeNet(
     o.tune = typeof P.t === 'string' ? P.t : undefined;
     o.item = Number.isInteger(P.h) && P.h > 0 && P.h < 22 ? P.h : 0; // что в руках
     if (put) {
+      if (o.cut) o.cut.gone = true;
+      o.cut = null;
       o.hero?.free();
       o.key = key;
       o.rawLook = raw;
@@ -575,6 +579,7 @@ export function makeNet(
         (m.climb ? (m.climb.low ? 96 : 32) : 0),
         m.ride,
         +m.st.toFixed(2),
+        ...(m.maim ? [m.maim] : []),
       ],
       key = g.join() + m.look + m.name + m.tune + m.item;
     if (!voice && key === lastKey) return;
@@ -754,7 +759,12 @@ export function makeNet(
         const lay = !!(f & 8) && !veh && life.rag;
         if (lay && !o.fell && !o.rag) {
           o.rag = life.rag.begin(o.hero.rig, (o.px || 0) * 3.5, 1.6, (o.pz || 0) * 3.5, 'punch');
+          o.cut = V[7] ? onMaim?.(o.hero.rig, V[7], o.px, o.pz) : null;
           o.px = o.pz = 0;
+        }
+        if (!lay && o.cut) {
+          o.cut.dead = false;
+          o.cut = null;
         }
         o.fell = lay;
         if (o.rag) {
