@@ -2453,10 +2453,18 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 }
 @media (orientation: portrait) {
   html:not(.turn) .touch {
-    --up: 78px;
+    --up: 92px;
   }
   .wheeled:not(.turn) .touch {
     --up: 100px;
+  }
+  html:not(.turn) .touch #pad #tPhone {
+    left: auto;
+  }
+  html:not(.turn) .touch #start.off ~ #net {
+    padding: 0;
+    left: calc(var(--sl) + 16px);
+    margin-left: 0;
   }
 }
 /* место кнопки: --r --l --t --b, размер --s; сдвиг и размер из настройки: --dx --dy --k --o */
@@ -12407,8 +12415,8 @@ const SEASONS = {
     sat: 0.72,
     grain: 0.05,
     sun: '#dfe5ea',
-    sunI: 1.25,
-    env: 0.82,
+    sunI: 1.45,
+    env: 0.75,
     a: '#ffffff',
     b: '#ffffff',
     lawn: '#ffffff',
@@ -12432,8 +12440,8 @@ const SEASONS = {
     sat: 0.95,
     grain: 0.035,
     sun: '#fff3df',
-    sunI: 2.2,
-    env: 0.85,
+    sunI: 2.65,
+    env: 0.74,
     a: '#aebf63',
     b: '#8fa955',
     lawn: '#9db55c',
@@ -12457,8 +12465,8 @@ const SEASONS = {
     sat: 1.0,
     grain: 0.03,
     sun: '#ffeccb',
-    sunI: 2.9,
-    env: 0.85,
+    sunI: 3.45,
+    env: 0.78,
     a: '#5f7c37',
     b: '#3d5a29',
     lawn: '#78904c',
@@ -12482,8 +12490,8 @@ const SEASONS = {
     sat: 0.95,
     grain: 0.045,
     sun: '#ffdcae',
-    sunI: 1.9,
-    env: 0.8,
+    sunI: 2.3,
+    env: 0.7,
     a: '#dba32c',
     b: '#c4561f',
     lawn: '#9a9250',
@@ -13738,6 +13746,11 @@ C.worldpos_vertex = C.worldpos_vertex.replace(
   worldPosition.y += eAt(worldPosition.xz);
 #endif`,
 );
+
+C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace(
+  'return mix( 1.0, shadow, shadowIntensity );',
+  'return mix( 1.0, shadow, shadowIntensity * (1. - smoothstep(.8, .97, max(abs(shadowCoord.x - .5), abs(shadowCoord.y - .5)) * 2.)) );',
+);
 THREE.ShaderLib.sprite.vertexShader = THREE.ShaderLib.sprite.vertexShader.replace(
   /vec4 mvPosition = modelViewMatrix\s*\[\s*3\s*\];/,
   'vec4 mvPosition = relV(modelMatrix[3]);',
@@ -13794,7 +13807,7 @@ const sp = new THREE.Sphere(),
   FP = THREE.Frustum.prototype,
   lift = (f) => {
     if (relief.on) {
-      sp.center.y += samp(sp.center.x, sp.center.z) - u0.value;
+      sp.center.y += samp(sp.center.x, sp.center.z) - (f.shade ? 0 : u0.value);
       sp.radius += Math.min(14, sp.radius * 0.35);
     }
     return f.intersectsSphere(sp);
@@ -35437,14 +35450,25 @@ function makeLimbs({ loose, blood, audio, lite }) {
     if (!C) cuts.set(g, C = new Map());
     if (C.has(key)) return C.get(key);
     const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count, mine = new Uint8Array(n), out = [];
+
+    const A = si.array, W = sw.array, own = new Uint8Array(256), half = sw.normalized ? 127.5 : 0.5;
+    const plain = !si.isInterleavedBufferAttribute && !sw.isInterleavedBufferAttribute && si.itemSize === 4 &&
+      sw.itemSize === 4 && (!sw.normalized || W instanceof Uint8Array);
+    for (const b of S) own[b] = 1;
     for (let i = 0; i < n; i++) {
       let w = 0;
+      if (plain) {
+        const j = i * 4;
+        w = own[A[j]] * W[j] + own[A[j + 1]] * W[j + 1] + own[A[j + 2]] * W[j + 2] + own[A[j + 3]] * W[j + 3];
+        mine[i] = w > half ? 1 : 0;
+        continue;
+      }
       for (let k = 0; k < 4; k++) if (S.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       mine[i] = w > 0.5 ? 1 : 0;
     }
-    const ix = g.index, N = ix ? ix.count : n;
+    const ix = g.index, N = ix ? ix.count : n, X = ix?.array;
     for (let i = 0; i < N; i += 3) {
-      const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2;
+      const a = X ? X[i] : i, b = X ? X[i + 1] : i + 1, c = X ? X[i + 2] : i + 2;
       if (mine[a] && mine[b] && mine[c]) out.push(a, b, c);
     }
     let q = null;
@@ -35683,7 +35707,54 @@ function makeLimbs({ loose, blood, audio, lite }) {
 }
 
 return { makeLimbs: makeLimbs };})();
-$m["src/gameplay/blood.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+$m["src/gameplay/skin-ray.js"] = (() => {
+
+
+const THREE = $m["node_modules/three/build/three.module.min.js"];
+
+const packs = new WeakMap(), m = new THREE.Matrix4(), o = new THREE.Vector3(), d = new THREE.Vector3();
+const NEAR = 0.03;
+
+function pack(g) {
+  let L = packs.get(g);
+  if (L) return L;
+  const P = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, by = new Map();
+  for (let i = 0; i < P.count; i++) {
+    let b = 0, w = -1;
+    for (let k = 0; k < 4; k++) {
+      const q = sw.getComponent(i, k);
+      if (q > w) [w, b] = [q, si.getComponent(i, k)];
+    }
+    let A = by.get(b);
+    if (!A) by.set(b, A = []);
+    A.push(P.getX(i), P.getY(i), P.getZ(i));
+  }
+  packs.set(g, L = [...by].map(([b, A]) => [b, new Float32Array(A)]));
+  return L;
+}
+
+function skinRay(mesh, ray, far) {
+  let best = far;
+  const S = mesh.skeleton;
+  for (const [b, A] of pack(mesh.geometry)) {
+    const bone = S.bones[b];
+    if (!bone) continue;
+    m.multiplyMatrices(bone.matrixWorld, S.boneInverses[b]).multiply(mesh.bindMatrix);
+    if (Math.abs(m.determinant()) < 1e-9) continue;
+    m.invert();
+    o.copy(ray.origin).applyMatrix4(m);
+    d.copy(ray.direction).transformDirection(m);
+    for (let i = 0; i < A.length; i += 3) {
+      const x = A[i] - o.x, y = A[i + 1] - o.y, z = A[i + 2] - o.z, t = x * d.x + y * d.y + z * d.z;
+      if (t > 0 && t < best && x * x + y * y + z * z - t * t < NEAR * NEAR) best = t;
+    }
+  }
+  return best < far ? best : Infinity;
+}
+
+return { skinRay: skinRay };})();
+$m["src/gameplay/blood.js"] = (() => {const { skinRay: skinRay } = $m["src/gameplay/skin-ray.js"];
+const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { canvas: canvas, clamp: clamp, rng: rng, tex: tex } = $m["src/core/utils.js"];
 const { cfg: cfg } = $m["src/ui/settings.js"];
 
@@ -35929,14 +36000,15 @@ function makeBlood({ scene, world, relief, fx, cast, lite }) {
     ray.set(d1.copy(at).addScaledVector(dir, -0.7), n1.copy(dir).normalize());
     ray.far = 1.6;
 
-    const L = [];
+    const L = [], h = { distance: Infinity, point: V() };
     f.g.traverse((o) => {
-      if (o.isMesh && !o.userData.far && !o.userData.rag && !o.userData.skin && seen(o, f.g)) {
-        ray.intersectObject(o, false, L);
-      }
+      if (!o.isMesh || o.userData.far || o.userData.rag || o.userData.skin || !seen(o, f.g)) return;
+      if (o.isSkinnedMesh) h.distance = Math.min(h.distance, skinRay(o, ray.ray, ray.far));
+      else ray.intersectObject(o, false, L);
     });
-    const h = L.sort((a, b) => a.distance - b.distance).find((o) => o.face);
-    if (!h) return;
+    for (const q of L) if (q.face) h.distance = Math.min(h.distance, q.distance);
+    if (h.distance === Infinity) return;
+    ray.ray.at(h.distance, h.point);
     let to = f.body.scale.x > 0.01 ? f.body : f.g, best = 1e9;
     for (const b of [f.head, ...(f.arms || []), ...(f.el || []), ...(f.l || []), ...(f.kn || [])]) {
       if (!b || !seen(b, f.g)) continue;
@@ -41027,6 +41099,7 @@ function makeCorpses({ scene, world, life, medics, talk, audio, player, lite }) 
 
 return { makeCorpses: makeCorpses };})();
 $m["src/world/streets.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { Q: Q } = $m["src/core/quality.js"];
 const { lean: lean } = $m["src/render/geometry.js"];
 const { box: box, canvas: canvas, halve: halve, merge: merge, still: still, tex: tex } = $m["src/core/utils.js"];
 
@@ -41453,7 +41526,7 @@ function buildStreetSigns({ scene, D, city, streets, world, height, inside, lite
       const e = new THREE.Mesh(lean(merge(b[k])), m);
       e.matrixAutoUpdate = false;
       const { center, radius } = e.geometry.boundingSphere;
-      e.castShadow = k === 'poles' && near(center.x, center.z);
+      e.castShadow = k === 'poles' && (near(center.x, center.z) || !Q.weak);
       e.receiveShadow = true;
       scene.add(e);
       (k === 'poles' ? poles : plates).push({ e, center, reach: radius + far });
@@ -42767,6 +42840,7 @@ const { makeRagdoll: makeRagdoll } = $m["src/characters/ragdoll.js"];
 const { kindOf: kindOf, tough: tough } = $m["src/npc/talk.js"];
 const { adaptive: adaptive, interval: interval, tick: tick } = $m["src/npc/cadence.js"];
 const { inView: inView, rememberLeg: rememberLeg, walkingStep: walkingStep } = $m["src/npc/walking.js"];
+const { cfg: cfg } = $m["src/ui/settings.js"];
 
 const wheel = (R, t, c, spokes, hub) => {
   const L = [
@@ -43235,11 +43309,12 @@ async function makeLife(
         life.ride = o;
         api.p.copy(o.pos);
         api.look(o.a + Math.PI);
-        api.say(touchy ? 'слева газ и руль, справа тормоз' : 'W газ, S тормоз, Пробел ручник, F выйти');
+        api.say(touchy ? DRIVE[cfg.drv] || DRIVE[0] : 'W газ, S тормоз, Пробел ручник, F выйти');
       },
     });
   }
-  const touchy = matchMedia('(pointer: coarse)').matches;
+  const touchy = matchMedia('(pointer: coarse)').matches,
+    DRIVE = ['слева руль, справа газ и тормоз', 'слева стик, справа газ и тормоз', 'стик: газ и руль, справа ручник'];
 
   const placeFor = (o, L) => L.find((k) => !o.pax?.[k]) || 0,
     sit = (o, k) => {
@@ -58327,7 +58402,7 @@ const SHADE_V = `
 				float far = sc.z - ds.x, vr = max( 0.0, ds.y * ds.y );
 				hard = clamp( max( hard, clamp( ( vr / ( vr + far * far ) - 0.3 ) / 0.65, 0.0, 1.0 ) ), 0.0, 1.0 );
 			}
-			vShade = mix( 1.0, hard, directionalLightShadows[ 0 ].shadowIntensity );
+			vShade = mix( 1.0, hard, directionalLightShadows[ 0 ].shadowIntensity * (1. - smoothstep(.8, .97, max(abs(sc.x - .5), abs(sc.y - .5)) * 2.)) );
 		}
 	}
 #endif
@@ -60796,10 +60871,419 @@ async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, lite, w
 }
 
 return { placeCars: placeCars };})();
+$m["src/world/yard-kits.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { box: box, paint: paint, rod: rod } = $m["src/core/utils.js"];
+const { inside: inside } = $m["src/world/collision.js"];
+
+
+const WOOD = '#8a6a45', PIPE = '#5b6468', DARK = '#33383a', SAND = '#b59b6c', CONC = '#6c6a64';
+const cyl = (r0, r1, h, x, y, z, c, seg = 12) =>
+  paint(new THREE.CylinderGeometry(r1, r0, h, seg, 1).translate(x, y, z), c);
+const cloth = (z, y, x, w, h, c) => box(0.02, h, w, x, y - h / 2, z, c);
+
+const KIT = {
+  swing: () => [
+    ...[-1.75, 1.75].flatMap((x) => [-0.95, 0.95].map((z) => rod([x, 0, z], [x, 2.25, 0], 0.045, '#ffffff', 0.045, 6))),
+    ...[-1.75, 1.75].map((x) => box(0.05, 0.05, 1.1, x, 1, 0, '#ffffff')),
+    rod([-1.85, 2.25, 0], [1.85, 2.25, 0], 0.045, '#c9a227', 0.045, 6),
+    ...[-0.8, 0.8].flatMap((x) => [
+      ...[-0.24, 0.24].map((d) => box(0.018, 1.72, 0.018, x + d, 1.38, 0, DARK)),
+      box(0.56, 0.045, 0.24, x, 0.52, 0, '#b3452e'),
+    ]),
+    ...[-0.8, 0.8].map((x) => box(0.8, 0.012, 1.1, x, 0.012, 0, '#6d5b42')),
+  ],
+  tower: () => [
+    ...[-0.6, 0.6].flatMap((x) => [-0.6, 0.6].map((z) => box(0.1, 2.7, 0.1, x, 1.35, z, WOOD))),
+    box(1.3, 0.08, 1.3, 0, 1.3, 0, '#7a5c3a'),
+    ...[-0.62, 0.62].map((x) => box(0.05, 0.62, 1.12, x, 1.68, 0, '#ffffff')),
+    box(1.5, 0.05, 1, 0, 2.86, 0.42, '#c0392b', 0.55),
+    box(1.5, 0.05, 1, 0, 2.86, -0.42, '#c0392b', -0.55),
+
+    box(0.56, 0.05, 2.9, 0, 0.72, 1.86, '#c4c9ca', 0.455),
+    ...[-0.3, 0.3].map((x) => box(0.05, 0.2, 2.9, x, 0.8, 1.86, '#d9a520', 0.455)),
+    ...[-0.3, 0.3].map((x) => box(0.06, 1.62, 0.07, x, 0.68, -0.96, '#2f6fa8', 0.43)),
+    ...[0, 1, 2, 3].map((i) => box(0.6, 0.05, 0.12, 0, 0.24 + i * 0.3, -1.2 + i * 0.137, WOOD)),
+  ],
+  sandbox: () => [
+    ...[-1.2, 1.2].flatMap((
+      v,
+    ) => [box(2.5, 0.28, 0.08, 0, 0.13, v, '#ffffff'), box(0.08, 0.28, 2.5, v, 0.13, 0, '#ffffff')]),
+    ...[-1.08, 1.08].flatMap((x) => [-1.08, 1.08].map((z) => box(0.4, 0.05, 0.4, x, 0.29, z, '#c9a227'))),
+    box(2.34, 0.16, 2.34, 0, 0.07, 0, SAND),
+
+    cyl(0.07, 0.07, 2, 0, 1, 0, '#d8d4c8', 8),
+    cyl(1.05, 0.12, 0.5, 0, 2.18, 0, '#b5312a', 14),
+    ...[0, 1, 2, 3, 4].map((i) => {
+      const a = i * 1.257;
+      return cyl(0.09, 0.09, 0.03, Math.cos(a) * 0.62, 2.18, Math.sin(a) * 0.62, '#eceae2', 8);
+    }),
+  ],
+  round: () => [
+    cyl(0.95, 0.95, 0.07, 0, 0.3, 0, '#ffffff', 16),
+    cyl(0.07, 0.07, 0.9, 0, 0.45, 0, PIPE, 8),
+    cyl(0.3, 0.3, 0.04, 0, 0.9, 0, '#c9a227', 12),
+    ...[0, 1, 2, 3].flatMap((i) => {
+      const a = i * 1.571, c = Math.cos(a), s = Math.sin(a);
+      return [
+        rod([c * 0.86, 0.32, s * 0.86], [c * 0.86, 0.86, s * 0.86], 0.022, '#2f6fa8', 0.022, 5),
+        rod([c * 0.86, 0.86, s * 0.86], [c * 0.1, 0.86, s * 0.1], 0.022, '#2f6fa8', 0.022, 5),
+        box(0.42, 0.04, 0.26, c * 0.6, 0.52, s * 0.6, '#b3452e', 0, -a),
+      ];
+    }),
+  ],
+  seesaw: () => [
+    box(0.12, 0.55, 0.3, 0, 0.27, 0, PIPE),
+    box(3, 0.06, 0.24, 0, 0.6, 0, '#ffffff', 0, 0, 0.17),
+    ...[-1, 1].map((s) => rod([s * 1.1, 0.6 + s * 0.19, -0.16], [s * 1.1, 0.92 + s * 0.19, 0.16], 0.02, DARK, 0.02, 5)),
+  ],
+  spring: () => [
+    cyl(0.1, 0.1, 0.36, 0, 0.2, 0, DARK, 8),
+    box(0.9, 0.34, 0.05, 0, 0.6, 0.12, '#ffffff'),
+    box(0.9, 0.34, 0.05, 0, 0.6, -0.12, '#ffffff'),
+    box(0.34, 0.4, 0.06, 0.42, 0.88, 0.12, '#ffffff', 0, 0, -0.3),
+    box(0.34, 0.4, 0.06, 0.42, 0.88, -0.12, '#ffffff', 0, 0, -0.3),
+    box(0.36, 0.05, 0.3, -0.1, 0.72, 0, WOOD),
+    rod([0.2, 0.86, -0.26], [0.2, 0.86, 0.26], 0.018, DARK, 0.018, 5),
+  ],
+  arch: () => [
+    ...[-0.45, 0.45].flatMap((z) =>
+      [0, 1, 2, 3, 4, 5, 6].map((i) => {
+        const p = (k) => [Math.cos((k * Math.PI) / 7) * 1.35, Math.sin((k * Math.PI) / 7) * 1.75, z];
+        return rod(p(i), p(i + 1), 0.03, '#ffffff', 0.03, 5);
+      })
+    ),
+    ...[1, 2, 3, 4, 5, 6].map((i) => {
+      const a = (i * Math.PI) / 7, x = Math.cos(a) * 1.35, y = Math.sin(a) * 1.75;
+      return rod([x, y, -0.45], [x, y, 0.45], 0.022, '#c9a227', 0.022, 5);
+    }),
+  ],
+  seat: () => [
+    ...[-0.12, 0.06].map((z) => box(1.6, 0.05, 0.15, 0, 0.45, z, '#ffffff')),
+    ...[0.62, 0.82].map((y) => box(1.6, 0.13, 0.04, 0, y, -0.24, '#ffffff', -0.15)),
+    ...[-0.62, 0.62].map((x) => box(0.07, 0.86, 0.4, x, 0.2, -0.06, PIPE)),
+  ],
+
+  table: () => [
+    box(1.5, 0.06, 0.8, 0, 0.74, 0, WOOD),
+    box(1.36, 0.012, 0.7, 0, 0.776, 0, '#ffffff'),
+    ...[-0.55, 0.55].map((x) => box(0.09, 0.72, 0.5, x, 0.36, 0, '#5e4a33')),
+    ...[-0.72, 0.72].flatMap((z) => [
+      box(1.6, 0.05, 0.28, 0, 0.44, z, WOOD),
+      ...[-0.6, 0.6].map((x) => box(0.09, 0.42, 0.2, x, 0.21, z, '#5e4a33')),
+    ]),
+    ...[0, 1, 2, 3, 4, 5].map((i) =>
+      box(0.1, 0.02, 0.05, -0.28 + i * 0.105, 0.79, (i % 3) * 0.05 - 0.04, '#e8e4d8', 0, i * 0.2)
+    ),
+  ],
+
+  dry: () => [
+    ...[-2.6, 2.6].flatMap((x) => [
+      rod([x, -0.3, 0], [x, 2, 0], 0.045, PIPE, 0.045, 6),
+      rod([x, 2, -0.8], [x, 2, 0.8], 0.035, PIPE, 0.035, 6),
+    ]),
+    ...[-0.72, -0.24, 0.24, 0.72].map((z) => box(5.2, 0.012, 0.012, 0, 1.97, z, '#d8d8d0')),
+    ...[
+      [-1.5, 0.72, 1.4, 1.25, '#e9e7df'],
+      [0.35, 0.72, 1.3, 1.2, '#ffffff'],
+      [1.6, 0.24, 0.6, 0.72, '#8c2f2a'],
+      [-0.4, -0.24, 0.55, 0.7, '#2c4a6e'],
+      [-1.4, -0.24, 0.35, 0.95, '#2b2d33'],
+      [0.9, -0.72, 1.5, 1.3, '#d9cfa8'],
+    ]
+      .map(([x, z, w, h, c]) => cloth(0, 1.97, 0, w, h, c).rotateY(Math.PI / 2).translate(x, 0, z)),
+  ],
+
+  beat: () => [
+    ...[-1.2, 1.2].map((x) => rod([x, -0.3, 0], [x, 1.7, 0], 0.045, PIPE, 0.045, 6)),
+    rod([-1.2, 1.7, 0], [1.2, 1.7, 0], 0.045, PIPE, 0.045, 6),
+    rod([-1.2, 1, 0], [1.2, 1, 0], 0.03, PIPE, 0.03, 6),
+    ...[-0.06, 0.06].flatMap((z) => [
+      box(1.5, 1.15, 0.02, 0, 1.17, z, '#7c1f22'),
+      box(1.26, 0.9, 0.03, 0, 1.17, z, '#c8a45a'),
+      box(1.1, 0.76, 0.04, 0, 1.17, z, '#5b1a2a'),
+      box(0.42, 0.42, 0.05, 0, 1.17, z, '#c8a45a', 0, 0, 0.785),
+    ]),
+    box(1.5, 0.02, 0.14, 0, 1.75, 0, '#7c1f22'),
+  ],
+
+  bins: () => [
+    box(5.2, 0.6, 2.4, 0, -0.22, 0, CONC),
+    box(5.2, 1.5, 0.05, 0, 0.98, -1.12, '#ffffff'),
+    ...[-2.57, 2.57].map((x) => box(0.05, 1.5, 2.2, x, 0.98, -0.02, '#ffffff')),
+    ...[-2.57, 0, 2.57].map((x) => box(0.08, 1.75, 0.08, x, 0.9, -1.12, PIPE)),
+    ...[[-1.6, '#2f5238'], [0, '#2f5238'], [1.6, '#94762a']].flatMap(([x, c]) => [
+      box(1.24, 1.06, 0.86, x, 0.72, -0.4, c),
+      box(1.34, 0.07, 0.96, x, 1.28, -0.4, c),
+      box(1.3, 0.1, 0.7, x, 1.35, -0.42, c === '#94762a' ? '#6f581c' : '#233f2b'),
+      ...[-0.5, 0.5].map((d) => box(0.07, 0.16, 0.16, x + d, 0.16, 0, DARK)),
+    ]),
+    box(0.5, 0.3, 0.42, 2.3, 0.22, 0.75, '#23262b', 0.1, 0.5),
+    box(0.62, 0.34, 0.4, -2.2, 0.24, 0.6, '#a5814f', 0, 0.3),
+  ],
+
+  goal: () => [
+    ...[-1.5, 1.5].map((x) => box(0.09, 2.05, 0.09, x, 1, 0, '#e4e4de')),
+    box(3.09, 0.09, 0.09, 0, 2.02, 0, '#e4e4de'),
+    ...[-1.5, 1.5].map((x) => rod([x, 2, 0], [x, 0, -0.95], 0.03, '#b9bbb6', 0.03, 5)),
+    box(3, 0.05, 0.05, 0, 0.03, -0.95, '#b9bbb6'),
+    ...[-1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2].map((x) =>
+      box(0.012, 2.2, 0.012, x, 1, -0.47, '#c9cbc6', 0.445)
+    ),
+    ...[0.3, 0.6, 0.9, 1.2, 1.5, 1.8].map((y) => box(3, 0.012, 0.012, 0, y, -0.95 + y * 0.475, '#c9cbc6')),
+  ],
+  hoop: () => [
+    rod([0, -0.3, -0.7], [0, 3.1, -0.7], 0.07, PIPE, 0.07, 7),
+    rod([0, 3.05, -0.7], [0, 3.05, 0], 0.045, PIPE, 0.045, 6),
+    box(1.7, 1.05, 0.05, 0, 3.4, 0.02, '#e6e3da'),
+    ...[-0.29, 0.29].map((x) => box(0.05, 0.45, 0.02, x, 3.3, 0.055, '#b3312a')),
+    ...[3.09, 3.51].map((y) => box(0.62, 0.05, 0.02, 0, y, 0.055, '#b3312a')),
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+      const p = (k) => [Math.cos(k * 0.785) * 0.23, 3.05, 0.32 + Math.sin(k * 0.785) * 0.23];
+      return rod(p(i), p(i + 1), 0.014, '#c4501f', 0.014, 4);
+    }),
+  ],
+
+  board: () => [
+    box(1, 1.1, 0.05, 0, 0.6, 0, '#ffffff'),
+    box(1, 0.07, 0.12, 0, 1.17, 0, '#a83a2c'),
+    box(1, 0.16, 0.06, 0, 0.12, 0, '#c9a227'),
+    box(0.035, 1.2, 0.12, -0.48, 0.55, -0.06, '#6a5238'),
+  ],
+
+  gym: () => [
+    ...[-3, -1.6, -0.2].map((x) => rod([x, -0.3, 0], [x, 2.4, 0], 0.05, '#ffffff', 0.05, 6)),
+    rod([-3, 2.35, 0], [-1.6, 2.35, 0], 0.022, '#c4c9ca', 0.022, 6),
+    rod([-1.6, 1.95, 0], [-0.2, 1.95, 0], 0.022, '#c4c9ca', 0.022, 6),
+    ...[0.7, 1.35].flatMap((x) => [
+      ...[-0.8, 0.8].map((z) => rod([x, -0.3, z], [x, 1.35, z], 0.045, '#ffffff', 0.045, 6)),
+      rod([x, 1.35, -1.05], [x, 1.35, 1.05], 0.03, '#c4c9ca', 0.03, 6),
+    ]),
+    ...[2.2, 3.2].map((x) => rod([x, -0.3, 0], [x, 2.4, 0], 0.05, '#ffffff', 0.05, 6)),
+    ...[0, 1, 2, 3, 4, 5, 6].map((i) =>
+      rod([2.2, 0.35 + i * 0.32, 0], [3.2, 0.35 + i * 0.32, 0], 0.02, '#c9a227', 0.02, 5)
+    ),
+  ],
+};
+
+const HUE = ['#4f8fc4', '#d2553c', '#4f9a57', '#e0a92e', '#8a62a8', '#e6e2d6'];
+
+const POSTS = {
+  swing: [[-1.75, 0, 0.12], [1.75, 0, 0.12]],
+  tower: [[0, 0, 0.75]],
+  sandbox: [[0, 0, 0.08]],
+  round: [[0, 0, 0.9]],
+  seesaw: [[0, 0, 0.2]],
+  spring: [[0, 0, 0.35]],
+  arch: [[-1.3, 0, 0.3], [1.3, 0, 0.3]],
+  seat: [[-0.5, 0, 0.3], [0.5, 0, 0.3]],
+  table: [[-0.4, 0, 0.5], [0.4, 0, 0.5]],
+  dry: [[-2.6, 0, 0.06], [2.6, 0, 0.06]],
+  beat: [[-1.2, 0, 0.07], [0, 0, 0.12], [1.2, 0, 0.07]],
+  bins: [],
+  goal: [[-1.5, 0, 0.07], [1.5, 0, 0.07]],
+  hoop: [[0, -0.7, 0.09]],
+  gym: [[-3, 0, 0.07], [-1.6, 0, 0.07], [-0.2, 0, 0.07], [2.2, 0, 0.07], [3.2, 0, 0.07]],
+};
+
+const SIZE = {
+  swing: [2.2, 1.6],
+  tower: [1.2, 3],
+  sandbox: [1.5, 1.5],
+  round: [1.4, 1.4],
+  seesaw: [1.8, 0.7],
+  spring: [0.8, 0.6],
+  arch: [1.7, 0.9],
+  seat: [1, 0.6],
+  table: [1.1, 1.2],
+  dry: [3, 1.1],
+  beat: [1.5, 0.7],
+  bins: [2.9, 1.5],
+  gym: [3.4, 1.3],
+};
+const PLAY = ['tower', 'swing', 'sandbox', 'round', 'seesaw', 'arch', 'spring', 'seat', 'seat', 'swing', 'spring'];
+
+
+function placeKits({ yards, pitches, houses, inn, add, pin, wall, free, lie, mark, road }) {
+  const count = {};
+  const dice = (x, z, k = 0) => {
+    let h =
+      (Math.imul(Math.round(x * 4), 73856093) ^ Math.imul(Math.round(z * 4), 19349663) ^ Math.imul(k + 7, 83492791)) |
+      0;
+    return () => {
+      h = (h + 0x6d2b79f5) | 0;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  const spot = (x, z, nx, nz, u, v) => [x + nz * u + nx * v, z - nx * u + nz * v];
+  const put = (kind, x, z, nx, nz, w, color) => {
+    add(kind, x, z, nx, nz, w, color);
+    for (const [u, v, r] of POSTS[kind] || []) pin(...spot(x, z, nx, nz, u, v), r);
+    count[kind] = (count[kind] || 0) + 1;
+  };
+  const flat = (x, z, nx, nz, hu, hv, k = 0.22) => {
+    const L = [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv], [0, 0]].map(([u, v]) => lie(...spot(x, z, nx, nz, u, v)));
+    return Math.max(...L) - Math.min(...L) < k;
+  };
+  const middle = (p) => p.reduce((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]);
+  const longest = (p) => {
+    let e = null;
+    p.forEach((a, i) => {
+      const b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!e || l > e.l) e = { l, ux: (b[0] - a[0]) / l, uz: (b[1] - a[1]) / l };
+    });
+    return e;
+  };
+
+  const frame = (p) => {
+    const c = middle(p),
+      { ux, uz } = longest(p),
+      U = p.map((q) => (q[0] - c[0]) * ux + (q[1] - c[1]) * uz),
+      V = p.map((q) => -(q[0] - c[0]) * uz + (q[1] - c[1]) * ux),
+      u0 = Math.min(...U),
+      u1 = Math.max(...U),
+      v0 = Math.min(...V),
+      v1 = Math.max(...V);
+    return { ux, uz, u0, u1, v0, v1, at: (u, v) => [c[0] + ux * u - uz * v, c[1] + uz * u + ux * v] };
+  };
+
+  for (const p of yards) {
+    const f = frame(p), c = f.at((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2);
+    if (inn(c[0], c[1], 6) || f.u1 - f.u0 < 4) continue;
+    const r = dice(c[0], c[1]),
+      taken = [],
+      list = PLAY.slice(0, Math.max(2, Math.round(((f.u1 - f.u0) * (f.v1 - f.v0)) / 26)));
+    if (r() < 0.4) list.reverse();
+    for (const kind of list.sort((a, b) => SIZE[b][0] * SIZE[b][1] - SIZE[a][0] * SIZE[a][1])) {
+      const R = Math.hypot(...SIZE[kind]) * 0.86;
+      for (let t = 0; t < 26; t++) {
+        const [x, z] = f.at(f.u0 + r() * (f.u1 - f.u0), f.v0 + r() * (f.v1 - f.v0)), turn = Math.floor(r() * 4);
+        const n = [[f.ux, f.uz], [-f.uz, f.ux], [-f.ux, -f.uz], [f.uz, -f.ux]][turn], [hu, hv] = SIZE[kind];
+        if (
+          ![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, b]) =>
+            inside(...spot(x, z, n[0], n[1], a * hu * 0.9, b * hv * 0.9), p)
+          )
+        ) {
+          continue;
+        }
+        if (taken.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + R)) continue;
+        if (!flat(x, z, n[0], n[1], hu, hv, 0.45)) continue;
+        taken.push([x, z, R]);
+        put(kind, x, z, n[0], n[1], 1, HUE[Math.floor(r() * 5)]);
+        break;
+      }
+    }
+  }
+
+  for (const p of pitches) {
+    const f = frame(p), L = f.u1 - f.u0, W = f.v1 - f.v0, c = f.at((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2);
+    if (inn(c[0], c[1], 14) || L < 7 || W < 4) continue;
+    const r = dice(c[0], c[1], 3),
+      full = Math.abs(p.reduce((s, q, i) => {
+        const e = p[(i + 1) % p.length];
+        return s + q[0] * e[1] - e[0] * q[1];
+      }, 0)) / 2 / (L * W);
+    const ends = (kind, gap) => {
+      for (const s of [-1, 1]) {
+        const [x, z] = f.at(s < 0 ? f.u0 + gap : f.u1 - gap, (f.v0 + f.v1) / 2);
+        put(kind, x, z, -f.ux * s, -f.uz * s, 1, '#ffffff');
+      }
+    };
+    if (L < 13 || W < 8) {
+      if (flat(c[0], c[1], -f.uz, f.ux, 3.4, 1.3, 0.35)) {
+        put('gym', c[0], c[1], -f.uz, f.ux, 1, HUE[Math.floor(r() * 5)]);
+      }
+      continue;
+    }
+    const rink = full > 0.86 && L < 64 && W < 34 && L > 20 && r() < 0.6;
+    if (L < 32 && !rink && r() < 0.6) ends('hoop', 1.5);
+    else ends('goal', rink ? 2.6 : 1.6);
+    if (!rink) continue;
+    const hue = HUE[[0, 2, 5, 5][Math.floor(r() * 4)]];
+    const P = [[f.u0, f.v0], [f.u1, f.v0], [f.u1, f.v1], [f.u0, f.v1]].map(([u, v]) => f.at(u, v));
+    P.forEach((a, i) => {
+      const b = P[(i + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.round(l / 3), w = l / n;
+      const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, door = i % 2 ? -1 : Math.floor(n * (0.3 + r() * 0.4));
+      const at = (s) => [a[0] + ux * s, a[1] + uz * s];
+      for (let k = 0; k < n; k++) {
+        if (k === door) continue;
+        const [x, z] = at((k + 0.5) * w);
+
+        add('board', x, z, -uz, ux, w, hue);
+        count.board = (count.board || 0) + 1;
+      }
+      if (door < 0) wall(...a, ...b, 1.2);
+      else {
+        wall(...a, ...at(door * w), 1.2);
+        wall(...at((door + 1) * w), ...b, 1.2);
+      }
+    });
+  }
+
+  const set = [];
+  const clear = (x, z, nx, nz, [hu, hv]) => {
+    for (let u = -hu; u <= hu + 0.01; u += hu / 2) {
+      for (let v = -hv; v <= hv + 0.01; v += hv / 2) if (!free(...spot(x, z, nx, nz, u, v))) return false;
+    }
+    return flat(x, z, nx, nz, hu, hv);
+  };
+  const claim = (kind, x, z, nx, nz, color, near) => {
+    if (inn(x, z, 12) || set.some((q) => Math.hypot(q[1] - x, q[2] - z) < (q[0] === kind ? near : 7))) return false;
+    if (!clear(x, z, nx, nz, SIZE[kind])) return false;
+    set.push([kind, x, z]);
+    put(kind, x, z, nx, nz, 1, color);
+    for (let u = -SIZE[kind][0]; u <= SIZE[kind][0]; u++) {
+      for (let v = -SIZE[kind][1]; v <= SIZE[kind][1]; v++) mark(...spot(x, z, nx, nz, u, v));
+    }
+    if (kind === 'bins') {
+      const q = (u, v) => spot(x, z, nx, nz, u, v);
+      wall(...q(-2.6, -1.1), ...q(2.6, -1.1), 1.7);
+      wall(...q(-2.6, -1.1), ...q(-2.6, 1.05), 1.7);
+      wall(...q(2.6, -1.1), ...q(2.6, 1.05), 1.7);
+      wall(...q(-2.6, 0.1), ...q(2.6, 0.1), 1.4);
+    }
+    return true;
+  };
+  for (const { doors } of houses) {
+    const r = dice(doors[0][0], doors[0][1], 5);
+    for (
+      const [kind, odds, near, far] of [['bins', 0.8, 85, 64], ['dry', 0.75, 60, 34], ['table', 0.55, 70, 32], [
+        'beat',
+        0.5,
+        90,
+        34,
+      ]]
+    ) {
+      if (r() > odds) continue;
+      const hue = kind === 'bins' ? ['#7f8a8c', '#5f7f63', '#8a6b4c'][Math.floor(r() * 3)] : HUE[Math.floor(r() * 6)];
+      for (let t = 0; t < (kind === 'bins' ? 160 : 24); t++) {
+        const [x0, z0, nx, nz] = doors[Math.floor(r() * doors.length)],
+          d = 9 + r() * (far - 9),
+          s = (r() - 0.5) * (kind === 'bins' ? 70 : 30);
+        const x = x0 + nx * d + nz * s, z = z0 + nz * d - nx * s;
+        if (kind !== 'bins') {
+          if (claim(kind, x, z, nx, nz, hue, near)) break;
+          continue;
+        }
+
+        const face = [[nx, nz], [-nx, -nz], [nz, -nx], [-nz, nx]].find(([a, b]) =>
+          !road(x + a * 2, z + b * 2) && road(x + a * 4.4, z + b * 4.4)
+        );
+        if (face && claim(kind, x, z, face[0], face[1], hue, near)) break;
+      }
+    }
+  }
+  return count;
+}
+
+return { KIT: KIT, placeKits: placeKits };})();
 $m["src/world/city-details.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { box: box, merge: merge } = $m["src/core/utils.js"];
 const { indexed: indexed } = $m["src/render/geometry.js"];
+const { Q: Q } = $m["src/core/quality.js"];
 const { S: S } = $m["src/core/seasons.js"];
+const { KIT: KIT } = $m["src/world/yard-kits.js"];
 
 
 const CELL = 50;
@@ -60809,8 +61293,8 @@ const G = {
   open: () => [
     box(1, 0.13, D, 0, 0.2, D / 2, '#8a8882'),
     box(1, 0.84, 0.05, 0, 0.68, D - 0.03, '#ffffff'),
-    box(0.02, 0.84, D, -0.49, 0.68, D / 2, '#e4e4e4'),
-    box(0.02, 0.84, D, 0.49, 0.68, D / 2, '#e4e4e4'),
+    box(0.02, 0.84, D, -0.49, 0.68, D / 2, '#ffffff'),
+    box(0.02, 0.84, D, 0.49, 0.68, D / 2, '#ffffff'),
     box(1.01, 0.05, 0.09, 0, 1.12, D - 0.03, '#a5a39c'),
   ],
   glazed: () => [
@@ -60948,6 +61432,8 @@ G.shopx = () => [
   ...teeth(-2.7, 1.25, 0.42, 2.38, 0.13),
 ];
 
+Object.assign(G, KIT);
+
 function cityDetails(scene, lite) {
   const R = { open: lite ? 75 : 150, glazed: lite ? 75 : 150, porch: lite ? 80 : 130, sign: lite ? 80 : 130 },
     FAR = lite ? 110 : 190,
@@ -60960,18 +61446,20 @@ function cityDetails(scene, lite) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uWin = S.win;
 
-    s.vertexShader = s.vertexShader.replace(
+    s.vertexShader = 'varying vec4 vRib;\n' + s.vertexShader.replace(
       '#include <color_vertex>',
-      'vColor = min(color.r, min(color.g, color.b)) > .97 ? instanceColor.rgb * .74 : color.rgb;',
+      `float wht = step(.97, min(color.r, min(color.g, color.b))); vColor = wht > .5 ? instanceColor.rgb * .74 : color.rgb;
+      vRib = vec4(abs(normal.x) > .5 ? position.z : position.x * length(instanceMatrix[0].xyz), position.y, length(instanceMatrix[0].xyz), wht * step(abs(normal.y), .5));`,
     );
-    s.fragmentShader = 'uniform float uWin;\n' + s.fragmentShader.replace(
+    s.fragmentShader = 'uniform float uWin; varying vec4 vRib;\n' + s.fragmentShader.replace(
       '#include <color_fragment>',
-      '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .78, .81), uWin * smoothstep(.75, .95, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y));',
+      '#include <color_fragment>\nif (vRib.w > .5 && vRib.z > 1.6 && vRib.y > .2 && vRib.y < 1.12) { float q = vRib.x / .145, px = fwidth(q), rb = smoothstep(.36, .5 , abs(fract(q) - .5)); diffuseColor.rgb *= mix(mix(1.06, .66, rb), .96, smoothstep(.35, .8, px)) * mix(.8, 1., smoothstep(.26, .5, vRib.y)); }\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .78, .81), uWin * smoothstep(.75, .95, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y));',
     ).replace(
       '#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .82, .55) * uNi * .5 * step(distance(vColor.rgb, vec3(0.0252, 0.0382, 0.0467)), .004);',
     );
   };
+  for (const k in KIT) R[k] = k === 'goal' || k === 'board' ? FAR : Q.by(130, 90, 70, 50);
   const M = new THREE.Matrix4(), C = new THREE.Color();
   let count = 0, ax = 1e9, az = 1e9;
   return {
@@ -61021,32 +61509,33 @@ function cityDetails(scene, lite) {
         }
       }
       for (const kind in L) {
-        const Q = L[kind];
+        const list = L[kind];
         let m = pools[kind];
-        if (Q.length && (!m || m.instanceMatrix.count < Q.length)) {
+        if (list.length && (!m || m.instanceMatrix.count < list.length)) {
           const g = m?.geometry || indexed(merge(G[kind]()));
           if (m) {
             scene.remove(m);
             m.dispose();
           }
-          m = pools[kind] = new THREE.InstancedMesh(g, mat, Math.ceil(Q.length * 1.4) + 20);
+          m = pools[kind] = new THREE.InstancedMesh(g, mat, Math.ceil(list.length * 1.4) + 20);
           m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           m.setColorAt(0, C);
           m.frustumCulled = false;
+          m.castShadow = m.receiveShadow = Q.advanced && !Q.weak;
           scene.add(m);
         }
         if (!m) continue;
-        Q.forEach((q, i) => {
+        list.forEach((q, i) => {
           const [, x, y, z, nx, nz, w, c] = q;
           M.set(nz * w, 0, nx, x, 0, 1, 0, y, -nx * w, 0, nz, z, 0, 0, 0, 1);
           m.setMatrixAt(i, M);
           m.setColorAt(i, C.setHex(c));
         });
-        m.count = Q.length;
-        m.visible = Q.length > 0;
+        m.count = list.length;
+        m.visible = list.length > 0;
         for (const a of [m.instanceMatrix, m.instanceColor]) {
           a.clearUpdateRanges();
-          a.addUpdateRange(0, Q.length * a.itemSize);
+          a.addUpdateRange(0, list.length * a.itemSize);
           a.needsUpdate = true;
         }
       }
@@ -61228,6 +61717,7 @@ const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { canvas: canvas, clamp: clamp, rng: rng, thin: thin } = $m["src/core/utils.js"];
 const { relief: relief } = $m["src/world/terrain.js"];
 const { cityDetails: cityDetails } = $m["src/world/city-details.js"];
+const { placeKits: placeKits } = $m["src/world/yard-kits.js"];
 const { AREA: AREA } = $m["src/world/area.js"];
 const { EXTRA: EXTRA } = $m["src/core/config.js"];
 const { N: N } = $m["src/world/daytime.js"];
@@ -61807,7 +62297,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
         if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
           c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
         else if (vQ.w > .5) { float W = vQ.z * 2., lw2 = W / vQ.w, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, vQ.w - .5), cen = vQ.w > 3.5 ? step(abs(id - floor(vQ.w * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
-      else if (k == 5.) { c = mix(mix(land, vec3(.12, .20, .08), .4), snow, uWin); }
+      else if (k == 5.) { float bald = smoothstep(.40, .62, n0 * .35 + n1 * .4 + n2 * .25); c = mix(land * vec3(.94, .98, .86), mix(vec3(.23, .185, .125), vec3(.29, .245, .18), n2) * mix(.8, 1.1, n1), bald * .85 * (1. - uWin)); }
 else if (k == 6.) {
         float dp = vE - vQ.w, rip = texture2D(tN, w * .13 + vec2(.0, .1)).b, alg = smoothstep(.6, .72, n0 * .5 + n1 * .5) * uGreen;
         vec3 wt = mix(vec3(.030, .046, .048) * mix(.8, 1.25, rip), vec3(.045, .058, .030) * mix(.7, 1.2, n3), alg * .7);
@@ -61877,7 +62367,7 @@ else if (k == 6.) {
         }
       }
       if (col !== (h.st < 2 ? 2 : 3) || h.st > 2) continue;
-      doors.push([x, z, nx, nz]);
+      doors.push([x, z, nx, nz, 0, h]);
       extra.add('porch', x, 0, z, nx, nz, 1, ['#5b7a68', '#7c6a4e', '#566f86', '#8a5a48'][(m + h.p.length) % 4]);
     }
   };
@@ -62123,7 +62613,7 @@ else if (k == 6.) {
         '#include <fog_vertex>\nvU = aU; vS = aS.x; vV = aS.yzw; vC = aC.rgb; vP = position;',
       );
     s.fragmentShader =
-      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin, uWk; uniform vec3 uAc[8]; varying vec2 vU; varying float vS; varying vec3 vV; varying vec3 vC; varying vec3 vP; float gR; vec3 gLit = vec3(0.);\n' +
+      'precision highp sampler2DArray; uniform sampler2DArray tF; uniform sampler2D tN; uniform float uWin, uWk; uniform vec3 uAc[8]; varying vec2 vU; varying float vS; varying vec3 vV; varying vec3 vC; varying vec3 vP; float gR, gW = 1.; vec3 gLit = vec3(0.);\n' +
       s.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -62131,7 +62621,7 @@ else if (k == 6.) {
       if (st == 6.) { c = vC * mix(.8, 1.15, n1) * mix(.9, 1.1, n2); c = mix(c, vec3(.78, .80, .83) * mix(.85, 1.05, n1), uWin * step(.35, abs(normalize(vNormal).y) + .0) * smoothstep(.2, .45, n2 + .15)); }
       else { bool blind = st > 9.; if (blind) st -= 10.; float fl = floor(vU.y), row = fl < 1. ? 0. : 1. + mod(fl - 1., 3.); vec2 dx = dFdx(vec2(vU.x, vU.y)) * .25, dy = dFdy(vec2(vU.x, vU.y)) * .25; vec2 q = vec2(vU.x * .25, (row + fract(vU.y)) * .25); vec4 t = textureGrad(tF, vec3(q, st), dx, dy); vec3 a = pow(t.rgb, vec3(2.2));
         if (blind) { vec2 e = min(fract(vU), 1. - fract(vU)); a = vec3(.52, .51, .48) * mix(.55, 1., smoothstep(.0, .02, min(e.x, e.y))); }
-        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); vec3 tn = vC;
+        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); gW = 1. - smoothstep(.07, .2, lum); vec3 tn = vC;
         float cd = floor(vV.x + .5), pt = floor(cd / 16.), lv = floor(vV.y + .5), fw = 1. - smoothstep(.05, .2, fwidth(vU.y));
         if (pt > .5 && vU.y > 0.) { vec2 f = fract(vU); vec3 ac = uAc[int(mod(cd, 16.) + .5)], wt = vec3(.86, .85, .80); float cl = mod(floor(vU.x), 4.), sc = mod(floor(vU.x * .25) + floor(vV.z + .5), 2.), on = 0., wh = 0., lo = 0., cr = step(lv - 1., vU.y);
           if (pt == 1.) { wh = .7; on = blind ? 0. : step(sc, .5) * step(mod(cl, 2.), .5) * step(1., vU.y) * step(.09, f.x) * step(f.x, .93) * mix(1., step(.1, f.y) * step(f.y, .94), fw); }
@@ -62144,12 +62634,13 @@ else if (k == 6.) {
         c = a * mix(vec3(1.), tn, smoothstep(.12, .35, lum)) * mix(.82, 1.1, n1) * mix(.92, 1.06, n2); gR = mix(.12, .92, smoothstep(.02, .09, lum)); c *= mix(.72, 1., smoothstep(-.2, 1.2, vU.y)); }
       diffuseColor.rgb = c;
       bool way = vU.y < 1. && st != 3. && st < 5. && mod(floor(vU.x), 4.) == (st < 2. ? 2. : 3.);
-      if (uNi > .01 && st < 6. && vS < 9. && vU.y > 0. && !way) { vec2 id = floor(vU); float h = fract(sin(dot(vec3(id, vC.r * 31. + st), vec3(127.1, 311.7, 74.7))) * 43758.5453), w = 1. - smoothstep(.03, .16, dot(c, vec3(.33)));
+      if (uNi > .01 && st < 6. && vS < 9. && vU.y > 0. && !way) { vec2 id = floor(vU); float h = fract(sin(dot(vec3(id, vC.r * 31. + st), vec3(127.1, 311.7, 74.7))) * 43758.5453), w = (1. - smoothstep(.03, .16, dot(c, vec3(.33)))) * gW;
         vec2 f = fract(vU); w *= step(.16, f.x) * step(f.x, .84) * step(.2, f.y) * step(f.y, .84); gLit = mix(vec3(1., .62, .28), vec3(1., .86, .62), fract(h * 57.3)) * step(h, uWk * .95) * w * mix(.45, 1., fract(h * 91.7)) * uNi * .62; }`,
       ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gLit;');
   };
 
+  const shaded = Q.advanced && !Q.weak;
   const parts = [];
   for (const [k, c] of cells) {
     const x = AREA.x0 + (Math.floor(k / 100) + 0.5) * CELL,
@@ -62159,7 +62650,8 @@ else if (k == 6.) {
         g.computeBoundingSphere();
         o.matrixAutoUpdate = false;
         o.updateMatrix();
-        o.receiveShadow = false;
+        o.receiveShadow = shaded;
+        o.castShadow = shaded && m === bm;
         scene.add(o);
         parts.push({ o, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius });
         return o;
@@ -62315,6 +62807,50 @@ else if (k == 6.) {
 
     world.plats.push({ x: e.x, z: e.z, hx: e.w / 2, hz: 0.42, c: e.ux, s: -e.uz, y: 0.075 });
   }
+
+  const by = new Map();
+  for (const o of doors) {
+    if (o[4]) continue;
+    const h = o[5];
+    (by.get(h) || by.set(h, { doors: [] }).get(h)).doors.push(o);
+  }
+
+  const wide = (q, k) => ({ p: q.p, w: q.w + k }), dot = (x, z, w) => ({ p: [[x, z], [x, z]], w });
+  const busy = makeRoadway([
+    ...roads.map((q) => wide(q, 0.8)),
+    ...B.map((h) => ({ p: [...h.p, h.p[0]], w: 4.4 })),
+    ...canal.map((p) => ({ p, w: 10 })),
+    ...doors.map(([x, z, nx, nz]) => ({ p: [[x, z], [x + nx * 6.5, z + nz * 6.5]], w: 4.4 })),
+    ...[...EXTRA.shelters, ...C.stops].map(([x, z]) => dot(x, z, 16)),
+    ...C.metro.flat().map(([x, z]) => dot(x, z, 18)),
+  ], [...A.lot, ...A.pitch, ...A.yard, ...A.track, ...A.water]);
+
+  for (const p of [...A.yard, ...A.pitch]) {
+    const X = p.map((q) => q[0]), Z = p.map((q) => q[1]);
+    for (let x = Math.min(...X); x < Math.max(...X); x += GC) {
+      for (let z = Math.min(...Z); z < Math.max(...Z); z += GC) {
+        const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC), k = (j * gw + i) * 4 + 2;
+        if (i >= 0 && j >= 0 && i < gw && j < gh && m1[k] < 60 && inside(x, z, p)) m1[k] = 60;
+      }
+    }
+  }
+  const yards = placeKits({
+    yards: A.yard,
+    pitches: A.pitch,
+    houses: [...by.values()],
+    inn: (x, z, m) => Math.max(Math.abs(x), Math.abs(z)) < 303 + m,
+    add: (kind, x, z, nx, nz, w, c) => extra.add(kind, x, 0, z, nx, nz, w, c),
+    pin,
+    wall: (ax, az, bx, bz, y1) =>
+      hard.push({ ax, az, bx, bz, y0: -5, y1, x: (ax + bx) / 2, z: (az + bz) / 2, l: Math.hypot(bx - ax, bz - az) }),
+    free: (x, z) => !busy(x, z) && relief.depth(x, z) < 0.05,
+    lie: (x, z) => relief.at(x, z),
+    mark: (x, z) => {
+      const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
+      if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
+    },
+    road: paved,
+  });
 
 
   {
@@ -62522,7 +63058,7 @@ else if (k == 6.) {
     const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
     return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : ways[(j * gw + i) * 2 + ch] / 255;
   };
-  let n = 0;
+  let n = 0, ex = 1e9, ez = 1e9;
   return {
     area: AREA,
     wall: bm,
@@ -62535,6 +63071,7 @@ else if (k == 6.) {
     metro,
     stops: C.stops,
     made,
+    yards,
     trees: treeCount,
     extra,
     parts,
@@ -62565,7 +63102,9 @@ else if (k == 6.) {
       solid(p.x, p.z);
       extra.update(p);
       signs?.update();
-      if (n++ % 6) return;
+      if (n++ % 6 && Math.abs(cam.x - ex) + Math.abs(cam.z - ez) < 40) return;
+      ex = cam.x;
+      ez = cam.z;
       const see = Math.min(SEE, 2.1 / Math.max(fog, 0.0034));
       for (const q of parts) q.o.visible = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < (see + q.r) ** 2;
     },
@@ -64206,6 +64745,7 @@ function buildTrees(scene, T, list, small = false, shadeArea = null) {
         matrix: local ? m.elements : new Float32Array(m.elements),
         far: null,
         b: bags[kind + v],
+        k: kind,
         v,
       };
 
@@ -64311,6 +64851,7 @@ function buildTrees(scene, T, list, small = false, shadeArea = null) {
       add(K.lush2, 3, N1, SEE, 1, 'lush2');
     });
   }
+  const own = new Set();
   const cast = new Map(), crown = new THREE.Sphere();
   for (const t of list) {
     const v = t.hedge ? 2 : Math.floor(r() * (t.k === 'bush' ? 2 : kinds[t.k].length)),
@@ -64326,6 +64867,7 @@ function buildTrees(scene, T, list, small = false, shadeArea = null) {
     const k = t.k + v;
     (cast.get(k) || cast.set(k, []).get(k)).push(t);
     t.sh = [];
+    own.add(t.e);
   }
 
   for (const [k, L] of cast) {
@@ -64350,6 +64892,61 @@ function buildTrees(scene, T, list, small = false, shadeArea = null) {
       scene.add(im);
     }
   }
+
+  const thaw = (key) => {
+    const late = cold.get(key);
+    if (!late) return;
+    cold.delete(key);
+    for (let q = 0; q < late.length; q += 6) {
+      const kind = NAMES[late[q + 2]], s = late[q + 3];
+      put(late[q], 0, late[q + 1], kind, late[q + 4] % kinds[kind].length, late[q + 5], s, s, false);
+    }
+  };
+
+  const roams = {}, ROAM = Q.by(420, 260, 140, 80);
+  for (const k of Q.advanced ? NAMES : []) {
+    const K = kinds[k][0], L = [];
+    for (const [geo, mat, leaf] of [[K.trunk, dark, 0], [K.lush, foliage, 1], [K.low, sp, 0]]) {
+      if (!geo) continue;
+      const im = new THREE.InstancedMesh(geo, mat, ROAM);
+      im.castShadow = true;
+      im.frustumCulled = false;
+      im.count = 0;
+      im.onBeforeShadow = () => im.count = roams[k].n;
+      im.onAfterShadow = () => im.count = 0;
+      im.boundingSphere = new THREE.Sphere();
+      im.userData.lod = [0, -1e9];
+      im.userData.leaf = !!leaf;
+      im.visible = false;
+      scene.add(im);
+      L.push(im);
+    }
+    roams[k] = { L, n: 0 };
+  }
+  const roam = (x, z, R) => {
+    for (const k in roams) roams[k].n = 0;
+    const L = [];
+    if (R) {
+      for (let i = Math.floor((x - R) / C); i <= Math.floor((x + R) / C); i++) {
+        for (let j = Math.floor((z - R) / C); j <= Math.floor((z + R) / C); j++) {
+          const key = i * 4096 + j;
+          thaw(key);
+          for (const t of H.get(key) || []) {
+            const d = Math.max(Math.abs(t.x - x), Math.abs(t.z - z));
+            if (d < R && !own.has(t)) L.push([d, t]);
+          }
+        }
+      }
+    }
+    L.sort((a, b) => a[0] - b[0]);
+    for (const [, t] of L) {
+      const q = roams[t.k];
+      if (!q || q.n >= ROAM) continue;
+      for (const im of q.L) im.instanceMatrix.array.set(t.matrix, q.n * 16);
+      q.n++;
+    }
+    for (const k in roams) for (const im of roams[k].L) im.instanceMatrix.needsUpdate = true;
+  };
   const it = [], see = { k: 1, revision: 0 }, away = makeFarTrees(scene);
   for (const t of list) away.add(t.x, t.z, t.k, t.h, r());
   let impostors;
@@ -64386,14 +64983,8 @@ function buildTrees(scene, T, list, small = false, shadeArea = null) {
         if (cd > R + C || (cull && !cl && cd > 70 && (cx * vx + cz * vz) / cd < lim - 0.5)) {
           continue;
         }
-        const key = i * 4096 + j, late = cold.get(key);
-        if (late) {
-          cold.delete(key);
-          for (let q = 0; q < late.length; q += 6) {
-            const kind = NAMES[late[q + 2]], s = late[q + 3];
-            put(late[q], 0, late[q + 1], kind, late[q + 4] % kinds[kind].length, late[q + 5], s, s, false);
-          }
-        }
+        const key = i * 4096 + j;
+        thaw(key);
         const L = H.get(key);
         if (!L) continue;
         for (const t of L) {
@@ -64449,6 +65040,7 @@ function buildTrees(scene, T, list, small = false, shadeArea = null) {
     };
   return {
     see,
+    roam,
     batches: P,
     bake(R) {
       if (!Q.advanced || impostors) return;
@@ -64590,7 +65182,7 @@ function makeLawn(scene, G, blocked, small = false, wood = () => false) {
       w = r.range(2.2, 5),
       k = Math.round(r.range(120, 235)),
       q = g.createLinearGradient(0, y, 0, y - h);
-    q.addColorStop(0, `rgb(${k * 0.55 | 0},${k * 0.6 | 0},${k * 0.5 | 0})`);
+    q.addColorStop(0, `rgb(${k * 0.8 | 0},${k * 0.84 | 0},${k * 0.7 | 0})`);
     q.addColorStop(1, `rgb(${k},${k},${k * 0.86 | 0})`);
     g.fillStyle = q;
     g.beginPath();
@@ -64658,7 +65250,7 @@ function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     if (!c.grass) return;
     const pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
       dry = Math.max(0, h2(i * 0.23 | 0, j * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),
-      k = 0.62 + pt * 0.34 + a * 0.2;
+      k = 0.94 + pt * 0.34 + a * 0.24;
     c.x = x;
     c.y = G.height(x, z) - 0.02;
     c.z = z;
@@ -64666,8 +65258,8 @@ function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     c.h = (0.17 + a * 0.17) * (0.6 + pt * 0.75);
     c.cos = Math.cos(a * 6.28);
     c.sin = Math.sin(a * 6.28);
-    c.r = k * (1 + dry * 0.45);
-    c.g = k * (1 + dry * 0.06);
+    c.r = k * (1.12 + dry * 0.45);
+    c.g = k * (1.04 + dry * 0.06);
     c.b = k * (0.86 - dry * 0.1);
   };
   const m = new THREE.Matrix4(), col = new THREE.Color();
@@ -67094,8 +67686,9 @@ async function makeScene({ breath, touch, weak, shadows = 2 }) {
     });
   }
   const sun = new THREE.DirectionalLight('#dfe5ea', 1.25);
-  sun.position.set(28, 90, -32);
+
   sun.target.position.set(8, 0, -14);
+  sun.position.set(77.8, 134, -70).add(sun.target.position);
   const shadowSizes = [
     0,
     Q.low ? 512 : 1024,
@@ -67106,8 +67699,8 @@ async function makeScene({ breath, touch, weak, shadows = 2 }) {
   if (sun.castShadow) sun.shadow.mapSize.setScalar(shadowSizes[shadows]);
   sun.shadow.radius = 9;
   sun.shadow.blurSamples = 18;
-  sun.shadow.bias = -0.0004;
-  Object.assign(sun.shadow.camera, { left: -78, right: 78, top: 78, bottom: -78, near: 10, far: 170 });
+  sun.shadow.bias = -0.00028;
+  Object.assign(sun.shadow.camera, { left: -78, right: 78, top: 78, bottom: -78, near: 20, far: 260 });
   scene.add(sun, sun.target);
 
   sun.updateMatrixWorld();
@@ -67268,6 +67861,194 @@ function makeCrowd(life) {
 }
 
 return { makeCrowd: makeCrowd };})();
+$m["src/render/feet-shade.js"] = (() => {
+
+
+const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { canvas: canvas, tex: tex } = $m["src/core/utils.js"];
+
+const MAX = 72, H = 1.76;
+
+function atlas() {
+  const [c, g] = canvas(256, 256), [c1, g1] = canvas(256, 256);
+
+  g.fillStyle = '#f00';
+  g.filter = 'blur(2.5px)';
+  const part = (x, y, w, h, r = 6) => {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+    g.fill();
+  };
+  part(47, 138, 14, 104);
+  part(67, 138, 14, 104);
+  part(43, 58, 42, 90, 12);
+  part(33, 64, 12, 80);
+  part(83, 64, 12, 80);
+  g.beginPath();
+  g.ellipse(64, 40, 12, 17, 0, 0, 7);
+  g.fill();
+  g.filter = 'none';
+  const spot = (x, y, rx, ry, col) => {
+    g1.save();
+    g1.translate(x, y);
+    g1.scale(rx, ry);
+    const q = g1.createRadialGradient(0, 0, 0, 0, 0, 1);
+    q.addColorStop(0, col);
+    q.addColorStop(0.45, col.replace('1)', '.6)'));
+    q.addColorStop(1, col.replace('1)', '0)'));
+    g1.fillStyle = q;
+    g1.fillRect(-1, -1, 2, 2);
+    g1.restore();
+  };
+  spot(64, 236, 34, 19, 'rgba(0,255,0,1)');
+  spot(192, 128, 60, 120, 'rgba(0,255,0,1)');
+  g.globalCompositeOperation = 'lighter';
+  g.drawImage(c1, 0, 0);
+  const t = tex(c, { repeat: false });
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+
+function makeFeetShade({ scene, sun, list }) {
+  const g = new THREE.PlaneGeometry(1, 1, 1, 5).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
+
+  const uv = g.attributes.uv, P = g.attributes.position;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, P.getX(i) + 0.5, P.getZ(i));
+  const kind = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1).setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('aKind', kind);
+  const uK = { value: 0.5 }, map = { value: atlas() };
+  const mat = new THREE.ShadowMaterial({ transparent: true, depthWrite: false });
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -5;
+  mat.polygonOffsetUnits = -5;
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.uK = uK;
+    s.uniforms.tFeet = map;
+    s.vertexShader = 'attribute float aKind; varying vec2 vF;\n' + s.vertexShader.replace(
+      '#include <project_vertex>',
+      `vF = vec2((uv.x + aKind) * .5, uv.y);
+      vec4 mvPosition = relV(modelMatrix * instanceMatrix * vec4(transformed, 1.));
+      gl_Position = projectionMatrix * mvPosition;`,
+    );
+    s.fragmentShader = 'uniform float uK; uniform sampler2D tFeet; varying vec2 vF;\n' + s.fragmentShader.replace(
+      /gl_FragColor = vec4\([^;]*;/,
+      'vec4 ft = texture2D(tFeet, vF); gl_FragColor = vec4(vec3(0.), max(ft.g * .42, ft.r * uK * getShadowMask()));',
+    );
+  };
+  mat.customProgramCacheKey = () => 'feet';
+  const im = new THREE.InstancedMesh(g, mat, MAX);
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  im.frustumCulled = false;
+  im.receiveShadow = true;
+  im.userData.live = true;
+  im.matrixAutoUpdate = false;
+  im.count = 0;
+  im.renderOrder = 1;
+  scene.add(im);
+  const dir = sun.position.clone().sub(sun.target.position), flat = Math.hypot(dir.x, dir.z);
+  const dx = -dir.x / flat, dz = -dir.z / flat, long = flat / dir.y, m = new THREE.Matrix4();
+
+  const lay = (x, y, z, ax, az, w, l, k) => {
+    if (im.count >= MAX) return;
+    m.set(az * w, 0, ax * l, x, 0, 1, 0, y + 0.03, -ax * w, 0, az * l, z, 0, 0, 0, 1);
+    m.toArray(im.instanceMatrix.array, im.count * 16);
+    kind.array[im.count++] = k;
+  };
+  return {
+    im,
+
+    update(light, sky, eye) {
+      const a = light * 0.25, b = sky * 0.8;
+      uK.value = 0.9 * a / (a + b + 1e-4);
+      im.count = 0;
+      for (const q of list()) {
+        const p = q.at;
+        if ((p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 > 60 * 60) continue;
+        if (q.flat) {
+          const s = Math.sin(q.a), c = Math.cos(q.a);
+          lay(p.x - s * q.l / 2, p.y, p.z - c * q.l / 2, s, c, q.w, q.l, 1);
+        } else {
+          const h = H * (q.h || 1), l = h * long * 1.08;
+          lay(p.x - dx * l * 0.07, p.y, p.z - dz * l * 0.07, dx, dz, h * 0.5, l, 0);
+        }
+      }
+      im.visible = im.count > 0;
+      for (const A of [im.instanceMatrix, kind]) {
+        A.clearUpdateRanges();
+        A.addUpdateRange(0, im.count * A.itemSize);
+        A.needsUpdate = true;
+      }
+    },
+  };
+}
+
+return { makeFeetShade: makeFeetShade };})();
+$m["src/render/roaming-shade.js"] = (() => {
+
+const { relief: relief } = $m["src/world/terrain.js"];
+
+const HOME = 40,
+  STEP = 34,
+  WIDE = 104;
+
+function makeRoamingShade({ sun, trees, moving, bake }) {
+  const cam = sun.shadow.camera, T = sun.target.position, at = { x: T.x, z: T.z, home: true };
+  const home = { x: T.x, y: T.y, z: T.z, half: cam.right, far: cam.far },
+    dir = sun.position.clone().sub(T),
+    hidden = [];
+  let again = 0;
+  sun.shadow.getFrustum().shade = true;
+  function place(x, y, z, half, far) {
+    T.set(x, y, z);
+    sun.position.copy(T).add(dir);
+    Object.assign(cam, { left: -half, right: half, top: half, bottom: -half, far });
+    for (const o of [sun, sun.target]) {
+      o.updateMatrix();
+      o.updateMatrixWorld(true);
+    }
+    cam.updateProjectionMatrix();
+    sun.shadow.updateMatrices(sun);
+    bake();
+  }
+  return {
+    at,
+    update(p) {
+      if (!sun.castShadow) return;
+      if (again && !--again) bake();
+      const far = Math.max(Math.abs(p.x - home.x), Math.abs(p.z - home.z));
+      if (far < HOME || (at.home && far < HOME + 12)) {
+        if (at.home) return;
+        Object.assign(at, { x: home.x, z: home.z, home: true });
+        trees.roam(0, 0, 0);
+        place(home.x, home.y, home.z, home.half, home.far);
+        return;
+      }
+      if (!at.home && Math.max(Math.abs(p.x - at.x), Math.abs(p.z - at.z)) < STEP) return;
+
+      const x = Math.round(p.x / 8) * 8, z = Math.round(p.z / 8) * 8;
+      if (Math.abs(x - at.x) + Math.abs(z - at.z) > 120) again = 40;
+      Object.assign(at, { x, z, home: false });
+      trees.roam(x, z, WIDE + 12);
+      place(x, relief.at(x, z), z, WIDE, 300);
+    },
+
+    before() {
+      for (const o of moving()) {
+        o.traverse((m) => {
+          if (!m.castShadow) return;
+          m.castShadow = false;
+          hidden.push(m);
+        });
+      }
+    },
+    after() {
+      for (const m of hidden) m.castShadow = true;
+      hidden.length = 0;
+    },
+  };
+}
+
+return { makeRoamingShade: makeRoamingShade };})();
 $m["src/render/portals.js"] = (() => {const { relief: relief } = $m["src/world/terrain.js"];
 
 
@@ -68336,6 +69117,8 @@ const { makeSurface: makeSurface } = $m["src/render/surface.js"];
 const { makeScene: makeScene } = $m["src/render/scene.js"];
 const { makeTreeFilter: makeTreeFilter } = $m["src/render/tree-visibility.js"];
 const { makeCrowd: makeCrowd } = $m["src/render/crowd.js"];
+const { makeFeetShade: makeFeetShade } = $m["src/render/feet-shade.js"];
+const { makeRoamingShade: makeRoamingShade } = $m["src/render/roaming-shade.js"];
 const { makeVisibility: makeVisibility } = $m["src/render/visibility.js"];
 const { splitShared: splitShared } = $m["src/render/materials.js"];
 const { slimmer: slimmer } = $m["src/render/lod.js"];
@@ -71878,6 +72661,63 @@ if (touch) {
 }
 
 const crowd = makeCrowd(life);
+
+const alive = new WeakMap(),
+  bony = (o) => {
+    if (!alive.has(o)) {
+      let k = false;
+      o.traverse((m) => k ||= !!(m.isBone || m.isSkinnedMesh));
+      alive.set(o, k);
+    }
+    return alive.get(o);
+  };
+
+const walkers = [], bodyAt = new THREE.Vector3(), feetL = [];
+let walkN = 0;
+const feet = makeFeetShade({
+  scene,
+  sun,
+  list: () => {
+    if (walkN++ % 40 === 0) {
+      const cars = new Set(autos.cars.map((o) => o.live?.root).concat(traffic.all.map((c) => c.bus?.g)));
+      const beasts = new Set(zoo.all.map((o) => o.g)), wings = new Set(birds.all.map((o) => o.g || o.o));
+      walkers.length = 0;
+      for (const g of scene.children) {
+        if (g.isMesh || g === hero.obj || !g.children.length || cars.has(g) || wings.has(g) || !bony(g)) continue;
+        let b = null;
+        g.traverse((m) => b ||= m.isBone ? m : null);
+        if (b) walkers.push({ g, b, beast: beasts.has(g) });
+      }
+    }
+    feetL.length = 0;
+    for (const { g, b, beast } of walkers) {
+      if (!g.visible || !g.parent) continue;
+      const e = b.matrixWorld.elements, P = g.position;
+      if (beast) feetL.push({ at: P, flat: true, a: g.rotation.y, w: 0.3 * g.scale.x, l: 0.75 * g.scale.x });
+      else if (e[5] > 0.55 * g.scale.y) feetL.push({ at: P, h: g.scale.y });
+      else {
+        bodyAt.setFromMatrixPosition(b.matrixWorld);
+        const y = world.height(bodyAt.x, bodyAt.z, bodyAt.y + 0.2);
+        if (bodyAt.y - y < 0.8) {
+          feetL.push({ at: { x: bodyAt.x, y, z: bodyAt.z }, flat: true, a: Math.atan2(e[4], e[6]), w: 0.9, l: 1.9 });
+        }
+      }
+    }
+    if (playing && !fly && !life.ride && flop <= 0 && !editor.on) feetL.push({ at: p, h: hero.obj.scale.y });
+    return feetL;
+  },
+});
+const roamShade = makeRoamingShade({
+  sun,
+  trees: forest,
+  moving: () => {
+    const L = scene.children.filter((o) => !o.isMesh && o.children.length && bony(o));
+    for (const o of autos.cars) if (o.live && (o.by || Math.abs(o.v) > 0.05)) L.push(o.live.root);
+    for (const c of traffic.all) for (const g of [c.o?.live?.root, c.bus?.g]) if (g) L.push(g);
+    return L;
+  },
+  bake: () => autos.api.shadows(),
+});
 const tiny = makeTiny(scene, Q.by(touch ? 6 : 5, 6, 7, 9));
 const lodUpdate = (shadows) => {
   const range = cfg.auto ? LK[tier] : cfg.draw / 100, leafy = S.leaf.value > 0;
@@ -72000,6 +72840,7 @@ function frame(dt) {
   nav.guide(t, p, !!life.ride?.car);
   if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density);
+  if (Q.advanced && !Q.weak) roamShade.update(p);
   signs.update(cam.position);
   median.update(cam.position);
   players.update(t);
@@ -72266,6 +73107,7 @@ function frame(dt) {
   crew.update(dt, t);
   zoo.update(dt, t);
   spook(dt, t, ins && !inBus);
+  feet.update(ins && !inBus ? 0 : sun.intensity, scene.environmentIntensity, cam.position);
   traffic.update(dt, t);
   busRide.carry(dt, cam.position, hero.obj.position);
   phone.update(dt);
@@ -72304,8 +73146,10 @@ function paint() {
   if (deferShadow) R.shadowMap.needsUpdate = false;
   try {
     crowd.hide(view);
+    if (shadows) roamShade.before();
     film.draw(scene, cam);
   } finally {
+    if (shadows) roamShade.after();
     if (deferShadow) R.shadowMap.needsUpdate = true;
     crowd.restore();
   }
@@ -72570,6 +73414,8 @@ window.district = {
   lower,
   farFolk,
   tiny,
+  roamShade,
+  feet,
   get tier() {
     return tier;
   },
