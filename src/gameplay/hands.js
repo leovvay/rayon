@@ -1201,6 +1201,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (lo) h = { t: lo.at.distanceTo(from), at: lo.at, n: dir1.clone().negate(), kind: 'loose' };
       const pr = props?.shot(from, dir1, Math.min(h.t, 45), N > 1 ? 0.8 : 1.6 + (g.push || 0));
       if (pr) h = { t: pr, at: from.clone().addScaledVector(dir1, pr), n: dir1.clone().negate(), kind: 'loose' };
+      props?.lamp(from, dir1, Math.min(h.t, far));
       const pm = mateRay(from, dir1, h.t);
       if (pm) {
         h = { t: pm.t, at: pm.at, n: dir1.clone().negate(), kind: 'mate', o: pm.o, part: pm.part };
