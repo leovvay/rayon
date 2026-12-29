@@ -24,7 +24,11 @@ const NAMES = {
   tForce: 'сила',
   tHome: 'домой',
   tRot: 'поворот экрана',
-  tBrake: 'тормоз',
+  tLeft: 'руль влево',
+  tRight: 'руль вправо',
+  tGas: 'газ',
+  tBack: 'тормоз и назад',
+  tBrake: 'ручник',
   tBeam: 'мигалки',
   tNos: 'нитро',
 };
@@ -98,7 +102,7 @@ export function makePadEditor({ box, pt, size, onOpen, onClose }) {
     car = v;
     H.classList.toggle('padcar', car);
     H.classList.toggle('padfoot', !car);
-    sel = car ? 'tBrake' : 'tHit';
+    sel = car ? 'tGas' : 'tHit';
     show();
   };
   const build = () => {

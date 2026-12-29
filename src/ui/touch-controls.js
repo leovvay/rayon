@@ -3,11 +3,16 @@
 import { cfg } from './settings.js';
 import { clamp } from '../core/utils.js';
 
+const WHEEL = { tLeft: 'KeyA', tRight: 'KeyD', tGas: 'KeyW', tBack: 'KeyS' };
+
 export function touchControls(
   g,
   { $, TP, TW, beam, cv, giveUp, hands, home, hub, keys, say, size, stick, swear, toFly, turn, wide, reach },
 ) {
   const base = $('stick'), knob = base.firstElementChild, pad = $('pad'), T0 = new Map(), H = document.documentElement;
+  // за рулём: 0 всё кнопками, 1 педали и джойстик, 2 один джойстик
+  let wheeled = false;
+  const pedals = () => wheeled && cfg.drv < 2, buttons = () => wheeled && cfg.drv < 1;
   const rest = () => {
     stick.f = stick.s = 0;
     stick.run = stick.lock = false;
@@ -16,7 +21,8 @@ export function touchControls(
   const down = (e, look) => {
     e.preventDefault();
     for (const q of e.changedTouches) {
-      const [X, Y] = TP(q), L = !look && X < TW() * 0.42 && ![...T0.values()].some((v) => v.L);
+      if (WHEEL[q.target.id]) continue; // на педали и руле камера не крутится
+      const [X, Y] = TP(q), L = !look && !buttons() && X < TW() * 0.42 && ![...T0.values()].some((v) => v.L);
       T0.set(q.identifier, { L, x: X, y: Y });
       if (L) {
         rest();
@@ -37,6 +43,10 @@ export function touchControls(
         stick.f = (-dy * c) / R;
         stick.run = d > R + 12;
         stick.lock = dy < -R - 22 && Math.abs(dx) < 46;
+        if (pedals()) {
+          stick.f = 0;
+          stick.run = stick.lock = false;
+        }
         base.classList.toggle('run', stick.run);
         knob.style.transform = `translate(${dx * c / reach()}px, ${dy * c / reach()}px)`;
       } else {
@@ -129,6 +139,53 @@ export function touchControls(
   tap('tGive', () => giveUp());
   tap('tForce', () => g.grip());
   tap('tBeam', beam);
+  // руль и педали. Палец может съехать с «влево» на «вправо», не отрываясь
+  const held = new Map();
+  let floor = 0;
+  const wheel = () => {
+    const on = new Set(held.values());
+    for (const [id, code] of Object.entries(WHEEL)) {
+      on.has(id) ? keys.add(code) : keys.delete(code);
+      $(id).classList.toggle('hit', on.has(id));
+    }
+    // газ в пол: через секунду машина идёт на полную
+    clearTimeout(floor);
+    if (!on.has('tGas')) stick.run = false;
+    else if (!stick.run) floor = setTimeout(() => stick.run = true, 900);
+  };
+  for (const id of Object.keys(WHEEL)) {
+    $(id).addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!g.playing) return;
+      held.set(e.pointerId, id);
+      wheel();
+    });
+  }
+  addEventListener('pointermove', (e) => {
+    const was = held.get(e.pointerId);
+    if (!was) return;
+    const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('button')?.id;
+    if (!WHEEL[id] || id === was) return;
+    held.set(e.pointerId, id);
+    wheel();
+  });
+  for (const n of ['pointerup', 'pointercancel']) {
+    addEventListener(n, (e) => held.delete(e.pointerId) && wheel(), true);
+  }
   tap('tNos', () => keys.add('KeyX'), () => keys.delete('KeyX'));
   tap('tBrake', () => keys.add('Space'), () => keys.delete('Space'));
+  return {
+    // сел за руль или вышел: ни газ, ни автобег не должны остаться нажатыми
+    wheel(on) {
+      if (on === wheeled) return;
+      wheeled = on;
+      held.clear();
+      wheel();
+      rest();
+      for (const [k, v] of T0) if (v.L) T0.delete(k);
+      base.classList.remove('on');
+      Object.assign(base.style, { left: '', top: '', bottom: '' });
+      knob.style.transform = '';
+    },
+  };
 }

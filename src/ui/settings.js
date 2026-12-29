@@ -21,6 +21,7 @@ const DEF = {
   vox: 100,
   fire2: 1,
   hold: 0,
+  drv: 0,
 };
 const LIM = {
   auto: [0, 1],
@@ -41,6 +42,7 @@ const LIM = {
   vox: [0, 150],
   fire2: [0, 1],
   hold: [0, 1],
+  drv: [0, 2],
 };
 const SETS = {
   low: ['низкая', { res: 75, draw: 45, grass: 0, shadow: 1, sharp: 55 }],
@@ -235,6 +237,12 @@ export function makeMenu(
         yes('вверх и вниз наоборот', cfg.invY, (v) => set('invY', v)),
         ...(touch
           ? [
+            pick(
+              'за рулём',
+              [[0, 'кнопки'], [1, 'педали и стик'], [2, 'один стик']],
+              cfg.drv,
+              (v) => set('drv', v),
+            ),
             pick('прицел', [[0, 'нажал'], [1, 'держу']], cfg.hold, (v) => set('hold', v)),
             yes('вторая кнопка огня слева', cfg.fire2, (v) => set('fire2', v)),
             Object.assign(el('button', 'wide', 'двигать кнопки'), { type: 'button', onclick: pad }),
