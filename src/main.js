@@ -60,6 +60,7 @@ import { makePadEditor } from './ui/pad-editor.js';
 import { cfg, loadCfg, makeMenu } from './ui/settings.js';
 import { makeBoss } from './online/admin.js';
 import { makePowers } from './online/powers.js';
+import { makeBroken } from './online/broken.js';
 import { makeSkate, SPOT } from './vehicles/skateboard.js';
 import { setStyle, TOON } from './render/comic-style.js';
 import { makeBreakable } from './world/breakable.js';
@@ -1611,7 +1612,7 @@ life = await makeLife({
 });
 
 // ── онлайн и выбор персонажа ──
-let zoo = null, crew = null;
+let zoo = null, crew = null, broken = null;
 let startShow = false, inHand = () => 0; // руки появятся ниже, а сеть может спросить раньше
 const net = makeNet({
   scene,
@@ -1656,6 +1657,12 @@ const net = makeNet({
     ? skate.heard(e, o, p)
     : hands.remote(e, o)),
   onPower: (w) => force?.read(w),
+  broken: {
+    read: (L) => broken?.read(L),
+    get rows() {
+      return broken?.rows;
+    },
+  },
   boss: {
     read: (w) => boss.read(w),
     get order() {
@@ -2545,6 +2552,13 @@ pack = makePack({
   },
 });
 autos.api.hurt = (o, d, soft) => boom.hurt(o, soft ? Math.min(d, Math.max(0, o.hp - 26)) : d);
+// поломки: свои рассказываем остальным, чужие старые показываем без звона и осколков
+const hushFx = { burst: (...a) => broken?.quiet || fx.burst(...a) },
+  told = {
+    sound: (k, at, v) => broken?.quiet || audio.hit(k, at, v),
+    shadows: () => autos.api.shadows(),
+    tell: (...a) => broken?.tell(...a),
+  };
 const orchard = makeOrchard({
     scene,
     world,
@@ -2565,18 +2579,17 @@ const orchard = makeOrchard({
     world,
     forest,
     trees,
-    fx,
-    api: { sound: (k, at) => audio.hit(k, at), felled: (t) => orchard.felled(t), shadows: () => autos.api.shadows() },
+    fx: hushFx,
+    api: { ...told, felled: (t) => orchard.felled(t) },
   }),
   smash = makeSmash({
     scene,
     world,
     list: propInfo.smash,
     loose,
-    fx,
+    fx: hushFx,
     api: {
-      sound: (k, at) => audio.hit(k, at),
-      shadows: () => autos.api.shadows(),
+      ...told,
       broke: (e, R) => hands.graf?.broke(e, R),
       taken: (e) => life.sitters.some((f) => Math.hypot(f.g.position.x - e.x, f.g.position.z - e.z) < 1.3),
     },
@@ -2587,9 +2600,9 @@ const glass = makeGlass({
   details: city.extra,
   panes,
   loose,
-  fx,
+  fx: hushFx,
   lite,
-  api: { sound: (k, at, v) => audio.hit(k, at, v) },
+  api: told,
 });
 const lamps = makeLamps({
   scene,
@@ -2597,8 +2610,20 @@ const lamps = makeLamps({
   night,
   renderer: R,
   parked: autos.cars,
-  fx,
-  api: { sound: (k, at) => audio.hit(k, at), shadows: () => autos.api.shadows() },
+  fx: hushFx,
+  api: told,
+});
+broken = makeBroken({
+  poke: () => net.poke(),
+  crowd: () => (net.online ? net.others.size : 0),
+  kinds: {
+    0: smash.take,
+    1: glass.take,
+    3: lamps.take,
+    4: lamps.takePost,
+    5: breakable.take,
+    6: (x, z, nx, nz, y) => glass.window(x, z, nx, nz, y, guns.cast),
+  },
 });
 autos.api.plow = (o) => breakable.plow(o) * smash.plow(o) * glass.plow(o) * lamps.plow(o);
 {
@@ -3660,6 +3685,7 @@ function frame(dt) {
   smash.update(dt, p);
   glass.update(dt, p);
   lamps.update(dt, p);
+  broken.update();
   orchard.update(dt);
   boom.update(dt, cam.position, scene.fog, (S.q.win ? 1 : 1.15) * (1 - 0.9 * N.n.value));
   {
@@ -4208,6 +4234,7 @@ cv.addEventListener('webglcontextlost', (e) => {
 window.district = {
   glass,
   lamps,
+  broken,
   profile,
   passes: passes?.stats,
   treeStats: treeFilter.stats,
