@@ -11,6 +11,7 @@ import { makeRagdoll } from '../characters/ragdoll.js';
 import { kindOf, tough } from './talk.js';
 import { adaptive, interval, tick } from './cadence.js';
 import { inView, rememberLeg, walkingStep } from './walking.js';
+import { cfg } from '../ui/settings.js';
 
 const wheel = (R, t, c, spokes, hub) => {
   const L = [
@@ -483,11 +484,12 @@ export async function makeLife(
         life.ride = o;
         api.p.copy(o.pos);
         api.look(o.a + Math.PI);
-        api.say(touchy ? 'слева газ и руль, справа тормоз' : 'W газ, S тормоз, Пробел ручник, F выйти');
+        api.say(touchy ? DRIVE[cfg.drv] || DRIVE[0] : 'W газ, S тормоз, Пробел ручник, F выйти');
       },
     });
   }
-  const touchy = matchMedia('(pointer: coarse)').matches;
+  const touchy = matchMedia('(pointer: coarse)').matches,
+    DRIVE = ['слева руль, справа газ и тормоз', 'слева стик, справа газ и тормоз', 'стик: газ и руль, справа ручник'];
   // пассажиры: рядом с водителем и двое сзади. Место для чужих глаз едет в номере машины: сотни это сиденье
   const placeFor = (o, L) => L.find((k) => !o.pax?.[k]) || 0,
     sit = (o, k) => {
