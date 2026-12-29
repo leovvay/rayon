@@ -234,6 +234,8 @@ export function makeKit(M) {
 const WOOD = ['#6d5a48', '#8c8a80', '#a9a598', '#5c4a3b', '#7b8588'];
 const SCREEN = ['#a9a7a1', '#b4b1a9', '#9b9c98', '#bdb9ae', '#8f979a', '#a89c8c'];
 
+// где у стен двора стёкла: по этому списку их бьют пули (world/glass.js)
+export const panes = [];
 // Квадрат стены: a->b слева направо, если смотреть снаружи
 export function wall(B, { kit, M }, a, b, opt) {
   const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
@@ -319,6 +321,25 @@ export function wall(B, { kit, M }, a, b, opt) {
     cur = s0 + 3;
   });
   fill(cur, L, stairs.length > 0, false);
+
+  panes.push({
+    a,
+    ux,
+    uz,
+    L,
+    base: base + PL,
+    floors,
+    fh: FH,
+    log: LD - 0.07,
+    flat: far || FLAT,
+    bays: bays.map((b) => ({
+      k: b.k,
+      s: b.s,
+      sc: b.sc,
+      w: BAY[b.k].w * b.sc,
+      o: b.k === 'log' ? [[0.1, 1.12, LW - 0.1, 2.72]] : BAY[b.k].o,
+    })),
+  });
 
   // белые заплатки утепления: три секции подряд на случайном этаже
   const patches = new Set();

@@ -128,12 +128,31 @@ G.hump = () =>
     return [box(1 / 12, 0.035, 0.9, x, 0.03, 0, c), box(1 / 12, 0.03, 0.5, x, 0.06, 0, c)];
   }).flat();
 
+// то же после пуль и машин: стёкла высыпались, по краям торчат зубья
+const tooth = (x, y, z, s, a) => box(s, s * 1.7, 0.012, 0, 0, 0, '#a9bcc1').rotateZ(a).translate(x, y, z),
+  teeth = (x0, x1, y0, y1, z) =>
+    Array.from({ length: Math.round((x1 - x0) * 4) }, (_, i) => {
+      const x = x0 + ((i + 0.5) / Math.round((x1 - x0) * 4)) * (x1 - x0), q = (i * 7919) % 11;
+      return q < 7 ? tooth(x, i % 2 ? y0 : y1, z, 0.1 + q * 0.022, q * 0.55) : null;
+    }).filter(Boolean);
+G.stopx = () => [
+  ...G.stop().filter((_, i) => i < 2 || i > 4),
+  ...teeth(-2.95, 2.95, 0.47, 2.33, -0.85),
+];
+G.shopx = () => [
+  ...G.shop().filter((_, i) => i !== 1),
+  box(5.6, 2.1, 0.04, 0, 1.38, 0.02, '#101315'),
+  ...teeth(-2.7, 1.25, 0.42, 2.38, 0.13),
+];
+
 export function cityDetails(scene, lite) {
   const R = { open: lite ? 75 : 150, glazed: lite ? 75 : 150, porch: lite ? 80 : 130, sign: lite ? 80 : 130 },
     FAR = lite ? 110 : 190, // остановки и лежачие: их единицы, видно дальше
     KINDS = Object.keys(G),
     cells = new Map(),
-    pools = {};
+    pools = {},
+    shapes = {},
+    HITS = new Set(['sign', 'pole', 'stop', 'shop']);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   mat.onBeforeCompile = (s) => {
     s.uniforms.uWin = S.win;
@@ -164,6 +183,24 @@ export function cityDetails(scene, lite) {
       return count;
     },
     pools,
+    // вещи рядом: e.F и e.q это место в списке, по нему turn меняет вид
+    near(x, z, R, f) {
+      for (let i = Math.floor((x - R) / CELL); i <= Math.floor((x + R) / CELL); i++) {
+        for (let j = Math.floor((z - R) / CELL); j <= Math.floor((z + R) / CELL); j++) {
+          const F = cells.get(i * 1000 + j) || [];
+          for (let q = 0; q < F.length; q += 8) {
+            const kind = KINDS[F[q]];
+            if (!HITS.has(kind) || (F[q + 1] - x) ** 2 + (F[q + 3] - z) ** 2 > R * R) continue;
+            f({ F, q, kind, at: [F[q + 1], F[q + 2], F[q + 3]], n: [F[q + 4], F[q + 5]] });
+          }
+        }
+      }
+    },
+    turn(e, kind) {
+      e.F[e.q] = kind ? KINDS.indexOf(kind) : -1;
+      ax = 1e9;
+    },
+    geo: (kind) => (shapes[kind] ||= indexed(merge(G[kind]()))),
     update(p) {
       if (Math.hypot(p.x - ax, p.z - az) < 12) return;
       ax = p.x;
@@ -175,6 +212,7 @@ export function cityDetails(scene, lite) {
           const F = cells.get(i * 1000 + j) || [];
           for (let q = 0; q < F.length; q += 8) {
             const kind = KINDS[F[q]];
+            if (!kind) continue;
             if ((F[q + 1] - p.x) ** 2 + (F[q + 3] - p.z) ** 2 < (R[kind] || FAR) ** 2) L[kind].push(F.slice(q, q + 8));
           }
         }

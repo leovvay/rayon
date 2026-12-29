@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { relief } from './terrain.js';
 
 // Лавки, урны, забор садика и низкие оградки: всё слито в большие сетки ради скорости,
 // поэтому помним, какие вершины чьи. Сломали: прячем кусок и роняем вместо него настоящие обломки.
@@ -155,29 +156,32 @@ export function makeSmash({ scene, world, list, loose, fx, api }) {
         if (d < R * (e.kind === 'fence' ? 0.5 : 0.65)) smash(e, e.x - c.x, e.z - c.z, 11 * (1 - d / R) + 2);
       });
     },
-    // удар рукой, битой, ножом: true, если во что-то попали
+    // удар рукой, битой, ножом: расстояние, если во что-то попали
     hit(eye, dir, len, power) {
       let best = null;
-      const l = Math.hypot(dir.x, dir.z);
+      const l = Math.hypot(dir.x, dir.z), e0 = relief.at(eye.x, eye.z);
       around(eye.x, eye.z, len + 1.5, (e) => {
+        // издалека (пуля) сразу отбрасываем всё, что не на линии огня
+        const px = e.x - eye.x, pz = e.z - eye.z, up = relief.at(e.x, e.z) - e0;
+        if (Math.abs(px * dir.z - pz * dir.x) > (l || 1) * 1.7 || px * dir.x + pz * dir.z < -1.7) return;
         const K = KIND[e.kind], c = Math.cos(e.a), s = Math.sin(e.a), top = e.top || 0.6;
         for (let d = 0.3; d < len; d += 0.12) {
-          const x = eye.x + dir.x * d - e.x, z = eye.z + dir.z * d - e.z, y = eye.y + dir.y * d - (e.y || 0);
+          const x = eye.x + dir.x * d - e.x, z = eye.z + dir.z * d - e.z, y = eye.y + dir.y * d - (e.y || 0) - up;
           if (Math.abs(x * c - z * s) > K.R || Math.abs(x * s + z * c) > (e.kind === 'bench' ? 0.4 : 0.22)) continue;
           if (y > top + 0.12 || y < 0) continue;
-          if (!best || d < best.d) best = { d, e };
+          if (!best || d < best.d) best = { d, e, up };
           break;
         }
       });
       if (!best) return false;
-      const e = best.e, at = V(eye.x + dir.x * best.d, eye.y + dir.y * best.d, eye.z + dir.z * best.d);
+      const e = best.e, at = V(eye.x + dir.x * best.d, eye.y + dir.y * best.d - best.up, eye.z + dir.z * best.d);
       e.hp -= power;
       if (e.hp <= 0) smash(e, dir.x / (l || 1), dir.z / (l || 1), 3.4);
       else {
         api.sound(e.kind === 'bench' ? 'thump' : 'clink', at);
         fx.burst(at, 5, { color: e.kind === 'bench' ? '#a07a58' : '#7a7a76', kick: 0.8, size: 0.02 });
       }
-      return true;
+      return best.d;
     },
     // чинят, когда давно и далеко ушёл
     update(dt, p) {

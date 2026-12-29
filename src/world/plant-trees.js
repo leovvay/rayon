@@ -224,6 +224,7 @@ export async function plantTrees(
   // город вокруг двора
   await breath(42);
   const city = buildCity({ scene, D, T, world, trees: forest, lite });
+  forest.far();
   {
     const h = G.height, a = G.roadAt, w = G.walkAt;
     G.height = (x, z) => (city.inn(x, z) ? h(x, z) : 0);

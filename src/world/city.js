@@ -728,6 +728,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
         x: (p[0] + q[0]) / 2,
         z: (p[1] + q[1]) / 2,
         l,
+        win: blind || st > 5 ? null : [u0, u1, fh, h.st === 4 || small ? 1 : h.lv, st], // сетка окон, см. world/glass.js
       });
     });
     if (h.st === 4 && n === 4) { // частный дом: скатная крыша со свесами
@@ -1032,7 +1033,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
     const wall = (u0, v0, u1, v1) => {
       const [ax, az] = [x + nz * u0 + nx * v0, z - nx * u0 + nz * v0];
       const [bx, bz] = [x + nz * u1 + nx * v1, z - nx * u1 + nz * v1];
-      hard.push({ ax, az, bx, bz, y0: -5, y1: 2.7, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 6 });
+      hard.push({ ax, az, bx, bz, y0: -5, y1: 2.7, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 6, stop: true });
     };
     wall(-3, -0.85, 3, -0.85);
     wall(-3, -0.85, -3, 0.5);
@@ -1238,6 +1239,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
           T.n = null;
         }
         for (const c of T.c) {
+          if (c.off) continue; // знак снесли
           mine.add(c);
           near.circles.push(c);
         }
