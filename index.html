@@ -23381,25 +23381,41 @@ const SPORTS = {
     C: -1.12,
     ex: 0.05,
     coupe: 1,
-    tp: 0.27,
+    tp: 0.15,
     ws: [0.3, 1.04],
     rs: [-1.62, -0.72],
     face: 'sport',
     kind: 'p911',
     round: 0.11,
     hip: 0.05,
-    rim: '#24262a',
+    rim: '#b9bcbe',
     max: 30,
     fast: 44,
     acc: 1.75,
     grip: 6.5,
-    top: [[-2.2, 0.7], [-2.15, 0.83], [-1.95, 0.885], [-1.2, 0.93], [0.9, 0.865], [1.45, 0.81], [1.85, 0.735], [
-      2.1,
-      0.64,
-    ], [2.24, 0.52]],
-    gh: [[-2.0, 0.875], [-1.6, 1.01], [-1.2, 1.135], [-0.8, 1.225], [-0.4, 1.28], [-0.05, 1.295], [0.3, 1.255], [
+    tr: 0.05,
+    rc: 0.13,
+    top: [
+      [-2.2, 0.7],
+      [-2.16, 0.8],
+      [-2.0, 0.875],
+      [-1.6, 0.93],
+      [-1.16, 0.945],
+      [-0.5, 0.9],
+      [0.6, 0.875],
+      [
+        1.1,
+        0.872,
+      ],
+      [1.5, 0.852],
+      [1.8, 0.8],
+      [2.02, 0.72],
+      [2.16, 0.61],
+      [2.24, 0.48],
+    ],
+    gh: [[-2.0, 0.885], [-1.6, 1.03], [-1.2, 1.155], [-0.8, 1.245], [-0.4, 1.292], [0, 1.3], [0.3, 1.262], [
       1.14,
-      0.86,
+      0.868,
     ]],
   },
   skyline: {
@@ -23522,7 +23538,7 @@ const SPORTS = {
     kind: 'lambo',
     round: 0.05,
     hip: 0.05,
-    rim: '#1c1d20',
+    rim: '#a4a8ab',
     max: 33,
     fast: 48,
     acc: 1.95,
@@ -23550,7 +23566,7 @@ const wing = (x, y, w, chord) => {
   return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 6 }).translate(x, y, -w / 2);
 };
 
-function sportParts(o, { D, hat, hw, top, gh }) {
+function sportParts(o, { D, hat, hw, strip, top, gh }) {
   const X = o.f, r = o.r, W = o.W, H = hw(X), blk = '#0c0d0f', dk = '#17181a', H2 = hw(r);
   const body = (g) => hat.push(paint(g.index ? g.toNonIndexed() : g, '#ffffff'));
   for (const x of o.wx) D.push(box(2 * o.R + 0.1, 0.42, W * 1.3, x, 0.42, 0, '#050505'));
@@ -23565,15 +23581,15 @@ function sportParts(o, { D, hat, hw, top, gh }) {
       box(o.wx[1] - o.wx[0] - 2 * o.R - 0.16, 0.07, 0.05, (o.wx[0] + o.wx[1]) / 2, 0.265, z * (W - 0.005), dk),
       box(o.wx[1] - o.wx[0] - 2 * o.R - 0.1, 0.016, 0.1, (o.wx[0] + o.wx[1]) / 2, 0.225, z * (W + 0.01), blk),
     );
-    for (let i = 0; i < 3; i++) D.push(box(0.22, 0.12, 0.012, r - 0.03, 0.29, z * (0.12 + i * 0.15), blk));
+    for (let i = 0; i < 3; i++) D.push(box(0.2, 0.1, 0.012, r + 0.04, 0.29, z * (0.12 + i * 0.15), blk));
   }
   if (o.kind === 'p911') {
     for (const z of [1, -1]) {
 
-      const x = 1.93, y = top(x) + 0.012, a = 0.78, u = z * 0.1, zz = z * 0.66;
+      const x = 1.86, y = top(x) + 0.004, a = 0.92, u = z * 0.1, zz = z * 0.66;
       D.push(
         ring(0.122, 0.012, x, y, zz, '#1a1b1d', a, u),
-        disc(0.12, 0.03, x - 0.006, y - 0.006, zz, '#c5ced3', a, u),
+        disc(0.12, 0.03, x - 0.006, y - 0.006, zz, '#7f898f', a, u),
         disc(0.062, 0.036, x, y, zz, '#23272b', a, u),
         disc(0.044, 0.044, x, y, zz, '#e6eef2', a, u),
       );
@@ -23598,7 +23614,8 @@ function sportParts(o, { D, hat, hw, top, gh }) {
         box(0.034, 0.014, 0.26, X + 0.014, 0.425, z * (H - 0.18), '#eef3f6'),
         box(0.036, 0.012, 0.28, X + 0.012, 0.36, z * (H - 0.17), '#2f3236'),
 
-        box(0.2, 0.034, 0.02, r + 0.1, 0.705, z * (hw(r + 0.1) - 0.008), '#8d1417', 0, z * 0.16),
+        ...strip(r + 0.002, r + 0.26, z, 0.672, 0.045, 0.026, '#8d1417', 7),
+        ...strip(r + 0.002, r + 0.2, z, 0.622, 0.05, 0.02, blk, 6),
 
         ring(0.048, 0.01, r - 0.07, 0.31, z * 0.065, '#a9adb0'),
         disc(0.046, 0.08, r - 0.035, 0.31, z * 0.065, '#070707'),
@@ -23610,9 +23627,9 @@ function sportParts(o, { D, hat, hw, top, gh }) {
     }
     D.push(
       box(0.03, 0.12, 0.92, X + 0.008, 0.36, 0, blk),
-      box(0.034, 0.045, W * 1.72, r - 0.008, 0.672, 0, '#8d1417'),
-      box(0.03, 0.05, W * 1.66, r - 0.004, 0.622, 0, blk),
-      box(0.036, 0.008, W * 1.7, r - 0.014, 0.672, 0, '#d8292c'),
+      box(0.034, 0.045, H2 * 2 - 0.02, r - 0.008, 0.672, 0, '#8d1417'),
+      box(0.03, 0.05, H2 * 2 - 0.08, r - 0.004, 0.622, 0, blk),
+      box(0.036, 0.008, H2 * 2 - 0.03, r - 0.014, 0.672, 0, '#d8292c'),
       paint(wing(-2.12, 1.14, 1.65, 0.3), dk),
       box(0.36, 0.012, 0.5, 1.55, top(1.55) - 0.035, 0, blk, 0, 0, -0.17),
     );
@@ -25461,6 +25478,11 @@ SPECS.tractor = {
   tractor: 1,
 };
 
+for (const [k, q] of Object.entries(SPECS)) {
+  if (!q.top || !q.gh || k === 'gelik' || !['modern', 'octavia', 'sport'].includes(q.face) || q.med) continue;
+  curve(q.top);
+  curve(q.gh);
+}
 function deck(S, u) {
   if (S.tractor) return u > 0.1 ? 1.5 : 2.45;
   if (!S.top) return u > 0.75 ? 1.12 : 1.9;
@@ -25470,9 +25492,28 @@ function deck(S, u) {
 function interp(tab, x) {
   if (x <= tab[0][0]) return tab[0][1];
   for (let i = 1; i < tab.length; i++) {
-    if (x <= tab[i][0]) return lerp(tab[i - 1][1], tab[i][1], (x - tab[i - 1][0]) / (tab[i][0] - tab[i - 1][0]));
+    if (x > tab[i][0]) continue;
+    const [x0, y0] = tab[i - 1], [x1, y1] = tab[i], h = x1 - x0, t = (x - x0) / h, m = tab.m;
+    if (!m) return lerp(y0, y1, t);
+    const t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m[i - 1] + (3 * t2 - 2 * t3) * y1 +
+      (t3 - t2) * h * m[i];
   }
   return tab.at(-1)[1];
+}
+
+
+function curve(tab) {
+  const n = tab.length - 1, d = [];
+  for (let i = 0; i < n; i++) d.push((tab[i + 1][1] - tab[i][1]) / (tab[i + 1][0] - tab[i][0]));
+  tab.m = tab.map((_, i) => {
+    if (!i) return d[0];
+    if (i === n) return d[n - 1];
+    const a = d[i - 1], b = d[i];
+    if (a * b <= 0) return 0;
+    const h0 = tab[i][0] - tab[i - 1][0], h1 = tab[i + 1][0] - tab[i][0], u = 2 * h1 + h0, v = h1 + 2 * h0;
+    return (u + v) / (u / a + v / b);
+  });
 }
 function grid(stations, section) {
   const P = [], I = [], S = stations.map(section), m = S[0].length;
@@ -25748,8 +25789,32 @@ function carGeometry(o) {
     st.push({ x, top: interp(top, x), e: 0 });
   }
   for (const y of [T1 - 0.04, 0.55, 0.45, y0]) st.push({ x: f + 0.01, top: Math.max(y, y0), e: 1 });
-  const tp = o.med ? 0.07 : o.tp ? o.tp : mod ? 0.17 : old ? 0.045 : 0.09,
-    hw = (x) => W - tp * Math.pow(smooth(mod ? 1.2 : 1.5, Math.max(f, -r), Math.abs(x)), mod ? 1.6 : 1);
+  const tp = o.med ? 0.07 : o.tp ? o.tp : mod ? (race ? 0.17 : 0.09) : old ? 0.045 : 0.09,
+
+
+    rc = o.rc ?? (mod && !race && !o.med ? 0.1 : 0),
+    hw = (x) => {
+      const e = x < 0 ? -r : f, u = clamp((Math.abs(x) - e + 0.26) / 0.26, 0, 1);
+      return W - (x < 0 && o.tr ? o.tr : tp) *
+          Math.pow(smooth(mod ? 1.3 : 1.5, Math.max(f, -r), Math.abs(x)), race ? 2.2 : mod ? 1.9 : 1) -
+        rc * (1 - Math.sqrt(1 - u * u * 0.98));
+    };
+
+  const strip = (xa, xb, z, y, h, w, c, n = 9) =>
+    [...Array(n).keys()].map((i) => {
+      const a = lerp(xa, xb, i / n), b = lerp(xa, xb, (i + 1) / n), k = Math.sign(a - b), dz = hw(b) - hw(a);
+      return box(
+        Math.hypot(a - b, dz) + 0.006,
+        h,
+        w,
+        (a + b) / 2,
+        y,
+        z * (hw(a) + hw(b)) / 2,
+        c,
+        0,
+        z * Math.atan2(dz * k, Math.abs(a - b)),
+      );
+    });
   const bot = (x) => {
     let b = 0.25 + up0 + 0.06 * smooth(1.6, 2, Math.abs(x));
     for (const c of wx) {
@@ -25785,7 +25850,7 @@ function carGeometry(o) {
       ...[0.66, 0.33, 0].map((q) => [
         t +
         (o.kind === 'p911' && s.x > 1.1
-          ? lerp(0.012, -0.05, smooth(1.1, 1.7, s.x)) * (1 - q * q * q)
+          ? lerp(0.012, -0.065, smooth(1.0, 1.7, s.x)) * (1 - q * q * q)
           : 0.012 * (1 - q * q)),
         (e - c) * q,
       ]),
@@ -26000,32 +26065,10 @@ function carGeometry(o) {
         box(0.02, 0.013, H - 0.55, X + 0.026, 0.638, z * (0.54 + H) / 2, '#f3f7fa'),
         box(0.02, 0.01, H - 0.56, X + 0.024, 0.727, z * (0.55 + H) / 2, '#8d9498'),
       );
-      const x0 = X - 0.005, x1 = X - 0.42;
       D.push(
-        ...[[0.695, 0.09, gl, 0.018], [0.647, 0.012, '#f3f7fa', 0.03]].map(([y, h, c, w]) =>
-          box(
-            Math.hypot(x0 - x1, hw(x0) - hw(x1)),
-            h,
-            w,
-            (x0 + x1) / 2,
-            y,
-            z * (hw(x0) + hw(x1)) / 2,
-            c,
-            0,
-            z * Math.atan2(hw(x1) - hw(x0), x0 - x1),
-          )
-        ),
-        box(
-          0.17,
-          0.05,
-          0.02,
-          X - 0.1,
-          0.7,
-          z * (hw(X - 0.1) + 0.007),
-          '#aebcc4',
-          0,
-          z * Math.atan2(hw(x1) - hw(x0), x0 - x1),
-        ),
+        ...strip(X - 0.005, X - 0.42, z, 0.695, 0.09, 0.018, gl),
+        ...strip(X - 0.005, X - 0.42, z, 0.647, 0.012, 0.03, '#f3f7fa'),
+        ...strip(X - 0.03, X - 0.18, z, 0.7, 0.05, 0.026, '#aebcc4'),
         box(0.02, 0.1, 0.16, X + 0.004, 0.43, z * 0.72, '#1b1c1e'),
         box(0.018, 0.016, 0.13, X + 0.016, 0.45, z * 0.72, cm),
       );
@@ -26057,7 +26100,7 @@ function carGeometry(o) {
         box(0.036, 0.022, 0.29, r - 0.022, 0.945, z * (rz - 0.15), '#a3161a'),
         box(0.036, 0.022, 0.2, r - 0.022, 0.83, z * (rz - 0.1), '#a3161a'),
         box(0.036, 0.13, 0.022, r - 0.022, 0.885, z * (rz - 0.02), '#a3161a'),
-        box(0.32, 0.12, 0.02, r + 0.17, 0.9, z * (hw(r + 0.17) + 0.001), '#4a0a0a', 0, z * 0.12),
+        ...strip(r + 0.005, r + 0.33, z, 0.9, 0.12, 0.02, '#4a0a0a'),
         box(0.02, 0.05, 0.22, r - 0.03, 0.42, z * 0.66, '#4a0a0a'),
       );
     }
@@ -26082,7 +26125,7 @@ function carGeometry(o) {
       }
     });
   } else if (race) {
-    tail = sportParts(o, { D, hat, hw, top: (x) => interp(top, x), gh: (x) => interp(gh, x) });
+    tail = sportParts(o, { D, hat, hw, strip, top: (x) => interp(top, x), gh: (x) => interp(gh, x) });
   } else if (o.med) {
     D.push(
       box(0.14, 0.2, W * 1.84, X, 0.42, 0, '#26282b'),
@@ -26118,7 +26161,7 @@ function carGeometry(o) {
       rz = hw(r),
       yR = T0 - (tall || o.tail ? 0.15 : 0.11),
       hR = tall || o.tail ? 0.2 : 0.13;
-    const wrap = (x0, x1, dy, h, c, w, at = (x) => interp(top, x), n = 4) => {
+    const wrap = (x0, x1, dy, h, c, w, at = (x) => interp(top, x), n = 8) => {
       for (let i = 0; i < n; i++) {
         const xa = lerp(x0, x1, i / n),
           xb = lerp(x0, x1, (i + 1) / n),
@@ -26147,7 +26190,7 @@ function carGeometry(o) {
     };
     wrap(X - 0.01, X - 0.44, -0.082, (q) => 0.094 - q * 0.05, gl, 0.024);
     wrap(X - 0.01, X - 0.36, -0.12, (q) => 0.013 - q * 0.004, '#eef3f6', 0.032);
-    wrap(X - 0.05, X - 0.2, -0.074, 0.046, '#b9c6cd', 0.031, undefined, 2);
+    wrap(X - 0.05, X - 0.2, -0.074, 0.046, '#b9c6cd', 0.031, undefined, 5);
     wrap(X - 0.33, X - 0.42, -0.074, 0.026, '#a8622a', 0.03, undefined, 1);
     for (const z of [1, -1]) {
       const w = wide ? 0.25 : 0.29;
@@ -26215,8 +26258,8 @@ function carGeometry(o) {
     for (let i = 0; i < 3; i++) D.push(box(0.032, 0.007, W * 0.95, X + 0.01, 0.39 + i * 0.028, 0, '#2b2e31'));
 
     const yT = () => yR;
-    wrap(r + 0.01, r + (tall ? 0.16 : 0.27), 0, hR * 0.92, '#4d0b0c', 0.022, yT, 3);
-    wrap(r + 0.02, r + (tall ? 0.13 : 0.22), hR * 0.2, 0.024, '#8d1417', 0.03, yT, 2);
+    wrap(r + 0.01, r + (tall ? 0.16 : 0.27), 0, hR * 0.92, '#4d0b0c', 0.022, yT, 6);
+    wrap(r + 0.02, r + (tall ? 0.13 : 0.22), hR * 0.2, 0.024, '#8d1417', 0.03, yT, 5);
     for (const z of [1, -1]) {
       D.push(
         box(0.026, hR + 0.018, 0.3, r - 0.016, yR, z * (rz - 0.15), '#430909'),
@@ -26551,7 +26594,7 @@ function carGeometry(o) {
       box(0.05, lh, lw, r - (old ? 0.01 : mod && !okt && !o.med ? 0.006 : 0.012), ly, -lz, '#ffffff'),
     ]);
   const wheel = wheelGeo(R, face, o.rim), at = [];
-  for (const x of wx) for (const z of [1, -1]) at.push([x, R, z * (W - 0.095), z]);
+  for (const x of wx) for (const z of [1, -1]) at.push([x, R, z * (W - (mod ? 0.125 : 0.105)), z]);
   const whole = merge([
     ...D,
     ...at.map(([x, y, z, s]) => {
