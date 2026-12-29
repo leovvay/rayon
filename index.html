@@ -4433,7 +4433,7 @@ if (FLAT) {
     `
 	vec3 sky = irradiance * RECIPROCAL_PI; float gl = 1. - material.roughness;
 	reflectedLight.indirectDiffuse += sky * material.diffuseColor;
-	if ( gl > .55 ) { float f = pow( 1. - saturate( dot( geometryNormal, geometryViewDir ) ), 3. ); reflectedLight.indirectSpecular += sky * mix( material.specularColor, vec3( 1. ), f * .6 ) * gl * 1.6; }
+	if ( gl > .55 ) { float f = pow( 1. - saturate( dot( geometryNormal, geometryViewDir ) ), 3. ); reflectedLight.indirectSpecular += sky * mix( material.specularColor * .7, vec3( 1. ), f * .3 ) * gl * 1.15; }
 	`,
   );
   cut('RE_IndirectSpecular_Physical', '');
@@ -60364,6 +60364,67 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
 }
 
 return { makeAutos: makeAutos };})();
+$m["src/world/parking.js"] = (() => {
+
+const SLANT = 0.7;
+const STALL = { along: 6.2, slant: 3.17, one: 2.7, many: 2.7 };
+
+function parkPlan(p, road) {
+  let e = null;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 3) continue;
+    const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const s = p.map((q) => q[0] * u[0] + q[1] * u[1]), t = p.map((q) => q[1] * u[0] - q[0] * u[1]);
+    const s0 = Math.min(...s), t0 = Math.min(...t), w = Math.max(...s) - s0, d = Math.max(...t) - t0;
+    if (!e || w * d < e.w * e.d) e = { u, s0, t0, w, d };
+  }
+  if (!e || Math.min(e.w, e.d) < 2.2 || Math.max(e.w, e.d) < 6) return null;
+  let { u, w, d } = e, v = [-u[1], u[0]];
+  let o = [u[0] * e.s0 + v[0] * e.t0, u[1] * e.s0 + v[1] * e.t0];
+  if (w < d) [u, v, w, d] = [v, u, d, w];
+  const kind = d < 4 ? 'along' : d < 5.6 ? 'slant' : d < 13 ? 'one' : 'many';
+  if (kind !== 'many') {
+    let k = 0;
+    for (let s = 1.5; s < w; s += 3) {
+      const x = o[0] + u[0] * s, z = o[1] + u[1] * s;
+      for (const out of [0.8, 2.2]) {
+        k += road(x - v[0] * out, z - v[1] * out) - road(x + v[0] * (d + out), z + v[1] * (d + out));
+      }
+    }
+    if (k > 0) o = [o[0] + v[0] * d, o[1] + v[1] * d], v = [-v[0], -v[1]];
+  }
+  const n = Math.max(1, Math.round(d / 16));
+  return { o, u, v, w, d, kind, n, step: STALL[kind], code: { along: -3, slant: -2, one: -1 }[kind] ?? -10 - d / n };
+}
+
+const onPlan = ({ o, u, v }, x, z) => [
+  (x - o[0]) * u[0] + (z - o[1]) * u[1],
+  (x - o[0]) * v[0] + (z - o[1]) * v[1],
+];
+
+function stalls(e) {
+  const T = [], M = e.d / e.n, out = [], k = e.kind;
+  if (k === 'many') { for (let i = 0; i < e.n; i++) T.push(i * M + 2.6, (i + 1) * M - 2.6); }
+  else T.push(Math.min(k === 'along' ? 1.15 : k === 'slant' ? 2.25 : 2.6, e.d / 2));
+  const lean = k === 'slant' ? SLANT : 0;
+  const f = k === 'along' ? e.u : [e.v[0] - e.u[0] * lean, e.v[1] - e.u[1] * lean];
+  for (const t of T) {
+    for (let i = Math.ceil((lean * t) / e.step);; i++) {
+      const s = (i + 0.5) * e.step - lean * t;
+      if (s > e.w - (k === 'along' ? 2.8 : 1.3)) break;
+      if (s < 1.2) continue;
+      out.push({
+        x: e.o[0] + e.u[0] * s + e.v[0] * t,
+        z: e.o[1] + e.u[1] * s + e.v[1] * t,
+        a: Math.atan2(-f[1], f[0]),
+      });
+    }
+  }
+  return out;
+}
+
+return { SLANT: SLANT, STALL: STALL, parkPlan: parkPlan, onPlan: onPlan, stalls: stalls };})();
 $m["src/gameplay/shards.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 
 function makeFx(scene, world) {
@@ -60488,6 +60549,7 @@ const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { canvas: canvas, rng: rng, tex: tex } = $m["src/core/utils.js"];
 const { inside: inside } = $m["src/world/collision.js"];
 const { makeAutos: makeAutos } = $m["src/vehicles/cars.js"];
+const { parkPlan: parkPlan, stalls: stalls } = $m["src/world/parking.js"];
 const { makeFx: makeFx } = $m["src/gameplay/shards.js"];
 const { rigid: rigid } = $m["src/world/terrain.js"];
 
@@ -60638,9 +60700,6 @@ async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, lite, w
       if (d > 306 && d < 700) lots.push({ p, c, d });
       else if (!e) lots.push({ p, c, d, east: true });
     }
-
-    for (const e of lots) e.k = e.east ? 1e4 + q() * 1e4 : e.d;
-    lots.sort((a, b) => a.k - b.k);
     const crowd = new Map(), block = ([x, z]) => Math.floor(x / 90) + ',' + Math.floor(z / 90);
 
     const way = [];
@@ -60661,33 +60720,34 @@ async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, lite, w
         const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
         return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < w + gap;
       });
-    const EAST = 230;
-    let all = 0, more = 0;
-    for (const { p, c, east } of lots) {
 
-      const side = p.map((a, i) => {
-        const b = p[(i + 1) % p.length], L = len(a, b), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-        const sg = Math.sign((c[0] - a[0]) * -u[1] + (c[1] - a[1]) * u[0]);
-        return { a, L, u, sg };
-      }).filter((e) => e.L > 6).sort((e, f) => f.L - e.L).slice(0, 4)
-        .find(({ a, L, u, sg }) =>
-          !onWay(a[0] + (u[0] * L) / 2 - u[1] * sg * 2.7, a[1] + (u[1] * L) / 2 + u[0] * sg * 2.7, 2.4)
-        );
-      if (!side) continue;
-      const { a, L, u, sg } = side, B = block(c);
+    const road = (x, z) => onWay(x, z, 0);
+    for (const e of lots) {
+      e.plan = parkPlan(e.p, road);
+
+      e.k = e.east ? 1e4 + q() * 1e4 * (e.plan && e.plan.d < 7 && e.plan.w > 14 ? 0.35 : 1) : e.d;
+    }
+    lots.sort((a, b) => a.k - b.k);
+    const EAST = 380;
+    let all = 0, more = 0;
+    for (const { p, c, east, plan: e } of lots) {
+      if (east ? more >= EAST : all >= 170) continue;
+      if (!e) continue;
+
+      const S = stalls(e), B = block(c), most = Math.min(12, Math.ceil(S.length * 0.5));
+      for (let i = S.length - 1; i > 0; i--) {
+        const k = Math.floor(q() * (i + 1));
+        [S[i], S[k]] = [S[k], S[i]];
+      }
+      const gap = e.kind === 'along' ? 0.8 : e.kind === 'slant' ? 1.7 : 2.1;
       let n = 0;
-      for (
-        let s = 1.6;
-        s < L - 1.3 && n < 7 && (east ? more < EAST && (crowd.get(B) || 0) < 4 : all < 110);
-        s += 2.75
-      ) {
-        const x = a[0] + u[0] * s - u[1] * sg * 2.7, z = a[1] + u[1] * s + u[0] * sg * 2.7;
-        const go = q() < 0.45, type = q.pick(TYPES), color = q.pick(HUES), turn = q() < 0.5 ? Math.PI : 0;
-        const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1);
-        if (!go || !inside(x, z, p) || onWay(x, z, 2.2) || list.some((o) => Math.hypot(o.x - x, o.z - z) < 2.6)) {
-          continue;
-        }
-        list.push({ x, z, y: 0, a: Math.atan2(-u[0], -u[1]) + turn + q.range(-0.05, 0.05), type, color, dirt, snow });
+      for (const { x, z, a } of S) {
+        if (n >= most || (east ? more >= EAST || (crowd.get(B) || 0) >= 11 : all >= 170)) break;
+        const type = q.pick(TYPES), color = q.pick(HUES), turn = e.kind !== 'slant' && q() < 0.4 ? Math.PI : 0;
+        const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1), skew = q.range(-0.05, 0.05);
+        const near = e.kind === 'along' ? 5.4 : 2.45;
+        if (!inside(x, z, p) || onWay(x, z, gap) || list.some((o) => Math.hypot(o.x - x, o.z - z) < near)) continue;
+        list.push({ x, z, y: 0, a: a + turn + skew, type, color, dirt, snow });
         if (east) {
           more++;
           crowd.set(B, (crowd.get(B) || 0) + 1);
@@ -61065,9 +61125,95 @@ const KIT = {
   ],
 };
 
+const deck = () => [
+  box(4.6, 0.7, 2.7, 0, -0.23, 0, '#6b4a2f'),
+  ...[-1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2].map((z) => box(4.6, 0.006, 0.03, 0, 0.123, z, '#3c2919')),
+  ...[-1.15, 1.15].map((x) => rod([x, 0.1, 0], [x, 2.5, 0], 0.03, '#d9d4c6', 0.03, 7)),
+  ...[-1.15, 1.15].map((x) => cyl(0.27, 0.27, 0.08, x, 0.16, 0, '#2c2f31', 10)),
+  ...[-1.5, 0, 1.5].flatMap((x, n) => [
+    box(1.3, 0.42, 0.3, x, 0.33, 1.2, '#4a3524'),
+    ...[-0.45, -0.15, 0.15, 0.45].flatMap((d, i) => [
+      paint(
+        new THREE.IcosahedronGeometry(0.19, 0).scale(1, 0.85, 0.8).rotateY(i * 1.7 + n).translate(x + d, 0.62, 1.2),
+        i % 2 ? '#35602f' : '#44753a',
+      ),
+      ...[0, 1, 2].map((k) =>
+        paint(
+          new THREE.OctahedronGeometry(0.045, 0).translate(
+            x + d + Math.cos(k * 2.1 + i) * 0.1,
+            0.76 - (k % 2) * 0.05,
+            1.23 + Math.sin(k * 2.1 + i) * 0.1,
+          ),
+          ['#c2374b', '#e0b13c', '#d7d3e6'][(i + n) % 3],
+        )
+      ),
+    ]),
+  ]),
+];
+KIT.terrace = () => [
+  ...deck(),
+  ...[-1.15, 1.15].flatMap((x, n) => [
+    cyl(1.22, 0.06, 0.42, x, 2.42, 0, '#ffffff', 8),
+    cyl(1.24, 1.22, 0.14, x, 2.14, 0, '#ffffff', 8),
+    cyl(0.4, 0.4, 0.035, x, 0.84, 0, '#e2ddd0', 14),
+    cyl(0.03, 0.05, 0.05, x + 0.18, 0.88, 0.1, '#f2f0ea', 8),
+    cyl(0.03, 0.05, 0.05, x - 0.16, 0.88, -0.14, '#f2f0ea', 8),
+    ...[0, 1, 2].flatMap((i) => {
+      const a = i * 2.094 + n * 0.6, c = Math.cos(a), q = Math.sin(a), cx = x + c * 0.72, cz = q * 0.72 - 0.08;
+      return [
+        cyl(0.2, 0.2, 0.04, cx, 0.57, cz, '#8f3b2a', 9),
+        box(0.36, 0.34, 0.03, cx + c * 0.2, 0.82, cz + q * 0.2, '#8f3b2a', 0, Math.PI / 2 - a),
+        ...[0.8, 2.4, 3.9, 5.5].map((b) =>
+          rod(
+            [cx + Math.cos(b) * 0.2, 0.1, cz + Math.sin(b) * 0.2],
+            [cx + Math.cos(b) * 0.15, 0.57, cz + Math.sin(b) * 0.15],
+            0.013,
+            DARK,
+            0.013,
+            4,
+          )
+        ),
+      ];
+    }),
+  ]),
+];
+KIT.terracew = () => [
+  ...deck(),
+  ...[-1.15, 1.15].map((x) => cyl(0.17, 0.05, 1.35, x, 1.86, 0, '#ffffff', 8)),
+];
+
+KIT.menu = () => [
+  ...[-1, 1].flatMap((s) => [
+    box(0.62, 1.02, 0.035, 0, 0.5, s * 0.17, '#7b5631', -s * 0.3),
+    box(0.52, 0.86, 0.04, 0, 0.52, s * 0.172, '#1c211f', -s * 0.3),
+    ...[0, 1, 2, 3, 4].map((i) =>
+      box(
+        [0.34, 0.4, 0.26, 0.38, 0.3][i],
+        0.03,
+        0.005,
+        0,
+        0.82 - i * 0.14,
+        s * (0.195 - (0.32 - i * 0.14) * 0.3 + 0.002),
+        i ? '#cfcdc2' : '#d9a441',
+        -s * 0.3,
+      )
+    ),
+  ]),
+];
+
+KIT.awning = () => [
+  ...Array.from({ length: 13 }, (_, i) => {
+    const x = -2.7 + (i + 0.5) * 0.298, c = i % 2 ? '#e9e4d6' : '#ffffff';
+    return [box(0.298, 0.03, 1.16, x, 2.36, 0.62, c, 0.32), box(0.298, 0.2, 0.02, x, 2.08, 1.17, c)];
+  }).flat(),
+  ...[-2.66, 1.13].map((x) => rod([x, 2.02, 0.05], [x, 2.18, 1.14], 0.018, '#c4c9ca', 0.018, 5)),
+];
+
 const HUE = ['#4f8fc4', '#d2553c', '#4f9a57', '#e0a92e', '#8a62a8', '#e6e2d6'];
 
 const POSTS = {
+  terrace: [[-1.15, 0, 0.42], [1.15, 0, 0.42]],
+  menu: [[0, 0, 0.3]],
   swing: [[-1.75, 0, 0.12], [1.75, 0, 0.12]],
   tower: [[0, 0, 0.75]],
   sandbox: [[0, 0, 0.08]],
@@ -61086,6 +61232,7 @@ const POSTS = {
 };
 
 const SIZE = {
+  terrace: [2.4, 1.45],
   swing: [2.2, 1.6],
   tower: [1.2, 3],
   sandbox: [1.5, 1.5],
@@ -61103,7 +61250,7 @@ const SIZE = {
 const PLAY = ['tower', 'swing', 'sandbox', 'round', 'seesaw', 'arch', 'spring', 'seat', 'seat', 'swing', 'spring'];
 
 
-function placeKits({ yards, pitches, houses, inn, add, pin, wall, free, lie, mark, road }) {
+function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin, wall, free, lie, mark, road }) {
   const count = {};
   const dice = (x, z, k = 0) => {
     let h =
@@ -61219,6 +61366,26 @@ function placeKits({ yards, pitches, houses, inn, add, pin, wall, free, lie, mar
         wall(...at((door + 1) * w), ...b, 1.2);
       }
     });
+  }
+
+  const TENT = ['#a8322b', '#2f6b4a', '#c98a1f', '#2d5f86', '#7a3550'];
+  for (const { x, z, nx, nz, y } of cafes) {
+    const hue = TENT[Math.floor(dice(x, z, 9)() * TENT.length)];
+    if (!y) add('awning', x, z, nx, nz, 1, hue);
+    const [mx, mz] = spot(x, z, nx, nz, 3.1, 1.3);
+    if (!road(mx, mz)) put('menu', mx, mz, nz * 0.8 + nx * 0.6, -nx * 0.8 + nz * 0.6, 1, '#ffffff');
+    for (const [u, v] of [[-5.3, 1.9], [-3.4, 2.7], [-1.7, 3]]) {
+      const [cx, cz] = spot(x, z, nx, nz, u, v);
+      const ok = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([a, b]) =>
+        !road(...spot(cx, cz, nx, nz, a * 2.5, b * 1.6))
+      );
+
+      if (shops.some((o) => o.x !== x && Math.hypot(o.x + o.nx * 2 - cx, o.z + o.nz * 2 - cz) < 5)) continue;
+      if (!ok || !flat(cx, cz, nx, nz, ...SIZE.terrace, 0.5)) continue;
+      put('terrace', cx, cz, nx, nz, 1, hue);
+      for (let a = -3; a <= 3; a++) for (let b = -2; b <= 2; b++) mark(...spot(cx, cz, nx, nz, a, b));
+      break;
+    }
   }
 
   const set = [];
@@ -61461,7 +61628,7 @@ function cityDetails(scene, lite) {
   };
   for (const k in KIT) R[k] = k === 'goal' || k === 'board' ? FAR : Q.by(130, 90, 70, 50);
   const M = new THREE.Matrix4(), C = new THREE.Color();
-  let count = 0, ax = 1e9, az = 1e9;
+  let count = 0, ax = 1e9, az = 1e9, cold = false;
   return {
 
     add(kind, x, y, z, nx, nz, w, color) {
@@ -61493,7 +61660,9 @@ function cityDetails(scene, lite) {
     },
     geo: (kind) => (shapes[kind] ||= indexed(merge(G[kind]()))),
     update(p) {
-      if (Math.hypot(p.x - ax, p.z - az) < 12) return;
+      const win = S.win.value > 0.5;
+      if (Math.hypot(p.x - ax, p.z - az) < 12 && win === cold) return;
+      cold = win;
       ax = p.x;
       az = p.z;
       const L = Object.fromEntries(KINDS.map((k) => [k, []])), r = Math.ceil(FAR / CELL);
@@ -61504,7 +61673,9 @@ function cityDetails(scene, lite) {
           for (let q = 0; q < F.length; q += 8) {
             const kind = KINDS[F[q]];
             if (!kind) continue;
-            if ((F[q + 1] - p.x) ** 2 + (F[q + 3] - p.z) ** 2 < (R[kind] || FAR) ** 2) L[kind].push(F.slice(q, q + 8));
+            if ((F[q + 1] - p.x) ** 2 + (F[q + 3] - p.z) ** 2 < (R[kind] || FAR) ** 2) {
+              L[win && kind === 'terrace' ? 'terracew' : kind].push(F.slice(q, q + 8));
+            }
           }
         }
       }
@@ -61617,6 +61788,7 @@ const NAMES = [
   ['КАНЦТОВАРЫ', '#2a6f97'],
   ['РЕМОНТ ТЕЛЕФОНОВ', '#2b2f33'],
 ];
+const CAFE = NAMES.findIndex((e) => e[0] === 'КАФЕ');
 const HOTEL = [574, 618];
 const W = 5.6, H = 0.62, Y = 2.86;
 
@@ -61634,24 +61806,27 @@ function shopSpots(B, doors, hit) {
   B.forEach((h) => {
     if (!h.surf) return;
     const store = h.st === 3 && h.lv < 5, house = h.st < 2 && h.lv > 4 && r() < 0.34;
-    if (!store && !house) return;
+    const hut = !!h.hut;
+    if (!store && !house && !hut) return;
     if (Math.hypot(h.x - HOTEL[0], h.z - HOTEL[1]) < 60) return;
     const n = h.p.length, walls = [];
     h.p.forEach((p, i) => {
       const q = h.p[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (l < (house ? 18 : 7)) return;
       const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l, d = hit((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, nx, nz);
-      if (d < (house ? 24 : 32)) walls.push({ p, q, l, nx, nz, d });
+      if (d < (hut ? 14 : house ? 24 : 32)) walls.push({ p, q, l, nx, nz, d });
     });
     walls.sort((a, b) => a.d - b.d);
-    let left = house ? 2 : Math.min(6, 1 + Math.floor(h.p.length / 6) + h.lv);
+    let left = hut ? 1 : house ? 2 : Math.min(6, 1 + Math.floor(h.p.length / 6) + h.lv);
     for (const w of walls.slice(0, house ? 1 : 2)) {
       const c = Math.max(1, Math.floor((w.l - 1) / (house ? 11 : 8.2)));
       for (let i = 0; i < c && left; i++) {
         const k = (i + 0.5) / c, x = w.p[0] + (w.q[0] - w.p[0]) * k, z = w.p[1] + (w.q[1] - w.p[1]) * k;
         if (taken(x, z)) continue;
 
-        out.push({ x, y: house ? -0.42 : 0, z, nx: w.nx, nz: w.nz, k: Math.floor(r() * NAMES.length) });
+        const own = hut || (store && h.lv === 1 && !i && Math.abs(Math.round(x * 7 + z * 3)) % 5 < 2);
+        const k0 = own ? CAFE : Math.floor(r() * NAMES.length);
+        out.push({ x, y: house ? -0.42 : 0, z, nx: w.nx, nz: w.nz, k: k0 });
         left--;
       }
     }
@@ -61710,7 +61885,24 @@ function buildSigns(scene, spots, lite) {
   return { update: () => (m.emissiveIntensity = N.n.value * 0.85) };
 }
 
-return { shopSpots: shopSpots, buildSigns: buildSigns };})();
+function markHuts(B, road) {
+  for (const h of B) {
+    const n = h.p.length;
+    if (h.st !== 5 || h.lv !== 1 || n > 8) continue;
+    const X = h.p.map((q) => q[0]), Z = h.p.map((q) => q[1]);
+    if (Math.max(...X) - Math.min(...X) > 34 || Math.max(...Z) - Math.min(...Z) > 34) continue;
+    h.hut = h.p.some((p, i) => {
+      const q = h.p[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < 7) return false;
+      const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
+      for (let d = 3; d < 14; d += 1.5) if (road((p[0] + q[0]) / 2 + nx * d, (p[1] + q[1]) / 2 + nz * d)) return true;
+      return false;
+    });
+    if (h.hut) h.st = 3;
+  }
+}
+
+return { CAFE: CAFE, shopSpots: shopSpots, buildSigns: buildSigns, markHuts: markHuts };})();
 $m["src/world/city.js"] = (() => {const { indexed: indexed, lean: lean } = $m["src/render/geometry.js"];
 const { Q: Q } = $m["src/core/quality.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
@@ -61723,8 +61915,9 @@ const { EXTRA: EXTRA } = $m["src/core/config.js"];
 const { N: N } = $m["src/world/daytime.js"];
 const { S: S } = $m["src/core/seasons.js"];
 const { makeRoadway: makeRoadway } = $m["src/world/roadway.js"];
+const { onPlan: onPlan, parkPlan: parkPlan } = $m["src/world/parking.js"];
 const { inside: inside } = $m["src/world/collision.js"];
-const { buildSigns: buildSigns, shopSpots: shopSpots } = $m["src/world/city-shops.js"];
+const { buildSigns: buildSigns, CAFE: CAFE, markHuts: markHuts, shopSpots: shopSpots } = $m["src/world/city-shops.js"];
 
 
 const IN = 299.6;
@@ -62046,10 +62239,10 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     tri(kind, a, b, c);
   };
   const out = (p) => Math.max(Math.abs(p[0]), Math.abs(p[1])) > 297;
-  const poly = (kind, p, ln = 0) => {
+  const poly = (kind, p, ln = 0, plan = null) => {
     const V = p.map((q) => new THREE.Vector2(q[0], q[1]));
     for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(V, [])) {
-      const f = [p[i], p[j], p[k]].map((q) => [q[0], q[1], 0, 0, 0, ln]);
+      const f = [p[i], p[j], p[k]].map((q) => [q[0], q[1], ...(plan ? onPlan(plan, q[0], q[1]) : [0, 0]), 0, ln]);
       tess(kind, ...f);
     }
   };
@@ -62176,7 +62369,11 @@ function buildCity({ scene, D, T, world, trees, lite }) {
   }
   for (const q of roads) if (q.c < 3) ribbon(1, q.p, q.w + 0.34, 0, Object.assign(q.join, { w: q.w }));
   for (const q of roads) if (q.c > 2) ribbon(q.c === 4 ? 7 : 2, q.p, q.w);
-  for (const p of A.lot) poly(3, p);
+  const asphalt = makeRoadway(roads.filter((q) => q.c < 3), []);
+  for (const p of A.lot) {
+    const plan = parkPlan(p, asphalt);
+    poly(3, p, plan ? plan.code : 0, plan);
+  }
   for (const q of roads) if (q.c < 3) ribbon(4, q.p, q.w, q.c === 0 ? Math.max(2, q.ln) : q.c === 1 ? 2 : 0, q.join);
   for (const p of A.pitch) poly(5, p);
   for (const p of A.yard) poly(7, p);
@@ -62296,6 +62493,13 @@ function buildCity({ scene, D, T, world, trees, lite }) {
       else if (k == 3. || k == 4. || k == 8.) { c = mix(rd, slush, uWin); gR = .8;
         if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
           c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
+        else if (k == 3. && vQ.w < -.5) {
+          float M = -vQ.w - 10., t = vQ.y, md = M > 0. ? mod(t, M) : t, dep = M > 0. ? min(md, M - md) : t, way = floor(.5 - vQ.w);
+          float stp = way == 2. ? 3.17 : way == 3. ? 6.2 : 2.7, x = way == 2. ? vQ.x + t * .7 : vQ.x, px = fwidth(x);
+          float li = abs(fract(x / stp + .5) - .5) * stp, ln = (1. - smoothstep(.05, .05 + px, li)) * step(dep, 5.);
+          if (M > 0.) ln = max(ln, (1. - smoothstep(.05, .05 + px, dep)) * step(2., t));
+          ln *= min(1., .2 / max(px, .001)); float oil = (1. - smoothstep(.2, .75, length(vec2((fract(x / stp) - .5) * stp, (dep - 3.1) * .8)))) * smoothstep(.45, .62, n1 * .6 + n2 * .4) * step(way, 2.);
+          c = mix(c * (1. - .35 * oil * (1. - uWin)), vec3(.36), ln * mix(.75, .15, uWin) * smoothstep(.3, .56, n2 * .7 + n1 * .3 + .08)); }
         else if (vQ.w > .5) { float W = vQ.z * 2., lw2 = W / vQ.w, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, vQ.w - .5), cen = vQ.w > 3.5 ? step(abs(id - floor(vQ.w * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
       else if (k == 5.) { float bald = smoothstep(.40, .62, n0 * .35 + n1 * .4 + n2 * .25); c = mix(land * vec3(.94, .98, .86), mix(vec3(.23, .185, .125), vec3(.29, .245, .18), n2) * mix(.8, 1.1, n1), bald * .85 * (1. - uWin)); }
 else if (k == 6.) {
@@ -62373,6 +62577,7 @@ else if (k == 6.) {
   };
   const hard = [];
   let made = 0;
+  markHuts(B, asphalt);
   for (const h of B) {
     const P = h.p, n = P.length, cx = P.reduce((s, p) => s + p[0], 0) / n, cz = P.reduce((s, p) => s + p[1], 0) / n;
     h.x = cx;
@@ -62838,6 +63043,8 @@ else if (k == 6.) {
     yards: A.yard,
     pitches: A.pitch,
     houses: [...by.values()],
+    cafes: stores.filter((o) => o.k === CAFE),
+    shops: stores,
     inn: (x, z, m) => Math.max(Math.abs(x), Math.abs(z)) < 303 + m,
     add: (kind, x, z, nx, nz, w, c) => extra.add(kind, x, 0, z, nx, nz, w, c),
     pin,
