@@ -174,7 +174,7 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
           world.circle(x, z, 0.14);
         } else if (city.roadAt(x, z) > 0.4 || (r.c === 0 && line?.covers(x, z))) continue;
         const k = Math.sign(o) || 1;
-        poles.push([x, z, Math.atan2(uz * k, -ux * k)]);
+        poles.push([x, z, Math.atan2(uz * k, -ux * k), LAMPS.length]); // последнее: какая лампа на столбе
         LAMPS.push([x + uz * k * 1.9, z - ux * k * 1.9, 8.75, 0]);
       }
       s -= l;
@@ -196,7 +196,7 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
     if (Math.hypot(x - lx, z - lz) < 25) return;
     lx = x;
     lz = z;
-    const L = poles.map((q) => [(q[0] - x) ** 2 + (q[1] - z) ** 2, q]).filter((q) => q[0] < 260 ** 2)
+    const L = poles.map((q) => [(q[0] - x) ** 2 + (q[1] - z) ** 2, q]).filter((q) => q[0] < 260 ** 2 && !q[1].down)
       .sort((a, b) => a[0] - b[0]).slice(0, MAX);
     L.forEach(([, q], i) => im.setMatrixAt(i, M.makeRotationY(q[2]).setPosition(q[0], 0, q[1])));
     im.count = L.length;
@@ -225,26 +225,28 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
       }
     });
   }
-  for (const [x, z, , k] of [...LAMPS, ...spill]) {
+  // B: сетка w на h точек с угла i0, j0 общей карты
+  const pour = ([x, z, , k], B, w, h0, i0, j0) => {
     const R = REACH[k],
       h = HIGH[k],
       ch = k === 0 ? 0 : k === 3 ? 2 : 1,
       wall = Math.max(Math.abs(x), Math.abs(z)) < 295 && k < 2;
-    const u = (x - AREA.x0) / GC - 0.5, v = (z - AREA.z0) / GC - 0.5, n = R / GC;
-    for (let j = Math.max(0, Math.ceil(v - n)); j <= Math.min(H - 1, v + n); j++) {
-      for (let i = Math.max(0, Math.ceil(u - n)); i <= Math.min(W - 1, u + n); i++) {
+    const u = (x - AREA.x0) / GC - 0.5 - i0, v = (z - AREA.z0) / GC - 0.5 - j0, n = R / GC;
+    for (let j = Math.max(0, Math.ceil(v - n)); j <= Math.min(h0 - 1, v + n); j++) {
+      for (let i = Math.max(0, Math.ceil(u - n)); i <= Math.min(w - 1, u + n); i++) {
         const d = Math.hypot(i - u, j - v) * GC;
         if (d > R) continue;
         let e = POWER[k] * (1 + (d / h) ** 2) ** -1.5 * (1 - (d / R) ** 2);
         if (wall && d > 3) { // за домом темно
-          const X = AREA.x0 + (i + 0.5) * GC, Z = AREA.z0 + (j + 0.5) * GC, q = world.ray(x, z, X, Z, 2.6);
+          const X = AREA.x0 + (i + i0 + 0.5) * GC, Z = AREA.z0 + (j + j0 + 0.5) * GC, q = world.ray(x, z, X, Z, 2.6);
           if (q < 0.97 && (1 - q) * d > 2.2) e *= 0.06;
         }
-        const o = (j * W + i) * 4 + ch, was = A[o] / 255;
-        A[o] = Math.min(255, Math.sqrt(was * was + e) * 255);
+        const o = (j * w + i) * 4 + ch, was = B[o] / 255;
+        B[o] = Math.min(255, Math.sqrt(was * was + e) * 255);
       }
     }
-  }
+  };
+  for (const l of [...LAMPS, ...spill]) pour(l, A, W, H, 0, 0);
   const t = new THREE.DataTexture(A, W, H, THREE.RGBAFormat);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
@@ -261,7 +263,32 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
   let cnt = 0, fires = [];
   const night = {
     poles,
+    pole,
     lamps: LAMPS,
+    // столб упал или вернулся: пересобрать ближние
+    recount() {
+      lx = 1e9;
+    },
+    // лампу i разбили или поменяли: огонёк и пятно света под ней. Всю карту не трогаем, только кусок вокруг
+    relight(renderer, i) {
+      const l = LAMPS[i], k = l[3], c = l.off ? [0, 0, 0] : TONE[k];
+      P.aC.setXYZ(i, ...c);
+      P.aC.needsUpdate = true;
+      const n = Math.ceil(REACH[k] / GC) + 1,
+        i0 = Math.max(0, Math.floor((l[0] - AREA.x0) / GC) - n),
+        j0 = Math.max(0, Math.floor((l[1] - AREA.z0) / GC) - n),
+        w = Math.min(W - i0, 2 * n + 1),
+        h = Math.min(H - j0, 2 * n + 1);
+      if (w < 1 || h < 1) return;
+      const B = new Uint8Array(w * h * 4), far = REACH[k] + n * GC;
+      for (const q of [...LAMPS, ...spill]) {
+        if (!q.off && Math.abs(q[0] - l[0]) < far + 8 && Math.abs(q[1] - l[1]) < far + 8) pour(q, B, w, h, i0, j0);
+      }
+      const bit = new THREE.DataTexture(B, w, h, THREE.RGBAFormat);
+      bit.needsUpdate = true;
+      renderer.copyTextureToTexture(bit, N.map.value, null, new THREE.Vector2(i0, j0));
+      bit.dispose();
+    },
     // огонёк, который видно: фара, габарит, мигалка
     dot(x, y, z, c, size, k = 1) {
       if (cnt >= LIVE || k <= 0.01) return;

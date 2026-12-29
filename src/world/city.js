@@ -1055,7 +1055,7 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       const wall = (u0, v0, u1, v1) => {
         const [ax, az] = [x + nz * u0 + nx * v0, z - nx * u0 + nz * v0];
         const [bx, bz] = [x + nz * u1 + nx * v1, z - nx * u1 + nz * v1];
-        hard.push({ ax, az, bx, bz, y0: -5, y1: 3, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 9 });
+        hard.push({ ax, az, bx, bz, y0: -5, y1: 3, cam: true, x: (ax + bx) / 2, z: (az + bz) / 2, l: 9, metro: true });
       };
       wall(-2.4, -4, 2.4, -4);
       wall(-2.4, -4, -2.4, 3.6);

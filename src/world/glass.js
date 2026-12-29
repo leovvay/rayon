@@ -171,7 +171,14 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
         s.cam = false;
       }
     }
-    for (const u of [-1.9, 0, 1.9]) {
+    if (e.kind === 'metro') {
+      e.segs = world.segs.filter((s) => s.metro && Math.hypot(s.x - x, s.z - z) < 5);
+      for (const s of e.segs) s.y1 = 1.1; // гранит остался
+      for (const [u, d] of [[-2.4, -2], [-2.4, 1.5], [2.4, -2], [2.4, 1.5], [0, -3.95]]) {
+        ring(V(x + nz * u + nx * d, y + 1.9, z - nx * u + nz * d), true, { x: nx, z: nz });
+      }
+    }
+    for (const u of e.kind === 'metro' ? [] : [-1.9, 0, 1.9]) {
       const d = e.kind === 'stop' ? -0.85 : 0.2;
       ring(V(x + nz * u + nx * d, y + 1.4, z - nx * u + nz * d), true, { x: nx, z: nz });
     }
@@ -185,6 +192,11 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
   };
   const inGlass = (e, p, k = 0) => {
     const [u, y, v] = local(e, p);
+    if (e.kind === 'metro') {
+      return y > 1.1 - k && y < 2.65 + k &&
+        ((Math.abs(Math.abs(u) - 2.4) < 0.3 + k && v > -4 - k && v < 3.4 + k) ||
+          (Math.abs(v + 3.95) < 0.3 + k && Math.abs(u) < 2.4 + k));
+    }
     return e.kind === 'shop'
       ? Math.abs(u) < 2.75 + k && y > 0.35 - k && y < 2.42 + k && Math.abs(v) < 0.5 + k
       : e.kind === 'stop' && y > 0.45 - k && y < 2.35 + k &&
@@ -222,7 +234,7 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
     shot(h) {
       if (h.kind !== 'wall' || h.o?.room) return false;
       let hit = false;
-      details.near(h.at.x, h.at.z, 4, (e) => {
+      details.near(h.at.x, h.at.z, 6, (e) => {
         if (!hit && inGlass(e, h.at)) hit = shatter(e);
       });
       return hit || house(h);
@@ -269,7 +281,7 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
       details.near(c.x, c.z, R * 1.5, (e) => {
         const dx = e.at[0] - c.x, dz = e.at[2] - c.z, d = Math.hypot(dx, dz);
         if (!post(e)) {
-          if (e.kind === 'stop' || e.kind === 'shop') shatter(e);
+          if (!e.kind.endsWith('x')) shatter(e);
         } else if (d < R * 0.75) knock(e, dx, dz, 12 * (1 - d / R));
       });
       const a = V(c.x, c.y + 0.8, c.z);
@@ -287,7 +299,7 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
         lost.splice(i, 1);
         details.turn(e, e.kind);
         for (const s of e.segs || []) {
-          s.y1 = 2.7;
+          s.y1 = s.metro ? 3 : 2.7;
           s.cam = true;
         }
         if (e.c) e.c.off = false;

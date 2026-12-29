@@ -89,6 +89,7 @@ G.shop = () => [
 ];
 // пилястра двухэтажного торгового центра
 G.rib = () => [box(0.42, 6.9, 0.34, 0, 3.42, 0.15, '#d8d5cc')];
+const METRO_GLASS = 17;
 // вход в метро: гранитные стенки, стеклянная крыша, ступени вниз, красная буква на столбе. Лицом (+z) к людям
 G.metro = () => [
   ...[-2.4, 2.4].map((x) => box(0.3, 1.05, 7.6, x, 0.52, -0.2, '#8d8880')),
@@ -99,6 +100,7 @@ G.metro = () => [
     box(4.5, 0.02, 0.3, 0, 0.068, 2 - i * 0.62, ['#7b7770', '#5e5b56', '#434140', '#2c2b2a', '#1b1b1b'][i])
   ),
   ...[-2.4, 2.4].flatMap((x) => [-3.9, -0.3, 3.4].map((z) => box(0.1, 1.7, 0.1, x, 1.95, z, '#3b4146'))),
+  // отсюда три стекла: их номер в METRO_GLASS
   ...[-2.4, 2.4].map((x) => box(0.03, 1.5, 7.2, x, 1.86, -0.25, '#55646b')),
   box(4.8, 1.5, 0.03, 0, 1.86, -3.95, '#55646b'),
   box(5.5, 0.16, 8.3, 0, 2.82, -0.2, '#40474c'),
@@ -139,6 +141,12 @@ G.stopx = () => [
   ...G.stop().filter((_, i) => i < 2 || i > 4),
   ...teeth(-2.95, 2.95, 0.47, 2.33, -0.85),
 ];
+// вход в метро: крыша на столбиках осталась, стёкла по бокам и сзади осыпались
+G.metrox = () => [
+  ...G.metro().filter((_, i) => i < METRO_GLASS || i > METRO_GLASS + 2),
+  ...[-2.4, 2.4].flatMap((x) => teeth(-3.3, 3.8, 1.14, 2.6, 0).map((t) => t.rotateY(Math.PI / 2).translate(x, 0, 0))),
+  ...teeth(-2.35, 2.35, 1.14, 2.6, -3.95),
+];
 G.shopx = () => [
   ...G.shop().filter((_, i) => i !== 1),
   box(5.6, 2.1, 0.04, 0, 1.38, 0.02, '#101315'),
@@ -152,7 +160,7 @@ export function cityDetails(scene, lite) {
     cells = new Map(),
     pools = {},
     shapes = {},
-    HITS = new Set(['sign', 'pole', 'stop', 'shop']);
+    HITS = new Set(['sign', 'pole', 'stop', 'shop', 'metro']);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   mat.onBeforeCompile = (s) => {
     s.uniforms.uWin = S.win;
