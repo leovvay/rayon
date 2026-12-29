@@ -20838,7 +20838,9 @@ function unpack(b) {
 const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : null);
 const nick = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) : '');
 
-function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPaint, onPower, say, boss }) {
+function makeNet(
+  { scene, T, life, autos, me, onCount, onMic, onEvent, onItem, onPaint, onPower, say, boss, broken },
+) {
 
   const hushed = new Set();
   try {
@@ -21044,6 +21046,7 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, o
         o.ev = e[0];
       }
     }
+    if (P.b) broken?.read(P.b);
     if (Array.isArray(P.a)) hear(o, P.a);
   };
   function hear(o, a) {
@@ -21237,7 +21240,7 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, o
     let size = L.reduce((s, q) => s + q.n, 0), more = false;
     while (inkQ.length && L.length < 24) {
       const k = JSON.stringify(inkQ[0]).length;
-      if (size && size + k > 2400) break;
+      if (size && size + k > (mic ? 900 : 2400)) break;
       L.push({ c: inkQ.shift(), n: k, end: n + 1300 });
       size += k;
       more = true;
@@ -21275,6 +21278,7 @@ function makeNet({ scene, T, life, autos, me, onCount, onMic, onEvent, onItem, o
       ...(ev ? { e: ev } : {}),
       ...(pow && performance.now() < pow.end ? { m: pow.w } : {}),
       ...(ink ? { s: ink.length ? ink.map((q) => q.c) : null } : {}),
+      b: broken?.rows || null,
       ...(voice ? { a: [seq, ...frames] } : {}),
       ...(voice ? {} : { w: boss?.order || null }),
     }).catch((e) => {
@@ -51277,6 +51281,95 @@ function makePowers({ boss, net, box, touch, say, api, body }) {
 }
 
 return { makePowers: makePowers };})();
+$m["src/online/broken.js"] = (() => {
+
+
+
+const HOLD = 1300,
+  AGAIN = 7000,
+  PAGE = 12,
+  LIFE = 240000,
+  SEEN = 20000;
+
+function makeBroken({ kinds, poke, crowd }) {
+  const mine = new Map(), seen = new Map(), queue = [];
+  let out = [], last = 0, next = 0, turn = 0, busy = false, quiet = false, known = 0;
+  const id = (r) => r[0] + ',' + r[1] + ',' + r[2] + (r[0] === 6 ? ',' + r[4] : '');
+  return {
+
+    get quiet() {
+      return quiet;
+    },
+    get count() {
+      return [mine.size, queue.length, out.length];
+    },
+
+    tell(kind, x, z, dx = 0, dz = 0, v = 0) {
+      if (busy) return;
+      const r = [kind, x, z, Math.atan2(dx, dz), v].map((q, i) => i ? Math.round(q * 10) : q);
+      mine.set(id(r), { r, at: performance.now() });
+      if (mine.size > 90) mine.delete(mine.keys().next().value);
+      if (crowd()) queue.push([...r, 1]);
+    },
+
+    get rows() {
+      return out.length ? out.map((q) => q.r) : null;
+    },
+    update() {
+      const n = performance.now(), gap = n - last, many = crowd(), was = out.length;
+      last = n;
+      if (gap > 200) { for (const q of out) q.end += gap; }
+      out = out.filter((q) => n < q.end);
+      if (!many) {
+        queue.length = 0;
+        known = 0;
+        return;
+      }
+      if (many > known) next = Math.min(next, n + 1500);
+      known = many;
+      let more = false;
+      if (!queue.length && !out.length && n > next) {
+        for (const [k, q] of mine) if (n - q.at > LIFE) mine.delete(k);
+        const L = [...mine.values()];
+        if (turn >= L.length) turn = 0;
+        queue.push(...L.slice(turn, turn + PAGE).map((q) => [...q.r, 0]));
+        turn += PAGE;
+        next = n + (turn < L.length ? HOLD : AGAIN);
+      }
+      while (queue.length && out.length < PAGE) {
+        out.push({ r: queue.shift(), end: n + HOLD });
+        more = true;
+      }
+      if (more || out.length !== was) poke();
+    },
+
+    read(L) {
+      if (!Array.isArray(L) || L.length > PAGE) return;
+      const n = performance.now();
+      for (const r of L) {
+        if (!Array.isArray(r) || r.length !== 6 || !r.every((q) => Number.isInteger(q) && Math.abs(q) < 1e6)) continue;
+        const k = id(r), t = seen.get(k), f = kinds[r[0]];
+        if (!f || (t && n - t < SEEN)) continue;
+        seen.delete(k);
+        seen.set(k, n);
+        if (seen.size > 500) seen.delete(seen.keys().next().value);
+        busy = true;
+        quiet = !r[5];
+        try {
+          const a = r[3] / 10;
+
+          if (!f(r[1] / 10, r[2] / 10, Math.sin(a), Math.cos(a), Math.max(-30, Math.min(120, r[4] / 10)))) {
+            seen.delete(k);
+          }
+        } finally {
+          busy = quiet = false;
+        }
+      }
+    },
+  };
+}
+
+return { makeBroken: makeBroken };})();
 $m["src/world/breakable.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { S: S } = $m["src/core/seasons.js"];
 
@@ -51327,6 +51420,7 @@ function makeBreakable({ scene, world, forest, trees, fx, api }) {
     leaves(t, 0.5, 16);
     api.sound('rustle', t);
     lost.push({ t, age: 0 });
+    api.tell?.(5, t.x, t.z, Math.sin(a), Math.cos(a), 5);
   };
 
   const fell = (t, dx, dz, v = 5) => {
@@ -51362,6 +51456,7 @@ function makeBreakable({ scene, world, forest, trees, fx, api }) {
     api.sound('snap', t);
     api.sound('rustle', t);
     api.felled?.(t);
+    api.tell?.(5, t.x, t.z, dx, dz, Math.min(20, v));
     if (down.length > 14) drop(down[0]);
     return o;
   };
@@ -51406,6 +51501,17 @@ function makeBreakable({ scene, world, forest, trees, fx, api }) {
       });
     },
     fell,
+
+    take(x, z, dx, dz, v) {
+      let best = null, d = 0.35;
+      around(x, z, 1, (t, l) => {
+        if (l < d) [best, d] = [t, l];
+      });
+      if (!best) return false;
+      if (best.k === 'bush') crush(best, Math.atan2(dx, dz));
+      else fell(best, dx, dz, Math.max(2, v));
+      return true;
+    },
     update(dt, p) {
       for (let i = down.length - 1; i >= 0; i--) {
         const o = down[i];
@@ -51574,6 +51680,7 @@ function makeSmash({ scene, world, list, loose, fx, api }) {
     if (e.bench) e.bench.gone = true;
     lost.push(e);
     api.broke?.(e, K.R);
+    api.tell?.(0, e.x, e.z, dx, dz, Math.min(20, v));
     const at = { x: e.x, y: world.height(e.x, e.z, 1), z: e.z };
     api.sound(K.snd, at);
     if (e.kind === 'fence' || e.kind === 'rail') api.sound('clink', at);
@@ -51590,6 +51697,15 @@ function makeSmash({ scene, world, list, loose, fx, api }) {
   return {
     list,
     smash,
+
+    take(x, z, dx, dz, v) {
+      let best = null, d = 0.35;
+      around(x, z, 1, (e) => {
+        const l = Math.hypot(e.x - x, e.z - z);
+        if (l < d) [best, d] = [e, l];
+      });
+      return !!best && smash(best, dx, dz, Math.max(2, v));
+    },
 
     plow(o) {
       const v = Math.abs(o.v);
@@ -51785,6 +51901,7 @@ function makeGlass({ scene, world, details, panes, loose, fx, lite, api }) {
     im.count = Math.max(im.count, holes.length);
     im.instanceMatrix.needsUpdate = true;
     ring(at.clone().addScaledVector(n, 0.08 + out), false, n);
+    api.tell?.(6, at.x, at.z, n.x, n.z, at.y);
     return true;
   }
 
@@ -51855,6 +51972,7 @@ function makeGlass({ scene, world, details, panes, loose, fx, lite, api }) {
     }
     e.age = 0;
     lost.push(e);
+    api.tell?.(1, x, z);
     return true;
   }
   const local = (e, p) => {
@@ -51896,11 +52014,30 @@ function makeGlass({ scene, world, details, panes, loose, fx, lite, api }) {
     }
     api.sound('clink', m.position);
     api.sound('crash', m.position, 3);
+    api.tell?.(1, e.at[0], e.at[2], dx, dz, Math.min(20, v));
     e.age = 0;
     lost.push(e);
   }
   const post = (e) => e.kind === 'sign' || e.kind === 'pole';
   return {
+
+    take(x, z, dx, dz, v) {
+      let best = null, d = 0.35;
+      details.near(x, z, 1, (e) => {
+        const l = Math.hypot(e.at[0] - x, e.at[2] - z);
+        if (l < d && !e.kind.endsWith('x')) [best, d] = [e, l];
+      });
+      if (!best) return false;
+      if (post(best)) knock(best, dx, dz, Math.max(3, v));
+      else shatter(best);
+      return true;
+    },
+
+    window(x, z, nx, nz, y, cast) {
+      const n = V(nx, 0, nz),
+        h = cast(V(x, y, z).addScaledVector(n, 0.8), n.clone().negate(), 1.6, { folk: false, cars: false });
+      return h.kind === 'wall' && !h.o?.room && house(h);
+    },
 
     shot(h) {
       if (h.kind !== 'wall' || h.o?.room) return false;
@@ -52040,6 +52177,7 @@ function makeLamps({ scene, world, night, renderer, parked, fx, api }) {
     fx.burst(at, 14, { color: '#d5dfe0', spread: [0.2, 0.08, 0.2], vel: [0, 0.2, 0], kick: 1.2, size: 0.03 });
     fx.burst(at, 12, { color: '#ffd48a', spread: [0.1, 0.05, 0.1], vel: [0, 0.6, 0], kick: 2.2, size: 0.012 });
     api.sound('glass', at);
+    api.tell?.(3, b.x, b.z);
     return true;
   }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
@@ -52079,6 +52217,7 @@ function makeLamps({ scene, world, night, renderer, parked, fx, api }) {
     fx.burst(at, 16, { color: '#ffd48a', vel: [dx * 2, 1.4, dz * 2], spread: [0.1, 0.2, 0.1], kick: 2, size: 0.012 });
     api.sound('crash', at);
     api.shadows();
+    api.tell?.(4, e.x, e.z, dx, dz, Math.min(20, v));
     if (down.length > 12) heal(down.shift());
   }
   function heal(o) {
@@ -52089,6 +52228,22 @@ function makeLamps({ scene, world, night, renderer, parked, fx, api }) {
     night.recount();
   }
   return {
+
+    take(x, z) {
+      let hit = false;
+      bulbs.around(x, z, 1, (b) => {
+        if (!hit && Math.hypot(b.x - x, b.z - z) < 0.35) hit = out(b);
+      });
+      return hit;
+    },
+    takePost(x, z, dx, dz, v) {
+      let best = null;
+      posts.around(x, z, 1, (e) => {
+        if (!e.p.down && Math.hypot(e.x - x, e.z - z) < 0.35) best = e;
+      });
+      if (best) fell(best, dx, dz, Math.max(6, v));
+      return !!best;
+    },
 
     shot(from, dir, len) {
       const l = Math.hypot(dir.x, dir.z), e0 = relief.at(from.x, from.z);
@@ -59965,6 +60120,56 @@ function cityDetails(scene, lite) {
 }
 
 return { cityDetails: cityDetails };})();
+$m["src/world/roadway.js"] = (() => {
+
+const S = 40;
+
+function makeRoadway(roads, lots) {
+  const grid = new Map(),
+    put = (x0, z0, x1, z1, o) => {
+      for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) {
+        for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) {
+          const k = i * 8192 + j;
+          (grid.get(k) || grid.set(k, []).get(k)).push(o);
+        }
+      }
+    };
+  for (const q of roads) {
+    const w = q.w / 2;
+    for (let i = 1; i < q.p.length; i++) {
+      const [ax, az] = q.p[i - 1], [bx, bz] = q.p[i];
+      put(Math.min(ax, bx) - w, Math.min(az, bz) - w, Math.max(ax, bx) + w, Math.max(az, bz) + w, [
+        ax,
+        az,
+        bx - ax,
+        bz - az,
+        w * w,
+      ]);
+    }
+  }
+  for (const p of lots) {
+    const X = p.map((q) => q[0]), Z = p.map((q) => q[1]);
+    put(Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z), { p });
+  }
+  return (x, z) =>
+    !!grid.get(Math.floor(x / S) * 8192 + Math.floor(z / S))?.some((o) => {
+      if (o.p) {
+        let c = false;
+        for (let i = 0, j = o.p.length - 1; i < o.p.length; j = i++) {
+          const [ax, az] = o.p[i], [bx, bz] = o.p[j];
+          if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) c = !c;
+        }
+        return c;
+      }
+      const [ax, az, dx, dz, ww] = o,
+        k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))),
+        u = x - ax - dx * k,
+        v = z - az - dz * k;
+      return u * u + v * v < ww;
+    });
+}
+
+return { makeRoadway: makeRoadway };})();
 $m["src/world/city-shops.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { canvas: canvas, rng: rng, tex: tex } = $m["src/core/utils.js"];
 const { N: N } = $m["src/world/daytime.js"];
@@ -60092,6 +60297,7 @@ const { AREA: AREA } = $m["src/world/area.js"];
 const { EXTRA: EXTRA } = $m["src/core/config.js"];
 const { N: N } = $m["src/world/daytime.js"];
 const { S: S } = $m["src/core/seasons.js"];
+const { makeRoadway: makeRoadway } = $m["src/world/roadway.js"];
 const { inside: inside } = $m["src/world/collision.js"];
 const { buildSigns: buildSigns, shopSpots: shopSpots } = $m["src/world/city-shops.js"];
 
@@ -61036,8 +61242,9 @@ else if (k == 6.) {
     }
   }
 
+  const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
   const probe = (x, z, nx, nz) => {
-    for (let d = 3; d < 34; d += 1.5) if (at(m1, x + nx * d, z + nz * d, 1) > 128) return d;
+    for (let d = 3; d < 34; d += 1.5) if (paved(x + nx * d, z + nz * d)) return d;
     return 99;
   };
   const stores = shopSpots(B, doors, probe);
@@ -67057,6 +67264,7 @@ const { makePadEditor: makePadEditor } = $m["src/ui/pad-editor.js"];
 const { cfg: cfg, loadCfg: loadCfg, makeMenu: makeMenu } = $m["src/ui/settings.js"];
 const { makeBoss: makeBoss } = $m["src/online/admin.js"];
 const { makePowers: makePowers } = $m["src/online/powers.js"];
+const { makeBroken: makeBroken } = $m["src/online/broken.js"];
 const { makeSkate: makeSkate, SPOT: SPOT } = $m["src/vehicles/skateboard.js"];
 const { setStyle: setStyle, TOON: TOON } = $m["src/render/comic-style.js"];
 const { makeBreakable: makeBreakable } = $m["src/world/breakable.js"];
@@ -68601,7 +68809,7 @@ life = await makeLife({
   },
 });
 
-let zoo = null, crew = null;
+let zoo = null, crew = null, broken = null;
 let startShow = false, inHand = () => 0;
 const net = makeNet({
   scene,
@@ -68646,6 +68854,12 @@ const net = makeNet({
     ? skate.heard(e, o, p)
     : hands.remote(e, o)),
   onPower: (w) => force?.read(w),
+  broken: {
+    read: (L) => broken?.read(L),
+    get rows() {
+      return broken?.rows;
+    },
+  },
   boss: {
     read: (w) => boss.read(w),
     get order() {
@@ -69535,6 +69749,13 @@ pack = makePack({
   },
 });
 autos.api.hurt = (o, d, soft) => boom.hurt(o, soft ? Math.min(d, Math.max(0, o.hp - 26)) : d);
+
+const hushFx = { burst: (...a) => broken?.quiet || fx.burst(...a) },
+  told = {
+    sound: (k, at, v) => broken?.quiet || audio.hit(k, at, v),
+    shadows: () => autos.api.shadows(),
+    tell: (...a) => broken?.tell(...a),
+  };
 const orchard = makeOrchard({
     scene,
     world,
@@ -69555,18 +69776,17 @@ const orchard = makeOrchard({
     world,
     forest,
     trees,
-    fx,
-    api: { sound: (k, at) => audio.hit(k, at), felled: (t) => orchard.felled(t), shadows: () => autos.api.shadows() },
+    fx: hushFx,
+    api: { ...told, felled: (t) => orchard.felled(t) },
   }),
   smash = makeSmash({
     scene,
     world,
     list: propInfo.smash,
     loose,
-    fx,
+    fx: hushFx,
     api: {
-      sound: (k, at) => audio.hit(k, at),
-      shadows: () => autos.api.shadows(),
+      ...told,
       broke: (e, R) => hands.graf?.broke(e, R),
       taken: (e) => life.sitters.some((f) => Math.hypot(f.g.position.x - e.x, f.g.position.z - e.z) < 1.3),
     },
@@ -69577,9 +69797,9 @@ const glass = makeGlass({
   details: city.extra,
   panes,
   loose,
-  fx,
+  fx: hushFx,
   lite,
-  api: { sound: (k, at, v) => audio.hit(k, at, v) },
+  api: told,
 });
 const lamps = makeLamps({
   scene,
@@ -69587,8 +69807,20 @@ const lamps = makeLamps({
   night,
   renderer: R,
   parked: autos.cars,
-  fx,
-  api: { sound: (k, at) => audio.hit(k, at), shadows: () => autos.api.shadows() },
+  fx: hushFx,
+  api: told,
+});
+broken = makeBroken({
+  poke: () => net.poke(),
+  crowd: () => (net.online ? net.others.size : 0),
+  kinds: {
+    0: smash.take,
+    1: glass.take,
+    3: lamps.take,
+    4: lamps.takePost,
+    5: breakable.take,
+    6: (x, z, nx, nz, y) => glass.window(x, z, nx, nz, y, guns.cast),
+  },
 });
 autos.api.plow = (o) => breakable.plow(o) * smash.plow(o) * glass.plow(o) * lamps.plow(o);
 {
@@ -70650,6 +70882,7 @@ function frame(dt) {
   smash.update(dt, p);
   glass.update(dt, p);
   lamps.update(dt, p);
+  broken.update();
   orchard.update(dt);
   boom.update(dt, cam.position, scene.fog, (S.q.win ? 1 : 1.15) * (1 - 0.9 * N.n.value));
   {
@@ -71198,6 +71431,7 @@ cv.addEventListener('webglcontextlost', (e) => {
 window.district = {
   glass,
   lamps,
+  broken,
   profile,
   passes: passes?.stats,
   treeStats: treeFilter.stats,
