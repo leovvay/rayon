@@ -65,6 +65,7 @@ import { setStyle, TOON } from './render/comic-style.js';
 import { makeBreakable } from './world/breakable.js';
 import { makeSmash } from './world/smashable.js';
 import { makeGlass } from './world/glass.js';
+import { makeLamps } from './world/lamps.js';
 import { panes } from './world/building.js';
 import { inside } from './world/collision.js';
 import { makeOrchard } from './world/orchard.js';
@@ -1875,6 +1876,7 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
         breakable.blast(c, R);
         smash.blast(c, R);
         glass.blast(c, R, guns.cast);
+        lamps.blast(c, R);
       },
       event: (e) => setTimeout(() => net.event(e), 140),
       shake: (k) => {
@@ -2470,6 +2472,7 @@ const warHud = () => {
 hands.link(boom, loose, guns, {
   hit: (...a) => smash.hit(...a) || glass.hit(...a),
   shot: (...a) => smash.hit(...a),
+  lamp: (...a) => lamps.shot(...a),
 });
 pack = makePack({
   box: $('pack'),
@@ -2588,7 +2591,16 @@ const glass = makeGlass({
   lite,
   api: { sound: (k, at, v) => audio.hit(k, at, v) },
 });
-autos.api.plow = (o) => breakable.plow(o) * smash.plow(o) * glass.plow(o);
+const lamps = makeLamps({
+  scene,
+  world,
+  night,
+  renderer: R,
+  parked: autos.cars,
+  fx,
+  api: { sound: (k, at) => audio.hit(k, at), shadows: () => autos.api.shadows() },
+});
+autos.api.plow = (o) => breakable.plow(o) * smash.plow(o) * glass.plow(o) * lamps.plow(o);
 {
   const gc = {};
   for (const b of bins) {
@@ -3647,6 +3659,7 @@ function frame(dt) {
   breakable.update(dt, p);
   smash.update(dt, p);
   glass.update(dt, p);
+  lamps.update(dt, p);
   orchard.update(dt);
   boom.update(dt, cam.position, scene.fog, (S.q.win ? 1 : 1.15) * (1 - 0.9 * N.n.value));
   {
@@ -4194,6 +4207,7 @@ cv.addEventListener('webglcontextlost', (e) => {
 });
 window.district = {
   glass,
+  lamps,
   profile,
   passes: passes?.stats,
   treeStats: treeFilter.stats,
