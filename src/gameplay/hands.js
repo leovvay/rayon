@@ -939,6 +939,14 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     void cross?.offsetWidth;
     cross?.classList.add('hit', ...(dead ? ['dead'] : []), ...(top ? ['top'] : []));
   };
+  // что отлетело у живого игрока, одним числом для сети: 1 голова, дальше парами левая и правая
+  const PARTS = ['el', 'arms', 'kn', 'l'];
+  const chopAt = (q) => {
+    if (!q) return 0;
+    if (q.k === 'head') return 1;
+    const k = q.k === 'arms' && q.s > 0.55 ? 'el' : q.k === 'l' && q.s > 0.4 ? 'kn' : q.k;
+    return 2 + PARTS.indexOf(k) * 2 + q.i;
+  };
   // мачете: куда смотришь, то и отлетает
   const d1 = V();
   const hack = (f) => {
@@ -986,7 +994,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       const o = mt.o, l = Math.hypot(dir.x, dir.z) || 1;
       o.px = dir.x / l;
       o.pz = dir.z / l;
-      api.event([10, o.j % 1e6, mode, dir.x / l, dir.z / l]);
+      api.event([10, o.j % 1e6, mode, dir.x / l, dir.z / l, ch ? chopAt(limbs?.aim(o.hero.rig, eye, dir)) : 0]);
       tmp.set(o.x, o.y + (kn ? 1.15 : 1.55), o.z);
       audio.hit(kn ? 'stab' : 'punch', tmp);
       if (bt) audio.hit('bat', tmp);
@@ -1210,6 +1218,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         if (pend && pend.o !== pm.o) pend = null;
         pend ||= { o: pm.o, n: 0 };
         pend.n += HURT[N > 1 && pm.part === 'head' ? 'body' : pm.part];
+        pend.top = N < 2 && pm.part === 'head';
         if (!mates++) {
           hitMark(false, pm.part === 'head' && N < 2);
           audio.hit('flesh', pm.at);
@@ -1308,7 +1317,19 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     }
     if (!g.auto || (g.cd > 0.08 ? shots % 2 : !(shots % 3))) {
       const b = h.at;
-      api.event([9, mode, from.x, from.y - 0.12, from.z, b.x, b.y, b.z, pend ? pend.n : 0, pend ? pend.o.j % 1e6 : 0]);
+      api.event([
+        9,
+        mode,
+        from.x,
+        from.y - 0.12,
+        from.z,
+        b.x,
+        b.y,
+        b.z,
+        pend ? pend.n : 0,
+        pend ? pend.o.j % 1e6 : 0,
+        pend?.top ? 1 : 0,
+      ]);
       pend = null;
     }
     if (!s.mag && s.ammo) setTimeout(reload, 180);
@@ -1760,6 +1781,15 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         q.auto = true;
       }
     },
+    // уложили живого игрока: пока лежит, голова или рука с ногой лежат отдельно. Ставишь dead = false, и всё снова на месте
+    maim(rig, code, dx = 0, dz = 0) {
+      const f = { ...rig, dead: true, gone: false, o: {} }, d = V(dx, 0, dz);
+      if (d.lengthSq() < 1e-4) d.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+      if (code === 1 ? !heads?.off(f, d) : !limbs?.off(f, PARTS[(code - 2) >> 1], code & 1, d)) return null;
+      rig.head.getWorldPosition(tmp);
+      if (code === 1) guns.blood.hit(tmp, d.normalize(), 2, { wall: true });
+      return f;
+    },
     // событие от другого игрока
     remote(e, o) {
       if (e[0] > 16) {
@@ -1781,6 +1811,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
             V(e[5], e[6], e[7]),
             e[9] && e[9] === api.tag() ? clamp(+e[8] || 0, 0, GUN[k].pel ? 10 : 8) : 0,
             o,
+            e[10] === 1,
           );
         }
         q.gun = k;
@@ -1818,7 +1849,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
         o.hero.auto = true;
         o.hero.arm = 1;
         if (e[1] === api.tag() && Math.hypot(api.p.x - o.x, api.p.z - o.z) < 5) {
-          api.beaten(e[2] | 0, clamp(+e[3] || 0, -1, 1), clamp(+e[4] || 0, -1, 1), o);
+          api.beaten(e[2] | 0, clamp(+e[3] || 0, -1, 1), clamp(+e[4] || 0, -1, 1), o, clamp(e[5] | 0, 0, 9));
         }
         return;
       }

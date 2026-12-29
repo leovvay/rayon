@@ -489,7 +489,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
     mark,
     shake: r,
     // выстрел другого игрока: звук, трассер и попал ли в меня
-    remote(k, a, b, hits = 0, who = null) {
+    remote(k, a, b, hits = 0, who = null, top = false) {
       const g = GUN[k] || GUN[7];
       d1.copy(b).sub(a);
       const L = d1.length();
@@ -498,7 +498,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       flash(a, g.pel || g.back ? 0.95 : 0.5);
       audio.hit(g.snd, a);
       streak(a, dir, L);
-      if (hits) api.shot(Math.min(130, g.dmg * 0.4 * hits), dir.x, dir.z, who || true);
+      if (hits) api.shot(Math.min(130, g.dmg * 0.4 * hits), dir.x, dir.z, who || true, top);
     },
     update(dt, p, cam) {
       for (const o of tr.L) {
