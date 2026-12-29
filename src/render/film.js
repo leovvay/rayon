@@ -67,7 +67,7 @@ vec3 CustomToneMapping( vec3 c ) {
   return out;
 }
 
-export function makeFilm({ R, cam, touch }) {
+export function makeFilm({ R, cam, touch, passes }) {
   if (Q.direct) return direct({ R, cam });
   // на слабом устройстве без сглаживания: оно удваивает память кадра и работу на каждой точке
   const rt = new THREE.WebGLRenderTarget(4, 4, {
@@ -128,7 +128,8 @@ export function makeFilm({ R, cam, touch }) {
     },
     draw(scene, camera) {
       R.setRenderTarget(rt);
-      R.render(scene, camera);
+      if (passes && camera === cam && !scene.overrideMaterial) passes.draw(rt);
+      else R.render(scene, camera);
       R.setRenderTarget(null);
       R.render(pScene, pCam);
     },

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Q } from '../core/quality.js';
 import { indexed, lean } from './geometry.js';
 import { flavor, relief } from '../world/terrain.js';
+import { facadeWalls } from './occluders.js';
 
 const ball = new THREE.Sphere();
 
@@ -23,6 +24,11 @@ export class StaticInstances {
       k = { ...make(), blocks: [], matrices: [], colors: [], tiles: [] };
       this.kinds.set(key, k);
       if (!k.geo.boundingSphere) k.geo.computeBoundingSphere();
+      k.bounds = k.geo.boundingSphere;
+      if (Q.advanced && k.far) {
+        if (!k.far.boundingSphere) k.far.computeBoundingSphere();
+        k.bounds = k.bounds.clone().union(k.far.boundingSphere);
+      }
     }
     const n = k.matrices.length / 16;
     matrix.toArray(k.matrices, n * 16);
@@ -40,7 +46,7 @@ export class StaticInstances {
       block = { section: this.section, bounds: new THREE.Sphere(), lifted: new THREE.Sphere(), parts: [] };
       k.blocks.push(block);
     }
-    ball.copy(k.geo.boundingSphere).applyMatrix4(matrix);
+    ball.copy(k.bounds).applyMatrix4(matrix);
     block.bounds.union(ball);
     // Вершинный шейдер поднимает весь экземпляр на высоту его начала.
     ball.center.y += relief.at(matrix.elements[12], matrix.elements[14]);
@@ -55,6 +61,7 @@ export class StaticInstances {
   }
   build(scene) {
     const batches = [];
+    const walls = Q.advanced && this.kinds.has('plinth') ? facadeWalls(this.kinds) : null;
     for (const [key, k] of this.kinds) {
       const n = k.matrices.length / 16, data = [];
       const keep = (src, size) => {
@@ -110,11 +117,13 @@ export class StaticInstances {
       });
     }
     this.kinds.clear();
-    return (view) => select(batches, view);
+    const cull = (view) => select(batches, view);
+    cull.walls = walls;
+    return cull;
   }
 }
 
-function select(batches, { eye, frustum, range, shadow }) {
+function select(batches, { eye, frustum, range, shadow, occluded }) {
   for (const b of batches) {
     const L = b.levels, top = L[0].mesh;
     for (const l of L) {
@@ -126,7 +135,7 @@ function select(batches, { eye, frustum, range, shadow }) {
     for (const block of b.blocks) {
       const { center, radius } = block.bounds;
       const distant = eye && far && (center.x - eye.x) ** 2 + (center.z - eye.z) ** 2 >= (radius + far) ** 2;
-      const outside = eye && (distant || !frustum.intersectsSphere(block.lifted));
+      const outside = eye && (distant || !frustum.intersectsSphere(block.lifted) || occluded?.(block.lifted));
       if (outside && !(light && light.intersectsSphere(block.lifted))) {
         block.hidden = true;
         continue;
@@ -136,7 +145,9 @@ function select(batches, { eye, frustum, range, shadow }) {
         const c = part.bounds.center, r = part.bounds.radius;
         const d2 = eye ? (c.x - eye.x) ** 2 + (c.z - eye.z) ** 2 : 0;
         if (
-          eye && many && (outside || (far && d2 >= (r + far) ** 2) || !frustum.intersectsSphere(part.bounds)) &&
+          eye && many &&
+          (outside || (far && d2 >= (r + far) ** 2) || !frustum.intersectsSphere(part.bounds) ||
+            occluded?.(part.bounds)) &&
           !(light && light.intersectsSphere(part.bounds))
         ) {
           part.offset = -1;
