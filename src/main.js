@@ -872,6 +872,7 @@ setInterval(() => {
 const dir = new THREE.Vector3(), tmp = new THREE.Vector3();
 let sport = null, skaters = null, viewWas = false;
 let brisk = 1; // во сколько раз быстрее обычного встаёт
+let maim = 0, cut = null; // что отлетело у меня, пока лежу
 let flop = 0, sled = false, hinted = false;
 // ── реакции тела: толчок раскачивает корпус пружиной, ноги заплетаются, с высоты кувырок ──
 const sway = { x: 0, z: 0, vx: 0, vz: 0, stun: 0, roll: 0, wall: 0, rx: 0, rz: 0 };
@@ -1149,7 +1150,7 @@ const hurt = (dx, dz) => {
   return true;
 };
 // пуля: хп уходит, на нуле падаешь, но никогда не умираешь
-const shot = (d, dx, dz, pal = false) => {
+const shot = (d, dx, dz, pal = false, top = false) => {
   if (flop > 0 || fly || !playing) return;
   if (armor > 0) { // броник берёт две трети
     const a = Math.min(armor, d * 0.66);
@@ -1168,12 +1169,13 @@ const shot = (d, dx, dz, pal = false) => {
   health = 45;
   if (life.ride) life.leave();
   knocked(6, dx * 3, dz * 3);
+  maim = top ? 1 : 0;
   say(pal ? 'тебя подстрелил игрок ' + (pal.name || 'без имени') : 'тебя подстрелили');
   if (pal?.j) died(pal);
 };
 // игрок бьёт игрока: кулак, бита, нож
 const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
-  beaten = (m, dx, dz, o) => {
+  beaten = (m, dx, dz, o, code = 0) => {
     if (flop > 0 || fly || !playing || life.ride) return;
     health -= m === CHOP ? 60 : m === 6 ? 40 : m === 5 ? 36 : 20;
     hpT = 6;
@@ -1185,6 +1187,7 @@ const died = (o) => setTimeout(() => net.event([11, o.j % 1e6]), 200),
     if (health > 0) return;
     health = 45;
     knocked(m === 5 ? 5 : 4, dx * 4.4, dz * 4.4);
+    maim = m === CHOP ? code : 0;
     say('тебя уложил игрок ' + (o.name || 'без имени'));
     died(o);
   };
@@ -1231,6 +1234,7 @@ const knocked = (s = 2.4, vx = vel.x * 0.6, vz = vel.z * 0.6) => {
   fallV = [vx, vz];
   talk?.close();
   flop = s;
+  maim = 0;
   brisk = 1;
   shake = Math.max(shake, 1);
   stick.f = stick.s = 0;
@@ -1628,6 +1632,7 @@ const net = makeNet({
     air,
     fly,
     down: flop > 0,
+    maim: flop > 0 ? maim : 0,
     held: !!grab.k,
     climb: climb.on,
     ride: life.rideNo(),
@@ -1638,6 +1643,7 @@ const net = makeNet({
     item: playing && !fly ? inHand() : 0,
   }),
   onItem: (q, k) => hands.wear(q, k),
+  onMaim: (...a) => hands.maim(...a),
   onPaint: (L, o) => hands.graf?.read(L, o),
   onCount: (n) => {
     chip.textContent = n > 1 ? `онлайн: ${n}${touch ? '' : ', Tab'}` : n ? 'онлайн, пока один' : 'играешь один';
@@ -1702,6 +1708,8 @@ const micAuto = () => {
 };
 const dress = () => {
   pack?.stop();
+  if (cut) cut.gone = true;
+  cut = null;
   hero.free();
   hero = makeHero(T, me.look);
   scene.add(rigid(hero.obj));
@@ -3728,7 +3736,7 @@ function frame(dt) {
       med: medCar,
     });
   }
-  const tp = third || flop > 0;
+  const tp = third || flop > 0 || !!hero.down; // встал: ещё кадр, чтобы закончить падение, иначе следующее начнётся со старого места
   if ((hpT -= dt) <= 0 && health < 100) health = Math.min(100, health + dt * 11);
   warHud();
   if (gunBar) gunBar();
@@ -3774,6 +3782,7 @@ function frame(dt) {
         hero.obj.rotation.order = 'YXZ';
         hero.down = life.rag.begin(hero.rig, fallV[0], 1.2 + Math.hypot(...fallV) * 0.22, fallV[1], 'punch');
         if (air && vy < -4) life.rag.plunge(hero.down, fallV[0], vy, fallV[1]);
+        cut = maim ? hands.maim(hero.rig, maim, fallV[0], fallV[1]) : null;
       }
       const d = hero.down;
       life.rag.step(d, dt);
@@ -3797,6 +3806,8 @@ function frame(dt) {
         life.rag.rise(d);
       }
       if (d.up >= 0) {
+        if (cut) cut.dead = false;
+        cut = null;
         p.x = d.at.x;
         p.z = d.at.z;
       } else {
@@ -3806,6 +3817,8 @@ function frame(dt) {
     } else if (hero.down) {
       face = hero.down.yaw ?? face; // если подняли раньше, чем он начал вставать, смотрит как смотрел
       hero.down = null;
+      if (cut) cut.dead = false;
+      cut = null;
       for (const o of [...hero.rig.arms, ...hero.rig.el, ...hero.rig.l, ...hero.rig.kn, hero.rig.head, hero.rig.body]) {
         o.rotation.set(0, 0, 0);
       }
