@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { clamp, rng } from '../core/utils.js';
 import { LANDING, partyAt, stage } from '../world/corner-shop.js';
-import { PEOPLE } from '../characters/residents.js';
+import { FACES, PEOPLE } from '../characters/residents.js';
+import { makeCrowd } from '../audio/crowd.js';
 import { makeTechno } from '../audio/techno.js';
 import { tough } from './talk.js';
 
 // День рождения у магазина. Гуляют всегда, в любую погоду и время суток. С ними можно выпить, дунуть и подраться.
-// Место каждого: [s, n, куда смотрит s, n, чем занят, что в руке, виден ли на телефоне]; s и n как в world/corner-shop.js
+// Место каждого: [s, n, куда смотрит s, n, чем занят, что в руке, кому виден: 1 всем, 2 и 0 см. partyStands]; s и n как в world/corner-shop.js
 const SPOTS = {
   1: [-11.4, 13.6, -7.5, 9.5, 'step', 0, 1],
   2: [-10.3, 11.2, -7, 9.5, 'nod', 'bottle', 0],
@@ -27,15 +28,38 @@ const SPOTS = {
   17: [-1.0, 14.4, -9, 19, 'visor', 0, 1],
   18: [-0.2, 13.7, -3, 13.5, 'nod', 'bottle', 0],
   19: [4.4, 7.7, -5, 10, 'watch', 0, 0],
+  // гости вокруг
+  20: [-11.9, 8.9, -6.5, 10.5, 'rave', 0, 2],
+  21: [-10.6, 9.6, -6.5, 10.5, 'girl', 0, 2],
+  22: [-9.6, 9.3, -6.5, 10.5, 'hype', 'bottle', 2],
+  23: [-12.7, 11.9, -6.5, 10.5, 'rave', 0, 2],
+  24: [-3.6, 8.3, -6.5, 10.5, 'girl', 'bottle', 2],
+  25: [-2.4, 9.2, -6.5, 10.5, 'step', 0, 2],
+  26: [-1.2, 7.6, -6.5, 10.5, 'rave', 0, 2],
+  27: [0.0, 8.8, 6.6, 1.3, 'girl', 0, 2],
+  28: [1.4, 7.8, 6.6, 1.3, 'hype', 'bottle', 0],
+  29: [2.6, 9.0, 6.6, 1.3, 'nod', 'cig', 0],
+  30: [3.6, 6.0, 6.6, 1.3, 'girl', 0, 0],
+  31: [5.0, 4.6, 6.6, 1.3, 'step', 'bottle', 0],
+  32: [6.3, 4.4, 6.6, 1.3, 'rave', 0, 2],
+  33: [7.6, 4.7, 6.6, 1.3, 'hype', 0, 0],
+  34: [8.8, 4.4, 6.6, 1.3, 'girl', 0, 0],
+  35: [-13.4, 14.8, -6.5, 10.5, 'clap', 0, 0],
+  36: [-8.4, 14.4, -6.5, 10.5, 'drink', 'bottle', 0],
+  37: [-6.9, 13.4, -6.5, 10.5, 'girl', 0, 0],
+  38: [-6.2, 15.0, -6.5, 10.5, 'laugh', 0, 0],
 };
 // места для npc/life.js
-export const partyStands = (small, G, world) =>
-  Object.entries(SPOTS).filter(([, q]) => !small || q[6]).map(([id, [s, n, ts, tn]]) => {
-    const [x, z] = partyAt(s, n), [tx, tz] = partyAt(ts, tn);
-    const q = { x, z, a: Math.atan2(tx - x, tz - z), k: PEOPLE.findIndex((o) => o.party === +id) };
-    if (+id === 13) q.y = LANDING;
-    return q;
-  });
+// k: 0 компьютер (все), 1 телефон (компания с фото и часть гостей), 2 самый слабый режим
+export const partyStands = (k) =>
+  Object.entries(SPOTS).filter(([id, q]) => !k || q[6] === 1 || (k < 2 ? id < 20 || q[6] : id > 25 && q[6])).map(
+    ([id, [s, n, ts, tn]]) => {
+      const [x, z] = partyAt(s, n), [tx, tz] = partyAt(ts, tn);
+      const q = { x, z, a: Math.atan2(tx - x, tz - z), k: PEOPLE.findIndex((o) => o.party === +id) };
+      if (+id === 13) q.y = LANDING;
+      return q;
+    },
+  );
 
 const LINES = {
     man: [
@@ -83,6 +107,7 @@ export function makeParty({ life, world, talk, audio, say, api, lite }) {
     pick = (L) => L[Math.floor(Math.random() * L.length)],
     men = life.folk.filter((f) => f.o.party),
     techno = makeTechno(() => audio.tap),
+    crowd = makeCrowd({ audio, lite, lady: (f) => !FACES[f.o.face]?.m }),
     table = stage.table,
     trip = { drunk: 0, high: 0, n: 0 };
   let near = 1e9, shout = 4, told = false, cup = 0;
@@ -245,6 +270,12 @@ export function makeParty({ life, world, talk, audio, say, api, lite }) {
       H.x = lerp3(H.x, -0.38, sip);
       side = half * 0.03;
     }
+    if (f.cry && f.cry[1] > t && !f.hold && !['arms', 'joint', 'mouth', 'watch'].includes(style)) {
+      const w = f.cry[0] === 'whistle'; // свистит в два пальца или кричит в ладони
+      A(f, 1, w ? -0.98 : -1.05, w ? 0.3 : 0.2, -2.06, -0.42);
+      if (!w) A(f, 0, -1.05, 0.2, -2.06, -0.42);
+      H.x = -0.14;
+    }
     if (f.o.bag) A(f, 0, 0.02 + 0.03 * half, 0.13, -0.1);
     f.g.position.y -= low;
     f.g.position.x += Math.cos(f.a) * side;
@@ -361,6 +392,7 @@ export function makeParty({ life, world, talk, audio, say, api, lite }) {
   return {
     trip,
     techno,
+    crowd,
     men,
     get near() {
       return near;
@@ -423,6 +455,13 @@ export function makeParty({ life, world, talk, audio, say, api, lite }) {
         }
         f.away = (f.away || 0) + dt;
         if (f.away > 45 && near > 48 && life.load?.f !== f) back(f);
+      }
+      {
+        const calm = !angry() && near < 75,
+          L = calm ? men.filter((f) => !f.late && !f.gone && !f.down && !f.mood && f.g.visible && f.body) : [],
+          { b, F } = techno.at(t);
+        const live = audio.on && !!audio.tap.c && document.visibilityState === 'visible';
+        crowd.update(dt, live, near, L, b, F, (f, k, s) => (f.cry = [k, t + s]), table[0], 1.6, table[1]);
       }
       if (near < 17 && !angry() && !talk.on && (shout -= dt) <= 0) {
         shout = 7 + Math.random() * 8;
