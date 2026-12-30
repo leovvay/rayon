@@ -464,7 +464,7 @@ export function makeParty({ life, world, talk, audio, say, api, lite }) {
         crowd.update(dt, live, near, L, b, F, (f, k, s) => (f.cry = [k, t + s]), table[0], 1.6, table[1]);
       }
       if (near < 17 && !angry() && !talk.on && (shout -= dt) <= 0) {
-        shout = 7 + Math.random() * 8;
+        shout = 14 + Math.random() * 16;
         const L = men.filter((f) => !f.gone && !f.down && !f.mood && f.g.visible && f.head);
         const f = L.length && pick(L);
         if (f) talk.over(f, pick(LINES[f.o.party === 19 ? 'ded' : tough(f) ? 'man' : 'woman']));
