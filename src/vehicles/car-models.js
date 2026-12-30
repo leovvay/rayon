@@ -362,9 +362,9 @@ export function wheelGeo(R, style, rim = '#8d9093') {
   const cy = (r0, r1, w, z, c, n = 28) =>
       paint(new THREE.CylinderGeometry(r1, r0, w, n).rotateX(Math.PI / 2).translate(0, 0, z), c),
     L = [cy(R, R, 0.17, 0, '#0f0f10'), cy(R * 0.9, R * 0.97, 0.03, 0.09, '#141415')];
-  if (style === 'modern') { // литьё: тёмный колодец, диск тормоза, сужающиеся лучи. n лучей, dbl: двойные
-    const { n, w, dbl, dark } = rim.n ? rim : { n: 5, w: 0.05 },
-      c1 = '#a3a7aa',
+  if (style === 'modern' || (style === 'sport' && rim.n)) { // литьё: тёмный колодец, диск тормоза, сужающиеся лучи. n лучей, dbl: двойные
+    const { n, w, dbl, dark, c = '#a3a7aa', c0 = '#8a8e91', cal = '#2a2c2e' } = rim.n ? rim : { n: 5, w: 0.05 },
+      c1 = c,
       c2 = '#5d6164',
       r0 = 0.045,
       r1 = R * 0.7;
@@ -384,7 +384,7 @@ export function wheelGeo(R, style, rim = '#8d9093') {
       cy(R * 0.67, R * 0.67, 0.02, -0.012, '#08080a', 24),
       cy(R * 0.5, R * 0.5, 0.014, 0.012, '#4c5053', 24),
       cy(R * 0.24, R * 0.24, 0.05, 0.02, '#26282a', 16),
-      box(R * 0.2, R * 0.42, 0.05, R * 0.45, 0, 0.022, '#2a2c2e'),
+      box(R * 0.2, R * 0.42, 0.05, R * 0.45, 0, 0.022, cal),
     );
     const spoke = (a, w0, w1, sh, z, c) => { // трапеция от ступицы к ободу, к середине утоплена
       const g = box(1, 1, 0.022, 0, 0, 0, c), P = g.attributes.position.array;
@@ -402,7 +402,7 @@ export function wheelGeo(R, style, rim = '#8d9093') {
       if (dbl) { for (const s of [1, -1]) L.push(spoke(a + s * 0.1, w, w * 0.8, s * 0.022, 0.062, dark ? c2 : c1)); }
       else {L.push(
           spoke(a, w * 1.25, w * 0.85, 0, 0.062, dark ? c2 : c1),
-          spoke(a, w * 0.5, w * 0.36, 0, 0.0655, dark ? '#44474a' : '#8a8e91'),
+          spoke(a, w * 0.5, w * 0.36, 0, 0.0655, dark ? '#44474a' : c0),
         );}
     }
     L.push(
@@ -623,7 +623,7 @@ export function carGeometry(o) {
     old = face === 'lada',
     st = [],
     rd = o.round || 0.045,
-    Ra = R + 0.07,
+    Ra = R + (race ? 0.05 : 0.07), // у гоночных колесо сидит в арке плотнее
     up0 = o.up || 0;
   const y0 = 0.36 + up0, T0 = interp(top, r), T1 = interp(top, f), N = Math.round((f - r) / 0.04);
   for (const y of [y0, 0.5, 0.64, T0 - 0.04]) st.push({ x: r - (y > y0 && y < T0 - 0.05 ? 0.014 : 0), top: y, e: 1 });
@@ -699,7 +699,7 @@ export function carGeometry(o) {
       ...[0.66, 0.33, 0].map((q) => [
         t +
         (o.kind === 'p911' && s.x > 1.1
-          ? lerp(0.012, -0.065, smooth(1.0, 1.7, s.x)) * (1 - q * q * q)
+          ? lerp(0.012, -0.085, smooth(1.0, 1.6, s.x) * (1 - 0.6 * smooth(1.95, 2.2, s.x))) * (1 - q * q * q)
           : 0.012 * (1 - q * q)),
         (e - c) * q,
       ]),
@@ -797,12 +797,20 @@ export function carGeometry(o) {
   }
 
   const D = [], D0 = DD ?? C, cr = o.chrome ? '#74787b' : '#2a2b2c', blk = '#121314', low = [];
-  const X = f; // нос
+  const X = f, low911 = o.kind === 'p911' || o.kind === 'lambo'; // нос. У этих двоих он низкий, мотор сзади
   let tail = null, // где задние огни у гоночных
     glow = null; // стоп-сигналы по форме фонаря
   D.push(
     box(wx[1] - wx[0] - 2 * R - 0.1, 0.14, W * 1.7, (wx[0] + wx[1]) / 2, 0.29, 0, '#060606'),
-    box(X - 0.78 - 0.1, race ? 0.18 : 0.36, W * 1.2, (X + 0.9) / 2 - 0.06, race ? 0.4 : 0.5, 0, '#050505'),
+    box(
+      X - 0.78 - 0.1,
+      low911 ? 0.1 : race ? 0.18 : 0.36,
+      W * 1.2,
+      (X + 0.9) / 2 - 0.06,
+      low911 ? 0.35 : race ? 0.4 : 0.5,
+      0,
+      '#050505',
+    ),
     box(0.75, race ? 0.24 : 0.36, W * 1.2, r + 0.5, 0.52, 0, '#050505'),
   );
   if (old) {
@@ -1297,20 +1305,30 @@ export function carGeometry(o) {
     }
   }
   if (move) {
-    const on = (x, z) => [x, interp(top, x) + 0.0135 * (1 - (z / W) ** 2) - 0.001, z], ln = '#0b0c0d';
+    const dip = (x, z) =>
+      // у 911 капот лежит между крыльями
+      o.kind === 'p911' && x > 1.1
+        ? lerp(0.012, -0.085, smooth(1.0, 1.6, x) * (1 - 0.6 * smooth(1.95, 2.2, x))) *
+          (1 - Math.abs(z / (hw(x) * 0.95 - rd)) ** 3)
+        : 0.0135 * (1 - (z / W) ** 2);
+    const on = (x, z) => [x, interp(top, x) + dip(x, z) - 0.001, z], ln = '#0b0c0d';
     const seam = (L, r0 = 0.0035) => {
       for (let i = 1; i < L.length; i++) D.push(rod(L[i - 1], L[i], r0, ln, r0, 5));
     };
-    const xa = ws[1] - 0.02, xb = f - 0.16, zw = (x) => hw(x) * 0.95 - rd - 0.03;
+    const xa = ws[1] - 0.02,
+      xb = f - 0.16,
+      zw = (x) => (o.kind === 'p911' ? lerp(0.6, 0.4, smooth(1, 2, x)) : hw(x) * 0.95 - rd - 0.03);
     for (const z of [1, -1]) seam([0, 0.2, 0.4, 0.6, 0.8, 1].map((q) => on(lerp(xa, xb, q), z * zw(lerp(xa, xb, q)))));
     seam([-1, -0.6, -0.2, 0.2, 0.6, 1].map((q) => on(xb, q * zw(xb))));
-    if (rs[0] - r > 0.4 && !o.bed) { // крышка багажника
+    if (rs[0] - r > 0.4 && !o.bed && !low911) { // крышка багажника
       const xc = Math.max(gh[0][0] - 0.02, r + 0.2);
       for (const z of [1, -1]) seam([0, 0.5, 1].map((q) => on(lerp(xc, r + 0.03, q), z * zw(lerp(xc, r + 0.03, q)))));
     }
     // лючок бака
     const fx = wx[0] - 0.16, fy = belt - 0.075;
-    for (const [a, b] of [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]) {
+    for (
+      const [a, b] of low911 ? [] : [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]
+    ) {
       const q = ([u, v]) => [fx + u * 0.075, fy + v * 0.055 - 0.02, side(fx, fy + v * 0.055 - 0.02) + 0.001];
       D.push(rod(q(a), q(b), 0.003, ln, 0.003, 5));
     }

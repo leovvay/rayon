@@ -24,7 +24,7 @@ export const shape = leaf('car', (t) => {
   }
   // Сначала сливаем одинаковые вершины: в лепной модели каждая записана заново в каждом соседнем треугольнике.
   // На вид ничего не меняется, а сетка в несколько раз меньше и в памяти, и на видеокарте.
-  const cut = (q) => (q ? (BASE ? compact(coarse(weld(q), BASE)) : weld(q)) : q);
+  const cut = (q) => (q ? (BASE ? compact(coarse(weld(q), BASE, true)) : weld(q)) : q);
   for (const k of ['paint', 'glass', 'whole', 'lights', 'detail', 'inside', 'wheel', 'steer']) g[k] = cut(g[k]);
   for (const q of g.panes) q.geo = cut(q.geo);
   // Наборы для пачки считаем сразу, пока сетки ещё в памяти: стекло и детали после отправки

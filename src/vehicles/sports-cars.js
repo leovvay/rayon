@@ -21,8 +21,8 @@ export const SPORTS = {
     face: 'sport',
     kind: 'p911',
     round: 0.11,
-    hip: 0.05,
-    rim: '#b9bcbe',
+    hip: 0.072,
+    rim: { n: 10, w: 0.021, c: '#b9bcbe', cal: '#d3a412' },
     max: 30,
     fast: 44,
     acc: 1.75,
@@ -41,11 +41,11 @@ export const SPORTS = {
         1.1,
         0.872,
       ],
-      [1.5, 0.852],
-      [1.8, 0.8],
-      [2.02, 0.72],
-      [2.16, 0.61],
-      [2.24, 0.48],
+      [1.5, 0.862],
+      [1.8, 0.822],
+      [2.02, 0.75],
+      [2.16, 0.655],
+      [2.24, 0.555],
     ],
     gh: [[-2.0, 0.885], [-1.6, 1.03], [-1.2, 1.155], [-0.8, 1.245], [-0.4, 1.292], [0, 1.3], [0.3, 1.262], [
       1.14,
@@ -70,7 +70,7 @@ export const SPORTS = {
     kind: 'skyline',
     round: 0.06,
     hip: 0.035,
-    rim: '#c9ccce',
+    rim: { n: 6, w: 0.044, c: '#c9ccce', c0: '#9da1a4', cal: '#8f1512' },
     max: 28,
     fast: 41,
     acc: 1.6,
@@ -94,7 +94,7 @@ export const SPORTS = {
     kind: 'rally',
     round: 0.07,
     hip: 0.045,
-    rim: '#b98a2e',
+    rim: { n: 7, w: 0.034, c: '#b98a2e', c0: '#8f6a20', cal: '#8f1512' },
     max: 27,
     fast: 39,
     acc: 1.6,
@@ -121,7 +121,7 @@ export const SPORTS = {
     kind: 'silvia',
     round: 0.07,
     hip: 0.05,
-    rim: '#e4e6e7',
+    rim: { n: 5, w: 0.055, c: '#e4e6e7', c0: '#b9bcbe' },
     max: 26,
     fast: 37,
     acc: 1.7,
@@ -145,7 +145,7 @@ export const SPORTS = {
     kind: 'bmw',
     round: 0.075,
     hip: 0.025,
-    rim: '#b7babc',
+    rim: { n: 9, w: 0.02, dbl: 1, c: '#b7babc' },
     max: 26,
     fast: 38,
     acc: 1.6,
@@ -172,7 +172,7 @@ export const SPORTS = {
     kind: 'lambo',
     round: 0.05,
     hip: 0.05,
-    rim: '#a4a8ab',
+    rim: { n: 5, w: 0.034, dbl: 1, c: '#8d9194', cal: '#d9a514' },
     max: 33,
     fast: 48,
     acc: 1.95,
@@ -200,6 +200,11 @@ export const wing = (x, y, w, chord) => {
   return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 6 }).translate(x, y, -w / 2);
 };
 
+// плоская вставка по точкам на борту
+const slab = (P, z, d, c) => {
+  const s = new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y)));
+  return paint(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, z - d / 2), c);
+};
 // D: мелочи своих цветов, hat: то, что красится вместе с кузовом. Возвращает, где задние огни
 export function sportParts(o, { D, hat, hw, strip, top, gh }) {
   const X = o.f, r = o.r, W = o.W, H = hw(X), blk = '#0c0d0f', dk = '#17181a', H2 = hw(r);
@@ -266,7 +271,7 @@ export function sportParts(o, { D, hat, hw, strip, top, gh }) {
       box(0.03, 0.05, H2 * 2 - 0.08, r - 0.004, 0.622, 0, blk),
       box(0.036, 0.008, H2 * 2 - 0.03, r - 0.014, 0.672, 0, '#d8292c'),
       paint(wing(-2.12, 1.14, 1.65, 0.3), dk),
-      box(0.36, 0.012, 0.5, 1.55, top(1.55) - 0.035, 0, blk, 0, 0, -0.17), // выходы радиатора на капоте
+      ...[1, -1].map((z) => box(0.2, 0.012, 0.2, 1.62, top(1.62) - 0.068, z * 0.15, blk, 0, 0, -0.13)), // выходы радиатора
     );
     for (let i = 0; i < 4; i++) D.push(box(0.034, 0.008, 0.9, X + 0.014, 0.325 + i * 0.024, 0, '#33363a'));
     for (let i = 0; i < 9; i++) { // решётка мотора
@@ -397,8 +402,8 @@ export function sportParts(o, { D, hat, hw, strip, top, gh }) {
         box(0.28, 0.014, 0.03, X - 0.19, yF + 0.075, z * (H - 0.1), '#f3f7fa', 0, z * 0.3, -0.32),
         box(0.13, 0.014, 0.03, X - 0.14, yF + 0.06, z * (H - 0.22), '#f3f7fa', 0, -z * 0.5, -0.32),
         box(0.04, 0.14, 0.42, X + 0.004, 0.36, z * (H - 0.24), blk, 0, 0, 0),
-        box(0.5, 0.2, 0.03, -0.86, 0.68, z * (hw(-0.86) + 0.004), blk, 0, z * 0.12, 0.28),
-        box(0.6, 0.06, 0.03, -0.3, 0.42, z * (W + 0.002), blk, 0, 0, 0.12),
+        slab([[-0.42, 0.44], [-0.86, 0.74], [-0.93, 0.7], [-0.88, 0.44]], z * (W + 0.018), 0.02, blk),
+        slab([[0.62, 0.62], [-0.42, 0.46], [-0.42, 0.445], [0.6, 0.605]], z * (W + 0.001), 0.012, blk),
         // задние фонари буквой Y
         box(0.036, 0.022, 0.24, r - 0.014, 0.72, z * (H2 - 0.2), '#e22b2f'),
         box(0.036, 0.022, 0.13, r - 0.014, 0.75, z * (H2 - 0.09), '#e22b2f', z * 0.6),
@@ -423,6 +428,13 @@ export function sportParts(o, { D, hat, hw, strip, top, gh }) {
   }
   { // раллийный седан: ковш на капоте, четыре дополнительные фары, номер на двери
     const yF = top(X) - 0.05;
+    // полоса по борту короткими кусками: ложится на раздутые крылья и не тонет в них
+    const band = (a, b, y, h, c, z) =>
+      [...Array(9).keys()].map((i) => {
+        const l = (b - a) / 9, x = a + l * (i + 0.5);
+        const hip = o.hip * (Math.exp(-(((x - o.wx[0]) / 0.42) ** 2)) + 0.6 * Math.exp(-(((x - o.wx[1]) / 0.38) ** 2)));
+        return box(l + 0.002, h, 0.01, x, y + (x - a) * 0.1, z * (W + 0.002 + hip * 0.9), c);
+      });
     for (const z of [1, -1]) {
       D.push(
         box(0.05, 0.11, 0.34, X - 0.002, yF, z * (H - 0.17), blk),
@@ -444,9 +456,10 @@ export function sportParts(o, { D, hat, hw, strip, top, gh }) {
       // наискось две полосы по борту, на дверях круг с цифрой
       const f = (x) => z * (W + 0.0035 - 0.004 * Math.abs(x));
       D.push(
-        box(1.0, 0.13, 0.012, -1.02, 0.67, f(1), '#b01b1e', 0, 0, 0.1),
-        box(0.9, 0.055, 0.012, -1.0, 0.55, f(1), '#17181a', 0, 0, 0.1),
-        box(0.9, 0.1, 0.012, 0.92, 0.7, f(0.9), '#b01b1e', 0, 0, 0.1),
+        ...band(-0.9, -0.02, 0.64, 0.13, '#b01b1e', z),
+        ...band(-0.86, -0.02, 0.515, 0.05, '#17181a', z),
+        ...band(0.42, 0.96, 0.75, 0.12, '#b01b1e', z),
+        ...band(0.42, 0.88, 0.63, 0.045, '#17181a', z),
         paint(
           new THREE.CylinderGeometry(0.2, 0.2, 0.014, 30).rotateX(Math.PI / 2).translate(0.2, 0.69, f(0) + z * 0.002),
           '#17181a',

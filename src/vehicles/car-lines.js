@@ -4,8 +4,15 @@ import * as THREE from 'three';
 import { clamp, lerp, merge, paint, smooth } from '../core/utils.js';
 
 const END = 0.5; // на последних пятидесяти сантиметрах
+// на сколько закруглён нос и насколько круто, то же у кормы, и как сильно завален назад край капота
+const PLAN = {
+  city: [0.15, 2.3, 0.1, 2.5, 0.055],
+  race: [0.11, 2.3, 0.07, 2.5, 0.055],
+  p911: [0.23, 2.3, 0.15, 2.4, 0.05],
+  lambo: [0.24, 1.5, 0.07, 2.2, 0.02],
+};
 export function bender(o) {
-  const race = o.face === 'sport' && ['bmw', 'skyline', 'silvia', 'rally'].includes(o.kind);
+  const race = o.face === 'sport', [na, np, ra, rp, back] = PLAN[race ? o.kind : 'city'] || PLAN.race;
   if (!(['modern', 'octavia'].includes(o.face) || race) || o.med || !o.top) return null;
   const { r, f, W } = o, up = o.up || 0, T1 = o.top.at(-1)[1], T0 = o.top[0][1], a0 = f - END, b0 = r + END;
   // на сколько точка уходит внутрь: углы сильнее всего, край капота чуть назад, низ бампера подобран
@@ -13,12 +20,12 @@ export function bender(o) {
     const u = clamp(Math.abs(z) / W, 0, 1);
     if (x > a0) {
       return -smooth(a0, f, x) *
-        ((race ? 0.11 : 0.15) * Math.pow(u, 2.3) + 0.055 * smooth(T1 - 0.26, T1 + 0.02, y) +
+        (na * Math.pow(u, np) + back * smooth(T1 - 0.26, T1 + 0.02, y) +
           0.045 * smooth(0.46, 0.27, y - up));
     }
     if (x < b0) {
       return smooth(b0, r, x) *
-        ((race ? 0.07 : 0.1) * Math.pow(u, 2.5) + 0.05 * smooth(T0 - 0.34, T0, y) + 0.04 * smooth(0.44, 0.27, y - up));
+        (ra * Math.pow(u, rp) + 0.05 * smooth(T0 - 0.34, T0, y) + 0.04 * smooth(0.44, 0.27, y - up));
     }
     return 0;
   };
