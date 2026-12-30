@@ -13,7 +13,7 @@ import { makeRoadway } from './roadway.js';
 import { onPlan, parkPlan } from './parking.js';
 import { distSeg, inside } from './collision.js';
 import { findArches, underArch } from './arches.js';
-import { buildReeds, canalRuns, shoreLines } from './shore.js';
+import { buildReeds, canalRuns, ring, shoreLines } from './shore.js';
 import { buildSigns, CAFE, markHuts, shopSpots } from './city-shops.js';
 
 // Большая карта вокруг двора: дома, улицы, вода, зелень. Двор внутри квадрата ±300 построен отдельно и подробно.
@@ -292,7 +292,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : m[(j * gw + i) * 4 + ch];
   };
 
-  // ── земля, дороги, вода одним материалом. k: 0 земля, 1 бордюр, 2 дорожка, 3 стоянка, 4 асфальт, 5 площадка, 6 вода, 7 песок, 8 зебра, 9 берег ──
+  // ── земля, дороги, вода одним материалом. k: 0 земля, 1 бордюр, 2 дорожка, 3 стоянка, 4 асфальт, 5 площадка, 6 вода, 7 песок, 8 зебра, 9 берег, 10 край площадки ──
   const cells = new Map(),
     cell = (x, z) => {
       const k = Math.floor((x - AREA.x0) / CELL) * 100 + Math.floor((z - AREA.z0) / CELL);
@@ -360,11 +360,22 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   // Двор рисует землю сам, но проспект срезает его угол: там кладём городскую дорогу с разметкой
   const out = (p, kind) =>
     Math.max(Math.abs(p[0]), Math.abs(p[1])) > 297 || ((kind === 1 || kind === 4) && Math.hypot(p[0], p[1]) > 291);
+  // огромная стоянка идёт по земле с её буграми: режем чаще, чтобы машины не висели и не тонули
+  const knead = (kind, a, b, c, d = 0) => {
+    const l = [[a, b, c], [b, c, a], [c, a, b]].map((t) => [Math.hypot(t[0][0] - t[1][0], t[0][1] - t[1][1]), t]);
+    const [M, [p, q, o]] = l.sort((x, y) => y[0] - x[0])[0];
+    if (M < 5.5 || d > 12) return tri(kind, a, b, c);
+    const m = mid(p, q);
+    knead(kind, p, m, o, d + 1);
+    knead(kind, m, q, o, d + 1);
+  };
   const poly = (kind, p, ln = 0, plan = null) => {
+    const X = p.map((q) => q[0]), Z = p.map((q) => q[1]);
+    const rough = kind === 3 && Math.max(Math.max(...X) - Math.min(...X), Math.max(...Z) - Math.min(...Z)) > 130;
     const V = p.map((q) => new THREE.Vector2(q[0], q[1]));
     for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(V, [])) {
       const f = [p[i], p[j], p[k]].map((q) => [q[0], q[1], ...(plan ? onPlan(plan, q[0], q[1]) : [0, 0]), 0, ln]);
-      tess(kind, ...f);
+      (rough ? knead : tess)(kind, ...f);
     }
   };
   // Проспект на карте это две линии, туда и обратно. Ищем у каждой вторую половину: тогда двойная сплошная
@@ -419,6 +430,20 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     return best;
   };
   for (const q of roads) if (q.c < 3) q.join = [next(q, q.p[0]), next(q, q.p.at(-1))];
+  // шаг нарезки ленты: на бугре чаще, чтобы полотно лежало ровно там, где едут колёса
+  const pace = (a, b, l) => {
+    const y = (t) => relief.at(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+    let n = Math.ceil(l / (zone(a) || zone(b) ? 7 : 11));
+    for (; l / n > 3; n = Math.ceil(n * 1.5)) {
+      let e = 0;
+      for (let k = 0; k < n && e < 0.05; k++) {
+        const p = y(k / n), q = y((k + 1) / n);
+        for (const t of [0.25, 0.5, 0.75]) e = Math.max(e, Math.abs(y((k + t) / n) - p - (q - p) * t));
+      }
+      if (e < 0.05) break;
+    }
+    return n;
+  };
   const ribbon = (kind, P, w0, ln = 0, join = [], dip = null) => { // лента с аккуратными поворотами
     const Q = [], Y = Array.isArray(ln) ? ln : null, H = []; // у канала свой уровень в каждой точке
     for (let i = 0; i < P.length; i++) {
@@ -426,7 +451,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         const a = P[i - 1],
           b = P[i],
           l = Math.hypot(b[0] - a[0], b[1] - a[1]),
-          n = Math.ceil(l / (zone(a) || zone(b) ? 7 : 11));
+          n = pace(a, b, l);
         for (let k = 1; k < n; k++) {
           Q.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
           if (Y) H.push(Y[i - 1] + ((Y[i] - Y[i - 1]) * k) / n);
@@ -586,6 +611,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     }
   }
   const asphalt = makeRoadway(roads.filter((q) => q.c < 3), []);
+  const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
   for (const p of A.lot) {
     const plan = parkPlan(p, asphalt);
     poly(3, p, plan ? plan.code : 0, plan);
@@ -597,6 +623,8 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   }
   for (const p of A.pitch) poly(5, p);
   for (const p of A.yard) poly(7, p);
+  for (const p of A.pitch) ribbon(10, ring(p), 1.7, 5); // неровный край: трава наползает на песок
+  for (const p of A.yard) ribbon(10, ring(p), 1.7, 7);
   for (const p of A.water) poly(6, p, relief.level(p));
   for (const q of canalRuns(A.water, canal)) ribbon(6, q.p, 8.2, q.y);
   const shore = shoreLines(A.water, canal);
@@ -667,7 +695,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       }
     }
   }
-  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6, 1.3];
+  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6, 1.3, 3.05];
   const flow = { value: 0 },
     zenith = { value: new THREE.Vector3(1, 1, 1) },
     gm = new THREE.MeshStandardMaterial({ roughness: 1 });
@@ -719,7 +747,8 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       vec2 pq = vQ.xy / 2.4, pdx = dFdx(pq), pdy = dFdy(pq); float px2 = fwidth(vQ.y); float bare = mix(1., smoothstep(.0, .10, n0 * .3 + n1 * .5 + n2 * .28 + n3 * .10 - .72), uWin); vec3 land = mix(mix(snow, gr, bare), leafC, lea * (1. - uWin));
       vec3 as = mix(texture2D(tAs, w / 2.4).rgb, texture2D(tAs, ro * w / 2.9).rgb, smoothstep(.4, .6, n2)), dm = texture2D(tD, mat2(.93, .37, -.37, .93) * w / 22.).rgb;
       vec3 rd = mix(vec3(.098, .093, .087), as, .4) * mix(1.02, 1.3, step(vQ.w, .5)) * mix(.88, 1.1, n0) * mix(.93, 1.05, n1); rd *= 1. - .6 * smoothstep(.12, .6, dm.r) * mix(1., .4, step(.5, vQ.w)); rd = mix(rd, rd * vec3(.72, .74, .78), smoothstep(.1, .3, dm.g) * .6);
-      float edge = vQ.z > 0. ? smoothstep(vQ.z, vQ.z - 1.1, abs(vQ.x)) : 1.; vec3 slush = mix(snow * vec3(.55, .52, .48), rd * .8, smoothstep(.35, .6, n1 * .5 + n2 * .3 + edge * .2)); vec3 c = land; gR = .95; float k = floor(vK + .5);
+      float edge = vQ.z > 0. ? smoothstep(vQ.z, vQ.z - 1.1, abs(vQ.x)) : 1.; vec3 slush = mix(snow * vec3(.55, .52, .48), rd * .8, smoothstep(.35, .6, n1 * .5 + n2 * .3 + edge * .2)); vec3 c = land; gR = .95; float k = floor(vK + .5), soft = 1.;
+      if (k == 10.) { k = floor(vQ.w + .5); soft = smoothstep(-.12, .16, vQ.x + (n2 - .5) * 1.1 + (n3 - .5) * .6); if (vQ.x < 0. && soft < .4) discard; }
       if (k == 1.) { c = mix(vec3(.21, .205, .195) * mix(.7, 1.1, n2), snow * .8, uWin * .7); }
       else if (k == 2.) { float e = vQ.z - .15 - abs(vQ.x), ty = floor(vQ.w + .5), gap = 0.; vec3 dust = vec3(.170, .150, .120) * mix(.75, 1.1, n3), pth; // e: сколько до края дорожки
         if (ty == 1.) { pth = textureGrad(tP, pq, pdx, pdy).rgb * mix(.46, .62, n0) * mix(.84, 1.08, n1) * vec3(1.05, 1., .93); pth = mix(pth, vec3(.31, .30, .285) * mix(.75, 1.08, n2), step(e, .1)); pth *= 1. - .45 * smoothstep(.035, .0, abs(e - .1)); }
@@ -729,7 +758,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
           pth = mix(pth, dust, smoothstep(.55, .0, e) * .55 + .35 * smoothstep(.55, .75, n1 * .6 + n2 * .4)); pth *= 1. - .62 * smoothstep(.12, .6, dm.r) * step(ty, 1.5); }
         vec3 wn = mix(snow * .74, as, smoothstep(.5, .62, n2)); c = mix(pth, wn, uWin); c = mix(c, leafC, lea * .5 * (1. - uWin));
         float gone = ty == 1. ? 0. : 1. - smoothstep(-.06, .10, e + (n2 - .5) * .34 + (n3 - .5) * .26); c = mix(c, mix(dust, land, smoothstep(.35, .8, gone)), max(gone, gap * .8 * smoothstep(.35, .6, n1 + n3 * .3)) * mix(1., .5, uWin)); c *= 1. - gap * .35 * (1. - uWin); gR = .9; }
-      else if (k == 7.) { c = mix(mix(vec3(.21, .17, .12), vec3(.27, .23, .17), n2) * mix(.8, 1.1, n1), snow * .82, uWin); c = mix(c, land, vQ.z > 0. ? smoothstep(.25, .75, n2 * .7 + n3 * .3) * .55 : .12); }
+      else if (k == 7.) { c = mix(mix(vec3(.21, .17, .12), vec3(.27, .23, .17), n2) * mix(.8, 1.1, n1), snow * .82, uWin); c = mix(c, land, vQ.z > 0. && vK < 9.5 ? smoothstep(.25, .75, n2 * .7 + n3 * .3) * .55 : .12); }
       else if (k == 3. || k == 4. || k == 8.) { c = mix(rd, slush, uWin); gR = .8;
         if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
           c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
@@ -753,14 +782,23 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         vec3 mud = mix(vec3(.085, .066, .044), vec3(.15, .125, .09), smoothstep(-.1, -.9, sh)) * mix(.75, 1.15, n3);
         vec3 bank = mix(land, mix(mud, snow * .8, uWin * .85), smoothstep(-1.15, -.45, sh + (n3 - .5) * .5));
         c = mix(bank, mix(wt, snow * .92, uWin * .92), wet); gW = wet * (1. - uWin); gR = mix(mix(.95, .6, smoothstep(-.6, -.05, sh)), mix(.1 + alg * .3, .8, uWin), wet); }
+      if (k == 4.) { // люки посреди проезда и решётки стока у бордюра
+        float ci = floor(vQ.y / 43.), mh = fract(sin(ci * 12.9898 + vQ.z * 78.23) * 4375.5), px = fwidth(vQ.y) + fwidth(vQ.x);
+        vec2 mp = vec2(vQ.x - (mh - .5) * vQ.z, (fract(vQ.y / 43.) - .5) * 43. + (mh - .5) * 26.); float mr = length(mp);
+        if (mr < 1. && px < .5) { float lid = 1. - smoothstep(.33, .33 + px, mr), rim = 1. - smoothstep(.03, .03 + px, abs(mr - .345)), cell = step(.32, abs(fract(mp.x * 13.) - .5)) + step(.32, abs(fract(mp.y * 13.) - .5));
+          vec3 iron = vec3(.085, .078, .072) * mix(.7, 1.25, n3) * (1. + .35 * min(cell, 1.)); c = mix(c, c * .8, (1. - smoothstep(.55, .62, max(abs(mp.x), abs(mp.y)))) * .7);
+          c = mix(c, iron, lid); c = mix(c, vec3(.03), rim * .8); gR = mix(gR, .5, lid); }
+        vec2 gp = vec2(abs(vQ.x) - vQ.z + .36, (fract(vQ.y / 43.) - .5) * 43. - (mh - .5) * 26.);
+        if (abs(gp.x) < .24 && abs(gp.y) < .34 && px < .5) { float bar = abs(gp.x) > .2 || abs(gp.y) > .3 ? 1. : smoothstep(.2, .3, abs(fract(gp.y * 11.) - .5)); c = mix(vec3(.012), vec3(.10, .095, .09) * mix(.7, 1.2, n3), bar); } }
+      c = mix(land, c, soft);
       diffuseColor.rgb = c;`,
       ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;').replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
       if (gW > .01) { vec2 q = vP.xz; float far = 1. / (1. + length(vViewPosition) * .012);
         vec2 a = texture2D(tN, q * .21 + uT * vec2(.021, .013)).rg - .5, b = texture2D(tN, ro * q * .57 - uT * vec2(.017, .033)).gb - .5, e = texture2D(tN, ro * ro * q * 1.83 + uT * vec2(-.05, .06)).ba - .5;
-        vec2 g = (a * .10 + b * .09 + e * .05) * far * mix(.35, 1.2, smoothstep(.35, .65, texture2D(tN, q * .013 + uT * .002).r)); // полосы ветра
-        gRip = (a.x + b.y * .8 + e.x * .5) * .11;
+        vec2 g = (a * .10 + b * .09 + e * .05) * far * mix(.35, 1.2, smoothstep(.35, .65, texture2D(tN, q * .013 + uT * .002).r)) * mix(1., .45 + texture2D(tN, ro * q * .037).b, smoothstep(40., 140., length(vViewPosition))); // полосы ветра
+        gRip = (a.x + b.y * .8 + e.x * .5) * mix(.11, .035, smoothstep(30., 130., length(vViewPosition))) + (texture2D(tN, ro * q * .031).g - .5) * .07;
         normal = normalize(mix(normal, normalize((viewMatrix * vec4(g.x, 1., g.y, 0.)).xyz), gW)); }`,
       ).replace(
         '#include <opaque_fragment>',
@@ -831,8 +869,15 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         }
       }
       if (col !== (h.st < 2 ? 2 : 3) || h.st > 2 || cut.some((k) => m + 1 > k[0] && m < k[1])) continue;
-      doors.push([x, z, nx, nz, 0, h]);
-      extra.add('porch', x, 0, z, nx, nz, 1, ['#5b7a68', '#7c6a4e', '#566f86', '#8a5a48'][(m + h.p.length) % 4]);
+      const paint = ['#5b7a68', '#7c6a4e', '#566f86', '#8a5a48'][(m + h.p.length) % 4];
+      extra.add('porch', x, 0, z, nx, nz, 1, paint);
+      // лавка стоит на своей земле, а не на проезде: дом бывает вплотную к асфальту
+      const sx = x + nz * 1.8 + nx * 2.9, sz = z - nx * 1.8 + nz * 2.9, k = 0.35;
+      const seat = ![[0, 0], [k, 0.9], [k, -0.9], [-k, 0.9], [-k, -0.9]].some(([u, v]) =>
+        paved(sx + nz * u + nx * v, sz - nx * u + nz * v)
+      );
+      if (seat) extra.add('seat', sx, 0, sz, nx, nz, 1, paint);
+      doors.push([x, z, nx, nz, 0, h, seat]);
     }
   };
   const hard = [], mouths = []; // mouths: у арок ни лавок, ни кустов
@@ -1268,7 +1313,6 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
   }
 
   // ── магазины: витрины с вывесками, пилястры у двухэтажных ──
-  const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
   const probe = (x, z, nx, nz) => { // сколько метров от стены до дороги или стоянки
     for (let d = 3; d < 34; d += 1.5) if (paved(x + nx * d, z + nz * d)) return d;
     return 99;
@@ -1311,13 +1355,13 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     if (!trunks.has(key)) trunks.set(key, { n: [], c: null });
     trunks.get(key).n.push(x, z, R);
   };
-  for (const [x, z, nx, nz, shop] of doors) { // перед подъездом ни травы, ни деревьев, в лавку упираешься
+  for (const [x, z, nx, nz, shop, , seat] of doors) { // перед подъездом ни травы, ни деревьев, в лавку упираешься
     for (let s = 0.5; s < 6; s += 1) {
       const i = Math.floor((x + nx * s - AREA.x0) / GC), j = Math.floor((z + nz * s - AREA.z0) / GC);
       if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
     }
     if (shop) continue; // у магазина лавки и столбиков нет
-    for (const s of [2.5, 3.3]) pin(x + nz * 1.8 + nx * s, z - nx * 1.8 + nz * s, 0.35);
+    if (seat) { for (const s of [2.5, 3.3]) pin(x + nz * 1.8 + nx * s, z - nx * 1.8 + nz * s, 0.35); }
     for (const s of [-1.3, 1.3]) pin(x + nz * s + nx * 1.72, z - nx * s + nz * 1.72, 0.06);
   }
   for (const o of zebras) {
@@ -1462,7 +1506,10 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
     r.range = (a, b) => a + (b - a) * r();
-    const put = (x, z, k, s = 1) => {
+    // широкая ель у самой дорожки закрывала бы проход: там вместо неё берёза
+    const pass = makeRoadway(roads.map((q) => ({ p: q.p, w: q.w + 5.6 })), []);
+    const put = (x, z, want, s = 1) => {
+      const k = want === 'spruce' && pass(x, z) ? 'birch' : want;
       const key = Math.floor(x / 60) + ',' + Math.floor(z / 60);
       if (!trunks.has(key)) trunks.set(key, { n: [], c: null });
       trunks.get(key).n.push(x, z, 0.2);

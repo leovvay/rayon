@@ -238,15 +238,15 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
   LAW.forEach(([kit, type, color], i) =>
     list.push({ x: 5000, z: 5030 + i * 9, a: 0, y: 0, type, color, tag: 'patrol', kit, dirt: 0.15, snow: 0.35 })
   );
-  { // Восток: машины вдоль дворовых проездов, прижаты к бордюру, проехать рядом можно.
-    // Список в самом конце и от своего счётчика: номера остальных машин не сдвигаются, порядок у всех одинаковый
-    const q = rng(9091), S = 40, near = new Map(), key = (x, z) => Math.floor(x / S) + ',' + Math.floor(z / S);
+  // Восток: машины вдоль дворовых проездов, прижаты к бордюру, проехать рядом можно.
+  // Список в самом конце и от своего счётчика: номера остальных машин не сдвигаются, порядок у всех одинаковый
+  const alongYards = (seed, left, zone) => {
+    const q = rng(seed), S = 40, near = new Map(), key = (x, z) => Math.floor(x / S) + ',' + Math.floor(z / S);
     const line = (R, i0) => {
       const p = [];
       for (let i = i0, x = 0, z = 0; i + 1 < R.length; i += 2) p.push([(x += R[i]) / 10, (z += R[i + 1]) / 10]);
       return p;
     };
-    const east = (x, z) => EXTRA.hubs.some((h) => Math.hypot(h[0] - x, h[1] - z) < h[2]);
     const add = (kind, a, b, o) => { // отрезок во все клетки, до которых от него меньше 30 м
       const x0 = Math.min(a[0], b[0]) - 30, x1 = Math.max(a[0], b[0]) + 30;
       const z0 = Math.min(a[1], b[1]) - 30, z1 = Math.max(a[1], b[1]) + 30;
@@ -263,25 +263,24 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
       return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z);
     };
-    const pads = (D.city?.a?.lot || []).map((L) => line(L, 0)).filter((e) => e.length && east(e[0][0], e[0][1]));
+    const pads = (D.city?.a?.lot || []).map((L) => line(L, 0)).filter((e) => e.length && zone(e[0][0], e[0][1]));
     const yards = [];
     for (const R of D.city?.r || []) {
       const p = line(R, 3);
-      if (R[0] > 3 || !p.some((e) => east(e[0], e[1]))) continue;
+      if (R[0] > 3 || !p.some((e) => zone(e[0], e[1]))) continue;
       const o = { p, w: R[1] / 10, c: R[0] };
       for (let i = 1; i < p.length; i++) add('way', p[i - 1], p[i], o);
       if (o.c === 2 && o.w > 4.2 && o.w < 5.8) yards.push(o);
     }
     for (const b of D.city?.b || []) {
       const p = line(b, 2);
-      if (!east(p[0][0], p[0][1])) continue;
+      if (!zone(p[0][0], p[0][1])) continue;
       for (let i = 0; i < p.length; i++) add('wall', p[i], p[(i + 1) % p.length]);
     }
     for (let i = yards.length - 1; i > 0; i--) { // по всем дворам понемногу, а не подряд
       const j = Math.floor(q() * (i + 1));
       [yards[i], yards[j]] = [yards[j], yards[i]];
     }
-    let left = 170;
     for (const o of yards) {
       let mine = 0;
       for (let i = 1; i < o.p.length && left > 0 && mine < 5; i++) {
@@ -292,7 +291,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
           const go = q() < 0.62, type = q.pick(TYPES), color = q.pick(HUES), turn = q() < 0.14 ? Math.PI : 0;
           const dirt = q.range(0.55, 0.95), snow = q.range(0.35, 1), skew = q.range(-0.03, 0.03);
           const x = a[0] + u[0] * s - u[1] * off, z = a[1] + u[1] * s + u[0] * off, N = near.get(key(x, z));
-          if (!go || !N || !east(x, z)) continue;
+          if (!go || !N || !zone(x, z)) continue;
           const wall = N.wall.reduce((m, e) => Math.min(m, dist(e[0], e[1], x, z)), 99);
           if (wall < 3 || wall > 28) continue; // не в арке, не под стеной и не вдали от домов
           // съезды и дорожки поперёк не загораживаем
@@ -305,7 +304,11 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
         }
       }
     }
-  }
+  };
+  const east = (x, z) => EXTRA.hubs.some((h) => Math.hypot(h[0] - x, h[1] - z) < h[2]);
+  alongYards(9091, 170, east);
+  // остальной город: запад, юг и середина. Тоже в хвосте списка, чтобы номера не сдвинулись
+  alongYards(9173, 260, (x, z) => !east(x, z) && Math.max(Math.abs(x), Math.abs(z)) > 340 && z > -640);
   const fx = makeFx(scene, world),
     autos = makeAutos({ scene, world, fx, list, thaw: (...a) => G.thaw(...a), near: Q.by(12, 7, 6, 5) }),
     blackCar = autos.cars[0];

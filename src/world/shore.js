@@ -19,6 +19,16 @@ const round = (P) =>
     ]];
   });
 
+// замкнутый контур с шагом 3 м, внутренность по левую руку
+export function ring(p) {
+  let P = p;
+  if (P.length > 3 && Math.hypot(P[0][0] - P.at(-1)[0], P[0][1] - P.at(-1)[1]) < 0.2) P = P.slice(0, -1);
+  if (P.reduce((s, a, i) => s + a[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * a[1], 0) < 0) {
+    P = [...P].reverse();
+  }
+  return [...P, P[0]];
+}
+
 // Куски берега: вода всегда по левую руку. Где в пруд входит канал или прудов два рядом, берега нет.
 export function shoreLines(water, canal) {
   const out = [];

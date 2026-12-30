@@ -163,13 +163,12 @@ export function farRelief(C, sat, yard, HALF) {
     });
   }
   // ── дороги врезаны в склон ── полотно поперёк ровное и вдоль без волн, по бокам откосы. У воды работают насыпи ниже
-  {
+  const carve = (from, hold) => {
     const N1 = new Float32Array(W * N),
       N2 = new Float32Array(W * N),
       top = new Float32Array(W * N),
       STEP = 8,
       EDGE = HALF - 12;
-    const here = (x, z) => up(wet, (x - x0) / c, (z - z0) / c);
     for (const r of C.r) {
       if (r[0] > 2) continue;
       const p = unpack(r, 3), hw = r[1] / 20 + 2, fade = r[0] < 2 ? 9 : 6, P = [p[0]];
@@ -177,7 +176,7 @@ export function farRelief(C, sat, yard, HALF) {
         const [a, b] = [p[i - 1], p[i]], m = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP) || 1;
         for (let s = 1; s <= m; s++) P.push([a[0] + ((b[0] - a[0]) * s) / m, a[1] + ((b[1] - a[1]) * s) / m]);
       }
-      const raw = P.map(([x, z]) => here(x, z)), last = P.length - 1;
+      const raw = P.map(([x, z]) => from(x, z)), last = P.length - 1;
       const H = raw.map((_, i) => { // к концам сглаживаем слабее: там перекрёсток, высота общая
         const m = Math.min(5, i, last - i);
         let s = 0, q = 0;
@@ -198,7 +197,7 @@ export function farRelief(C, sat, yard, HALF) {
             const t = Math.min(1, Math.max(0, ((x - A[0]) * dx + (z - A[1]) * dz) / l));
             const d = Math.hypot(x - A[0] - dx * t, z - A[1] - dz * t);
             if (d >= R) return;
-            const w = (1 - ss(hw, R, d)) * dry, q = w * w * w;
+            const w = (1 - ss(hw, R, d)) * dry * (hold ? ss(1.5, 5.5, hold[k]) : 1), q = w * w * w;
             N1[k] += q * (H[i - 1] + (H[i] - H[i - 1]) * t);
             N2[k] += q;
             if (w > top[k]) top[k] = w;
@@ -207,7 +206,8 @@ export function farRelief(C, sat, yard, HALF) {
       }
     }
     for (let k = 0; k < N2.length; k++) if (N2[k] > 1e-9) F[k] += (N1[k] / N2[k] - F[k]) * top[k];
-  }
+  };
+  carve((x, z) => up(wet, (x - x0) / c, (z - z0) / c));
   // ── насыпи: улица через воду не ныряет ──
   const lift = new Map();
   for (const r of C.r) {
@@ -241,6 +241,7 @@ export function farRelief(C, sat, yard, HALF) {
   }
   for (const [k, h] of lift) F[k] = Math.max(F[k], h);
   // ── под домом ровно ── длинный дом на склоне идёт вместе с ним, иначе у торцов вырастали бы обрывы
+  const wall = new Float32Array(W * N).fill(99); // сколько метров до ближайшего дома
   for (const q of C.b) {
     const p = unpack(q, 2), X = p.map((v) => v[0]), Z = p.map((v) => v[1]);
     const ax = Math.min(...X), bx = Math.max(...X), az = Math.min(...Z), bz = Math.max(...Z);
@@ -257,6 +258,7 @@ export function farRelief(C, sat, yard, HALF) {
       const u = x - cx, v = z - cz, h = F[k];
       if (d < 5) m++, sx += u, sz += v, sh += h, xx += u * u, zz += v * v, xz += u * v, xh += u * h, zh += v * h;
       if (d < 14) L.push(k, d, u, v);
+      if (d < wall[k]) wall[k] = d;
     });
     if (!m) continue;
     const mx = sx / m, mz = sz / m, mh = sh / m;
@@ -270,6 +272,57 @@ export function farRelief(C, sat, yard, HALF) {
       F[L[i]] += (s - F[L[i]]) * (1 - ss(5.7, 14, L[i + 1]));
     }
   }
+  // Площадка дома приподняла или утопила край соседней дороги и стоянки: выравниваем их ещё раз, уже вместе с ней.
+  // Стоянка это ровная плоскость с небольшим уклоном, дорога снова идёт вдоль без волн
+  const now = (x, z) => {
+    const u = Math.min(W - 1.001, Math.max(0, (x - x0) / cell)), v = Math.min(N - 1.001, Math.max(0, (z - z0) / cell));
+    const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * W + i;
+    return (F[k] * (1 - a) + F[k + 1] * a) * (1 - b) + (F[k + W] * (1 - a) + F[k + W + 1] * a) * b;
+  };
+  carve(now, wall);
+  for (const q of C.a.lot || []) {
+    const p = unpack(q), X = p.map((v) => v[0]), Z = p.map((v) => v[1]);
+    const ax = Math.min(...X), bx = Math.max(...X), az = Math.min(...Z), bz = Math.max(...Z);
+    if (Math.max(Math.abs(ax + bx), Math.abs(az + bz)) / 2 < 312) continue;
+    if (Math.max(bx - ax, bz - az) > 130) { // огромная стоянка идёт по земле, но без бугров
+      const L = [];
+      each(ax - 6, bx + 6, az - 6, bz + 6, (k, x, z) => {
+        const o = inside(x, z, p) || p.some((e, i) => distSeg(x, z, e, p[(i + 1) % p.length]) < 5);
+        if (o && k > W && k < W * (N - 1)) L.push(k);
+      });
+      const G = new Float32Array(L.length);
+      for (let n = 0; n < 24; n++) {
+        L.forEach((k, i) => G[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
+        L.forEach((k, i) => F[k] += (G[i] - F[k]) * 0.8 * ss(1.5, 5.5, wall[k]));
+      }
+      continue;
+    }
+    let m = 0, sx = 0, sz = 0, sh = 0, xx = 0, zz = 0, xz = 0, xh = 0, zh = 0;
+    const L = [], cx = (ax + bx) / 2, cz = (az + bz) / 2;
+    each(ax - 9, bx + 9, az - 9, bz + 9, (k, x, z) => {
+      let d = 0;
+      if (!inside(x, z, p)) {
+        d = 99;
+        for (let i = 0; i < p.length; i++) d = Math.min(d, distSeg(x, z, p[i], p[(i + 1) % p.length]));
+      }
+      if (d >= 9) return;
+      const u = x - cx, v = z - cz, h = F[k];
+      if (d < 3) m++, sx += u, sz += v, sh += h, xx += u * u, zz += v * v, xz += u * v, xh += u * h, zh += v * h;
+      L.push(k, d, u, v);
+    });
+    if (m < 3) continue;
+    const mx = sx / m, mz = sz / m, mh = sh / m;
+    const A = xx / m - mx * mx + 9, B = xz / m - mx * mz, D = zz / m - mz * mz + 9;
+    const E = xh / m - mx * mh, G = zh / m - mz * mh, det = A * D - B * B;
+    let gx = (E * D - G * B) / det, gz = (G * A - E * B) / det;
+    const cut = Math.min(1, 0.07 / (Math.hypot(gx, gz) || 1));
+    gx *= cut, gz *= cut;
+    for (let i = 0; i < L.length; i += 4) {
+      const h = mh + (L[i + 2] - mx) * gx + (L[i + 3] - mz) * gz, k = L[i];
+      F[k] += (h - F[k]) * (1 - ss(3, 9, L[i + 1])) * ss(1.5, 5.5, wall[k]);
+    }
+  }
+  carve(now, wall);
   const O = new Uint16Array(W * N), hf = THREE.DataUtils;
   for (let k = 0; k < W * N; k++) F[k] = hf.fromHalfFloat(O[k] = hf.toHalfFloat(F[k]));
   const at = (x, z) => {
