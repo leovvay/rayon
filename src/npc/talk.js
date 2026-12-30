@@ -936,7 +936,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
       cash.textContent = [`${bag.rub} р`, `вкладыши ${bag.vkl.length}/${TOTAL}`].filter(Boolean).join(', ');
     };
 
-  // ── голос: русский голос самого компьютера, если он есть, иначе бормотание ──
+  // ── голос: русский голос самого компьютера, если он есть, иначе свой ──
   const speech = makeSpeech(() => audio.on);
   // [мужской ли, высота, темп] для голоса компьютера и [основной тон в герцах, размер горла, хрип, дрожь] для своего
   const VO = {
@@ -967,7 +967,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     if (D > 17) return;
     const V = VO[kind] || VO.man, [male, p, r] = V;
     if (Math.random() < 0.45) audio.throat(at || cam, kind);
-    const self = () => audio.mumble(at || cam, V.slice(3), t.slice(0, 60), r);
+    const self = () => audio.mumble(at || cam, V.slice(3), t.slice(0, 120), r);
     const said = speech(t, {
       male: !!male,
       pitch: p,
@@ -1128,6 +1128,7 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     over,
     bark,
     voice,
+    voiceName: speech.who,
     get on() {
       return !!cur;
     },
