@@ -155,10 +155,23 @@ export async function prepareWardrobe(all, lite, progress, cam, where) {
     for (let i = Math.max(1, remote.size); i--;) next(i);
   });
   // дальние: по одному, в свободное от кадра время (core/bits.js)
-  wait.sort((a, b) => b.far0 - a.far0);
+  // первым тот, кто ближе к игроку сейчас, а не к месту входа; компанию у магазина ждут, её считаем вдвое ближе
+  const nearest = () => {
+    let b = -1, m = Infinity;
+    for (let i = wait.length; i--;) {
+      const f = wait[i];
+      if (!f.late) { // уже слепили по требованию
+        wait.splice(i, 1);
+        if (b > i) b--;
+        continue;
+      }
+      const [x, z] = where(f), d = ((x - cam.x) ** 2 + (z - cam.z) ** 2) * (f.o.party ? 0.25 : 1);
+      if (d < m) [m, b] = [d, i];
+    }
+    return b < 0 ? null : wait.splice(b, 1)[0];
+  };
   const more = () => {
-    let f = wait.pop();
-    while (f && !f.late) f = wait.pop(); // кого-то уже слепили по требованию
+    const f = nearest();
     if (!f) return;
     const light = summer(f);
     later(personSteps(f.o, { light, sit: f.sit, lite }), (ready) => {
