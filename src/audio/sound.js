@@ -65,7 +65,7 @@ export function makeAudio(carPos) {
     o.connect(g).connect(p);
     o.start();
   };
-  const pan = (x, y, z, ref = 3) => {
+  const pan = (x, y, z, ref = 3, to = muff) => {
     const p = c.createPanner();
     p.panningModel = 'HRTF';
     p.distanceModel = 'inverse';
@@ -74,10 +74,21 @@ export function makeAudio(carPos) {
     p.positionX.value = x;
     p.positionY.value = y;
     p.positionZ.value = z;
-    p.connect(muff);
+    p.connect(to);
     return p;
   };
-  let top, song;
+  let top, song, mob;
+  // толпа орёт разом: сжимаем, чтобы звук не хрипел
+  const crush = () => {
+    if (mob) return mob;
+    mob = c.createDynamicsCompressor();
+    mob.threshold.value = -20;
+    mob.ratio.value = 6;
+    mob.attack.value = 0.003;
+    mob.release.value = 0.15;
+    mob.connect(muff);
+    return mob;
+  };
   const said = new Map(); // готовые фразы своего голоса
   const vol = { fx: 1, mus: 1 };
   const lorry = [];
@@ -687,6 +698,32 @@ export function makeAudio(carPos) {
       g.gain.value = 1.5;
       s.connect(g).connect(pan(at.x, (at.y || 0) + 1.5, at.z, 4));
       s.start();
+    },
+    // готовый звук в точке мира, when: через сколько секунд
+    shot(b, x, y, z, v, when = 0, rate = 1) {
+      if (!on || !c) return;
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = b;
+      s.playbackRate.value = rate;
+      g.gain.value = v * 0.55;
+      s.connect(g).connect(pan(x, y, z, 5, crush()));
+      s.start(c.currentTime + when);
+    },
+    // гул толпы по кругу из одной точки
+    murmur(b, x, y, z) {
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = b;
+      s.loop = true;
+      g.gain.value = 0;
+      s.connect(g).connect(pan(x, y, z, 5));
+      s.start();
+      return {
+        set: (v) => g.gain.setTargetAtTime(v, c.currentTime, 0.4),
+        stop() {
+          g.gain.setTargetAtTime(0, c.currentTime, 0.2);
+          s.stop(c.currentTime + 1);
+        },
+      };
     },
     // лес: гул нарастает с глубиной
     dread(v) {

@@ -197,7 +197,8 @@ export function makeTechno(tap) {
     // доля удара и насколько жаркое сейчас место. Без звука танцуют под тот же счёт
     at(t) {
       const b = run && c ? Math.max(0, (c.currentTime - t0) / (S16 * 4)) : t * (BPM / 60);
-      return { b, e: FORM[Math.floor(b / 32) % FORM.length].e };
+      const F = FORM[Math.floor(b / 32) % FORM.length];
+      return { b, e: F.e, F };
     },
     // live: звук включён; d: метров до колонок; side: слева или справа, от -1 до 1; in: игрок в доме; high: накурен
     update(live, d, side, inside, high = 0) {
