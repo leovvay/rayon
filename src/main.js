@@ -74,6 +74,7 @@ import { makeOrchard } from './world/orchard.js';
 import { buildSteps, loadRelief, relief, rigid } from './world/terrain.js';
 import { buildHouses } from './world/build-houses.js';
 import { placeCars } from './world/place-cars.js';
+import { newYear } from './world/new-year.js';
 import { plantTrees } from './world/plant-trees.js';
 import { placeSmall } from './world/place-small.js';
 import { buildHotel } from './world/hotel.js';
@@ -1417,6 +1418,32 @@ const standAt = () => {
 };
 await breath(73);
 const yard = buildYard({ scene, D, M, world, G, near, trees, hp, out, porches, benches, stair, lite });
+const fete = newYear({
+  scene,
+  T,
+  world,
+  G,
+  trees,
+  city,
+  home: [28.2, -12.5], // место свободно и на компьютере, и на телефоне: ёлка у всех одна
+  px: () => TH() * pr * 0.8,
+  free: (x, z, r) => {
+    for (const t of trees) if (Math.hypot(t.x - x, t.z - z) < r + (t.k === 'bush' ? 0.7 : 1.1)) return false;
+    for (const o of autos.cars) if (Math.hypot(o.x - x, o.z - z) < r + 2.6) return false;
+    for (const c of world.circles) if (Math.hypot(c[0] - x, c[1] - z) < r + c[2] + 0.3) return false;
+    for (const s of world.segs) {
+      const dx = s.bx - s.ax,
+        dz = s.bz - s.az,
+        u = clamp(((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      if (Math.hypot(s.ax + dx * u - x, s.az + dz * u - z) < r + 0.3) return false;
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = i * 0.785, q = r * 0.7, u = x + Math.cos(a) * q, v = z + Math.sin(a) * q;
+      if (G.roadAt(u, v) > 0.2 || G.walkAt(u, v) > 0.35) return false;
+    }
+    return true;
+  },
+});
 await breath(77);
 let inkTold = 0;
 const paintUp = (k) => { // баллон и маркер под рукой, даже если в ячейках одни стволы
@@ -4132,6 +4159,7 @@ function frame(dt) {
   air0.o.visible = !ins;
   air0.u.uT.value = t;
   air0.u.uPx.value = TH() * pr * 0.8;
+  fete.update(t, cam.position);
   sky.uniforms.uT.value = t;
   for (const s of steams) s.uniforms.uT.value = t;
   talk.update(dt, p, life.sitters);
@@ -4442,6 +4470,7 @@ window.district = {
     health = v;
   },
   air0,
+  fete,
   editor,
   chars,
   toEdit,
