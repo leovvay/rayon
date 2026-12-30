@@ -178,7 +178,7 @@ const SAY = {
 
 export function makeCrowd({ audio, lite, lady }) {
   const bufs = new Map(), todo = [];
-  let c = null, sec = -1, beat = -1, next = 2, wait = 0, bed = null, hum = null, layer = 0;
+  let c = null, sec = -1, rose = false, beat = -1, next = 3, wait = 0, bed = null, hum = null, layer = 0;
   const pick = (L) => L[Math.floor(Math.random() * L.length)];
   function init(ctx) {
     c = ctx;
@@ -258,19 +258,21 @@ export function makeCrowd({ audio, lite, lady }) {
       if (s !== sec) {
         const first = sec < 0;
         sec = s;
-        if (!first && F.k) {
+        const back = rose; // орут, только когда бочка и правда вернулась после тишины
+        rose = !!F.up;
+        if (!first && F.k && back) {
           some(guys, many - 1).forEach((f, i) => cry(f, pick(['aah_m', 'woo_m', 'hey']), 0.8, i * 0.07));
           some(girls, 2).forEach((f, i) => cry(f, pick(['aah_w', 'woo_w', 'ulu']), 0.6, 0.05 + i * 0.12));
           cry(pick(men), 'wh3', 0.5, 0.35);
-          next = 3.5;
+          next = 7;
         }
       }
       if (q !== beat) {
         beat = q;
-        // под тихое место хлопают на два и четыре
-        if ((F.up || !F.d) && q % 2) { for (const f of some(men, 2)) go('claps', f, 0.5, Math.random() * 0.015); }
-        // разгон: «давай, давай, давай!» хором каждые четыре доли, под конец чаще свистят
-        if (F.up && q % 32 >= 12 && q % 4 === 0) {
+        // под тихое место хлопают на четвёртую долю
+        if ((F.up || !F.d) && q % 4 === 3) { for (const f of some(men, 2)) go('claps', f, 0.5, Math.random() * 0.015); }
+        // разгон: «давай, давай, давай!» хором дважды за разгон, второй раз со свистом
+        if (F.up && q % 32 >= 16 && q % 8 === 0) {
           const L = some(guys, lite ? 2 : 3);
           const lady1 = pick(girls);
           for (let n = 0; n < 3; n++) { // три раза в долю, на четвёртую вдох
@@ -279,11 +281,11 @@ export function makeCrowd({ audio, lite, lady }) {
           }
           for (const f of L) act(f, 'shout', 1.6);
           if (q % 32 >= 24) cry(pick(men), pick(['wh1', 'wh3', 'ulu']), 0.45, 0.4);
-          next = 2;
+          next = 4;
         }
       }
       if ((next -= dt) > 0) return;
-      next = 1.6 + Math.random() * 3.6;
+      next = 3.6 + Math.random() * 7;
       const w = Math.random();
       if (w < 0.36) cry(pick(men), pick(['wh1', 'wh2', 'wh3']), 0.45);
       else if (w < 0.6) {
