@@ -17785,6 +17785,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
     for (const b of B) {
       d.fill(b.p, '#f00');
       d.line([...b.p, b.p[0]], 5, '#f00');
+      if (b.lv > 1 || b.st === 3) d.line([...b.p, b.p[0]], 2.6, '#f0f');
     }
     for (const q of roads) if (q.c < 3) d.line(q.p, q.w, '#0f0');
     for (const p of A.lot) d.fill(p, '#0f0');
@@ -18118,6 +18119,12 @@ function buildCity({ scene, D, T, world, trees, lite }) {
   const asphalt = makeRoadway(roads.filter((q) => q.c < 3), []);
   const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
 
+  for (const h of B) {
+    if (h.lv < 2 && h.st !== 3) continue;
+    const P = ring(h.p), a = P[0], b = P[1], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    ribbon(11, [m, ...P.slice(1), m], 2.1, Math.abs(Math.round(a[0] * 7 + a[1] * 3)) % 5 < 2 ? 2 : 0);
+  }
+
   for (const p of A.lot) {
     const R = ring(p), n = R.length - 1;
     for (let i = 0; i < n; i++) {
@@ -18218,7 +18225,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
       }
     }
   }
-  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6, 1.3, 3.05];
+  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6, 1.3, 3.05, 1.9];
   const flow = { value: 0 },
     zenith = { value: new THREE.Vector3(1, 1, 1) },
     gm = new THREE.MeshStandardMaterial({ roughness: 1 });
@@ -18270,7 +18277,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
       vec2 pq = vQ.xy / 2.4, pdx = dFdx(pq), pdy = dFdy(pq); float px2 = fwidth(vQ.y); float bare = mix(1., smoothstep(.0, .10, n0 * .3 + n1 * .5 + n2 * .28 + n3 * .10 - .72), uWin); vec3 land = mix(mix(snow, gr, bare), leafC, lea * (1. - uWin));
       vec3 as = mix(texture2D(tAs, w / 2.4).rgb, texture2D(tAs, ro * w / 2.9).rgb, smoothstep(.4, .6, n2)), dm = texture2D(tD, mat2(.93, .37, -.37, .93) * w / 22.).rgb;
       vec3 rd = mix(vec3(.098, .093, .087), as, .4) * mix(1.02, 1.3, step(vQ.w, .5)) * mix(.88, 1.1, n0) * mix(.93, 1.05, n1); rd *= 1. - .6 * smoothstep(.12, .6, dm.r) * mix(1., .4, step(.5, vQ.w)); rd = mix(rd, rd * vec3(.72, .74, .78), smoothstep(.1, .3, dm.g) * .6);
-      float edge = vQ.z > 0. ? smoothstep(vQ.z, vQ.z - 1.1, abs(vQ.x)) : 1.; vec3 slush = mix(snow * vec3(.55, .52, .48), rd * .8, smoothstep(.35, .6, n1 * .5 + n2 * .3 + edge * .2)); vec3 c = land; gR = .95; float k = floor(vK + .5), soft = 1.;
+      float edge = vQ.z > 0. ? smoothstep(vQ.z, vQ.z - 1.1, abs(vQ.x)) : 1.; vec3 slush = mix(snow * vec3(.55, .52, .48), rd * .8, smoothstep(.35, .6, n1 * .5 + n2 * .3 + edge * .2)); vec3 c = land; gR = .95; float k = floor(vK + .5), soft = 1.; if (k == 11.) k = 2.;
       if (k == 10.) { k = floor(vQ.w + .5); soft = smoothstep(-.12, .16, vQ.x + (n2 - .5) * 1.1 + (n3 - .5) * .6); if (vQ.x < 0. && soft < .4) discard; }
       if (k == 1.) { c = mix(vec3(.21, .205, .195) * mix(.7, 1.1, n2), snow * .8, uWin * .7); }
       else if (k == 2.) { float e = vQ.z - .15 - abs(vQ.x), ty = floor(vQ.w + .5), gap = 0.; vec3 dust = vec3(.170, .150, .120) * mix(.75, 1.1, n3), pth;
@@ -18349,7 +18356,8 @@ else if (k == 6. || k == 9.) {
 
   const ACCENT = ['#d8a650', '#b5654a', '#8d7a6b', '#7d93a6', '#91a487', '#c9957f', '#a84f38', '#e4cf9f'],
     DRESS = [[[1, 2, 3, 5, 6, 1, 2], [0, 1, 2, 3, 4, 5]], [[3, 4, 4, 2, 3, 0], [6, 7, 2, 1]]],
-    PLAIN = [0, 0, 0];
+    PLAIN = [0, 0, 0],
+    REAR = [0, 0, 5];
   let dress = PLAIN;
   const col = new THREE.Color(),
     quad = (b, p, n, u, st, c) => {
@@ -18465,6 +18473,20 @@ else if (k == 6. || k == 9.) {
       for (; k < m; k++) run[(s0 + k) % n] = L;
     }
     const longest = Math.max(...run), wallTop = h.st === 4 || small ? top : h.lv * fh;
+
+    let open = null;
+    if (h.st === 3 && h.lv < 5) {
+      const D = P.map((p, i) => {
+        const q = P[(i + 1) % n], l = E[i] || 1, nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
+        for (let d = 2; l > 3 && d < 24; d += 1.5) {
+          if (paved((p[0] + q[0]) / 2 + nx * d, (p[1] + q[1]) / 2 + nz * d)) return d;
+        }
+        return 99;
+      });
+      open = new Set(D.map((d, i) => i).filter((i) => D[i] < 24));
+      if (!open.size) open.add(E.indexOf(long));
+      h.open = open;
+    }
     const pass = arches.get(h) || [], gates = pass.map(() => [null, null]);
     P.forEach((p, i) => {
       const q = P[(i + 1) % n], l = E[i], L = run[i];
@@ -18476,17 +18498,25 @@ else if (k == 6. || k == 9.) {
         u0 = (blind ? 0 : seed) + (bays * off[i]) / L,
         u1 = u0 + (bays * l) / L,
         st = h.st + (blind ? 10 : 0);
+      const rear = open && !open.has(i);
       const pt = (s) => [p[0] + ((q[0] - p[0]) * s) / l, p[1] + ((q[1] - p[1]) * s) / l], bay = L / bays;
 
       const sheet = (s0, s1, y0, y1, bare) => {
         if (s1 - s0 < 0.02 || y1 - y0 < 0.02) return;
+        if (rear && !bare && y0 < 0) {
+          if (y1 > fh) sheet(s0, s1, fh, y1);
+          dress = REAR;
+          sheet(s0, s1, y0, Math.min(fh, y1), 'rear');
+          dress = PLAIN;
+          return;
+        }
         const [a, e] = [pt(s0), pt(s1)], v0 = u0 + s0 / bay, v1 = u0 + s1 / bay;
         quad(
           b,
           [[e[0], y0, e[1]], [a[0], y0, a[1]], [a[0], y1, a[1]], [e[0], y1, e[1]]],
           [nx, 0, nz],
           [[v1, y0 / fh], [v0, y0 / fh], [v0, y1 / fh], [v1, y1 / fh]],
-          bare && st < 10 ? st + 10 : st,
+          bare && bare !== 'rear' && st < 10 ? st + 10 : st,
           c,
         );
         hard.push({
@@ -18748,7 +18778,17 @@ else if (k == 6. || k == 9.) {
           a = vec3(.52, .51, .48) * mix(.90, 1.07, h) * mix(1., mix(.86, 1.12, grain), nf); a *= 1. - .30 * drip; a = mix(a, a * vec3(.80, .74, .64), smoothstep(.6, .8, texture2D(tN, vec2(sx, vP.y) * .09).b) * .55);
           if (h2 < .10 && vU.y > 1.) a = mix(a, vec3(.60, .60, .575) * mix(.94, 1.04, grain), .85);
           a = mix(a, vec3(.24, .235, .23), tar * .55); a *= 1. - .55 * seam; }
-        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); gW = 1. - smoothstep(.07, .2, lum); vec3 tn = vC;
+        float rear = st == 3. && vV.z > 4.5 && vU.y >= 0. ? 1. : 0., pane = 0.;
+        if (rear > .5) { vec2 f = vec2(fract(vU.x), vU.y); float px = fwidth(vU.x), id = floor(vU.x), h = fract(sin(id * 41.3 + vC.r * 97.) * 9631.7), kindB = fract(vC.g * 57.3), sx = vP.x + vP.z;
+          float wave = abs(fract(vU.x * 13.) - .5), nf2 = 1. - smoothstep(.15, .5, px * 13.), sm = 1. - smoothstep(.004, .010 + px, min(f.x, 1. - f.x));
+          a = kindB < .45 ? vec3(.44, .45, .46) * mix(.93, mix(.72, 1.08, smoothstep(.12, .3, wave)), nf2) : vec3(.50, .485, .45) * mix(.88, 1.08, texture2D(tN, vec2(sx, vP.y) * 1.3).a) * (1. - .4 * sm);
+          a *= 1. - .34 * smoothstep(.5, .78, texture2D(tN, vec2(sx * .5, vP.y * .04)).g) * smoothstep(0., .8, f.y);
+          a = mix(a, vec3(.2, .195, .185), smoothstep(.15, .14, f.y));
+          #define BOX(x0, x1, y0, y1) (step(x0, f.x) * step(f.x, x1) * step(y0, f.y) * step(f.y, y1))
+          if (h < .34) { a = mix(a, vec3(.62, .62, .6), BOX(.24, .76, .56, .83)); pane = BOX(.26, .74, .585, .805) * step(.012, abs(f.x - .5)); a = mix(a, vec3(.022, .026, .032), pane); a = mix(a, vec3(.2), pane * step(abs(fract(f.x * 24.) - .5), .09) * nf2); }
+          else if (h < .43) { a = mix(a, vec3(.12), BOX(.27, .73, 0., .69)); float dr = BOX(.29, .71, .0, .67); a = mix(a, mix(vec3(.15, .19, .18), vec3(.23, .15, .11), step(.5, kindB)) * mix(.8, 1.1, n2), dr); a *= 1. - .6 * dr * step(abs(f.x - .5), .006); a = mix(a, vec3(.45), BOX(.515, .53, .28, .36)); a = mix(a, vec3(.3, .3, .29), BOX(.2, .8, .74, .78)); }
+          else if (h < .55) { float gr = BOX(.42, .58, .66, .82); a = mix(a, vec3(.17) * mix(.6, 1.5, step(.5, fract(f.y * 60.))), gr); a *= 1. - .3 * BOX(.44, .56, .2, .66) * n2; } }
+        if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); gW = 1. - smoothstep(.07, .2, lum); if (rear > .5) gW = pane; vec3 tn = vC;
         float cd = floor(vV.x + .5), pt = floor(cd / 16.), lv = floor(vV.y + .5), fw = 1. - smoothstep(.05, .2, fwidth(vU.y));
         if (pt > .5 && vU.y > 0.) { vec2 f = fract(vU); vec3 ac = uAc[int(mod(cd, 16.) + .5)], wt = vec3(.86, .85, .80); float cl = mod(floor(vU.x), 4.), sc = mod(floor(vU.x * .25) + floor(vV.z + .5), 2.), on = 0., wh = 0., lo = 0., cr = step(lv - 1., vU.y);
           if (pt == 1.) { wh = .7; on = blind ? 0. : step(sc, .5) * step(mod(cl, 2.), .5) * step(1., vU.y) * step(.09, f.x) * step(f.x, .93) * mix(1., step(.1, f.y) * step(f.y, .94), fw); }
@@ -18758,7 +18798,7 @@ else if (k == 6. || k == 9.) {
           else if (pt == 5.) { on = blind ? cr : step(.24, f.y) * step(f.y, .76) * step(1., vU.y); wh = .4 * (1. - on); }
           else { on = step(.5, mod(floor(vU.x * .5) + floor((vU.y - 1.) / 3.), 2.)) * step(1., vU.y); wh = .45 * (1. - on); }
           tn = mix(mix(mix(tn, wt, wh), ac, on), ac * .3 + .02, lo); }
-        c = a * mix(vec3(1.), tn, smoothstep(.12, .35, lum)) * mix(.82, 1.1, n1) * mix(.92, 1.06, n2); gR = mix(.12, .92, smoothstep(.02, .09, lum)); c *= mix(.72, 1., smoothstep(-.2, 1.2, vU.y)); }
+        c = a * mix(vec3(1.), tn, smoothstep(.12, .35, lum)) * mix(.82, 1.1, n1) * mix(.92, 1.06, n2); gR = rear > .5 ? mix(.88, .15, pane) : mix(.12, .92, smoothstep(.02, .09, lum)); c *= mix(.72, 1., smoothstep(-.2, 1.2, vU.y)); }
       diffuseColor.rgb = c;
       bool way = vU.y < 1. && st != 3. && st < 5. && mod(floor(vU.x), 4.) == (st < 2. ? 2. : 3.);
       if (uNi > .01 && st < 6. && vS < 9. && vU.y > 0. && !way) { vec2 id = floor(vU); float h = fract(sin(dot(vec3(id, vC.r * 31. + st), vec3(127.1, 311.7, 74.7))) * 43758.5453), w = (1. - smoothstep(.03, .16, dot(c, vec3(.33)))) * gW;
@@ -18865,12 +18905,13 @@ else if (k == 6. || k == 9.) {
       o.x > h.surf.x0 - 5 && o.x < h.surf.x1 + 5 && o.z > h.surf.z0 - 5 && o.z < h.surf.z1 + 5
     );
     h.p.forEach((p, i) => {
+      if (h.open && !h.open.has(i)) return;
       const q = h.p[(i + 1) % h.p.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(l / 6.4);
       const nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
       for (let k = 0; k <= n && l > 6; k++) {
         const x = p[0] + ((q[0] - p[0]) * k) / n, z = p[1] + ((q[1] - p[1]) * k) / n;
         if (mine.some((o) => Math.hypot(o.x - x, o.z - z) < 3.2)) continue;
-        extra.add('rib', x, 0, z, nx, nz, 1, '#ffffff');
+        extra.add('rib', x, 0, z, nx, nz, 1, mix.set('#d9d6cf').lerp(h.tone, 0.45));
       }
     });
   }
