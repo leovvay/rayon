@@ -482,7 +482,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       const h = (w / 2) * k,
         g = Y ? H[i] : ln,
         E = [[p[0] - nx * h, p[1] - nz * h, -w / 2, s, w / 2, g], [p[0] + nx * h, p[1] + nz * h, w / 2, s, w / 2, g]];
-      if (dip && (i ? i === end && dip[1] : dip[0])) E[0][6] = E[1][6] = 0.07; // конец уходит под асфальт
+      if (dip && (i ? i === end && dip[1] : dip[0])) E[0][6] = E[1][6] = 0.16; // конец уходит под асфальт
       if (L && (out(E[0], kind) || out(L[0], kind))) {
         const inn = [...E, ...L].filter((v) => Math.max(Math.abs(v[0]), Math.abs(v[1])) < 300).length;
         // на границе двора кладём оба: крупный кусок закрывает щель между мелкой и крупной нарезкой
@@ -612,6 +612,24 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   }
   const asphalt = makeRoadway(roads.filter((q) => q.c < 3), []);
   const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
+  // бордюр стоянки: узкая полоса снаружи по краю, на въезде и у соседней стоянки разрыв
+  for (const p of A.lot) {
+    const R = ring(p), n = R.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = R[i], b = R[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l < 0.4) continue;
+      const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, m = Math.ceil(l / 0.7);
+      const at = (s, o) => [a[0] + ux * s + uz * o, a[1] + uz * s - ux * o]; // o: сколько метров наружу
+      let from = null;
+      for (let k = 0; k <= m; k++) {
+        const free = k < m && !paved(...at((l * (k + 0.5)) / m, 0.5));
+        if (free && from === null) from = k;
+        if (free || from === null) continue;
+        ribbon(1, [at(from ? (l * from) / m : -0.3, 0.16), at(k === m ? l + 0.3 : (l * k) / m, 0.16)], 0.36);
+        from = null;
+      }
+    }
+  }
   for (const p of A.lot) {
     const plan = parkPlan(p, asphalt);
     poly(3, p, plan ? plan.code : 0, plan);
@@ -877,6 +895,14 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         paved(sx + nz * u + nx * v, sz - nx * u + nz * v)
       );
       if (seat) extra.add('seat', sx, 0, sz, nx, nz, 1, paint);
+      // плита от крыльца: на асфальт не ложится и над склоном не висит
+      const slab = (d) =>
+        ![2, 2.9, 4, 5.3].some((v) =>
+          v <= d && ([-0.9, 0.9].some((u) => paved(x + nz * u + nx * v, z - nx * u + nz * v)) ||
+            Math.abs(relief.at(x + nx * v, z + nz * v) - relief.at(x, z)) > 0.1)
+        );
+      if (slab(5.3)) extra.add('walk', x, 0, z, nx, nz, 1, paint);
+      else if (slab(2.9)) extra.add('step', x, 0, z, nx, nz, 1, paint);
       doors.push([x, z, nx, nz, 0, h, seat]);
     }
   };
