@@ -223,7 +223,8 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
     list.push({ x: 5000 + i * 9, z: 5100, a: 0, y: 0, dirt: 0.6, snow: 0.3, flow: true, ...o });
   }
   // ещё наряды: ждут за картой, пока не позовут
-  // по нарастающей: буханка, чёрная «семёрка», Отдел тишины, военная буханка, броневик. На компе ещё один бобик
+  // по нарастающей: буханка, чёрная «семёрка», Отдел тишины, военная буханка, броневик и ещё один бобик.
+  // Список одинаковый и на компе, и на телефоне: по сети машины ходят номерами, лишняя сдвинула бы все следующие
   const army = '#687049',
     LAW = [
       ['uaz', 'uaz', '#f1f5fb'],
@@ -232,7 +233,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       ['quiet', 'sedan', '#08090b'],
       ['army', 'buhv', army],
       ['tigr', 'tigr', army],
-      ...(lite ? [] : [['uaz', 'uaz', '#f1f5fb']]),
+      ['uaz', 'uaz', '#f1f5fb'],
     ];
   LAW.forEach(([kit, type, color], i) =>
     list.push({ x: 5000, z: 5030 + i * 9, a: 0, y: 0, type, color, tag: 'patrol', kit, dirt: 0.15, snow: 0.35 })
