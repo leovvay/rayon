@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Q } from '../core/quality.js';
 import { drain, slow } from '../core/bits.js';
 import { LOW, watch } from '../render/paging.js';
-import { canvas, clamp, loft, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
+import { canvas, clamp, lerp, loft, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
 import { FACES, gearOf, headGeometry, personMaterial, REG, UV } from './residents.js';
 import {
   armT,
@@ -181,12 +181,46 @@ const bareLeg = (X, y, z) => {
     0.05 - t,
   );
 };
+// юбка до колена: чуть расклешена, складки
+const skirt = (X, y, z) => {
+  const k = smooth(1.02, 0.56, y), a = Math.atan2(X, z);
+  const d = ell(X, z - 0.004, lerp(0.158, 0.232, k), lerp(0.125, 0.198, k)) -
+    0.008 * k * Math.sin(a * 9 + Math.sin(y * 8));
+  return Math.max(
+    d,
+    0.555 - y,
+    y - 1.03,
+    -(ell(X, z, lerp(0.14, 0.21, k), lerp(0.1, 0.178, k)) + 0) - (y > 0.6 ? 1 : 0),
+  );
+};
+const skirtW = (X, y) => {
+  const l = smooth(0.92, 0.6, y) * 0.62, k = smooth(-0.09, 0.09, X), b = 1 - l;
+  return [[0, b], [6, l * (1 - k)], [7, l * k]];
+};
+// bare: 0 штаны, 1 голые ноги, 2 шорты, 3 юбка, 4 узкие штаны
 const legGeo = slow(function* (bare) {
-  const f = bare ? bareLeg : (x, y, z) => pants(x, y, z, false) + 0.028 * smooth(0.79, 0.88, y);
+  const long = (x, y, z) =>
+      pants(x, y, z, false) + 0.028 * smooth(0.79, 0.88, y) + (bare === 4 ? 0.021 * smooth(0.62, 0.3, y) : 0),
+    f = bare === 1
+      ? bareLeg
+      : bare === 3
+      ? skirt
+      : bare === 2
+      ? (x, y, z) => Math.max(long(x, y, z) - 0.007 * smooth(0.7, 0.52, y), 0.5 - y)
+      : long;
+  if (bare === 3) {
+    return weigh(
+      yield* skinSteps(f, [-0.27, 0.52, -0.24], [0.27, 1.06, 0.24], Hq, {
+        ao: { r: [[0.02, 0.28], [0.05, 0.3]], f },
+        col: null,
+      }),
+      skirtW,
+    );
+  }
   return weigh(
-    yield* skinSteps(f, [-0.31, 0.0, -0.18], [0.31, 1.06, 0.18], bare ? Hq * 0.8 : Hq, {
+    yield* skinSteps(f, [-0.31, 0.0, -0.18], [0.31, 1.06, 0.18], bare === 1 ? Hq * 0.8 : Hq, {
       ao: { r: [[0.02, 0.28], [0.05, 0.3]], f },
-      col: bare ? flesh : null,
+      col: bare === 1 ? flesh : null,
     }),
     pantsW,
   );
@@ -207,8 +241,10 @@ const handG = memo((s, shut) =>
     { ao: { r: [[0.006, 0.35], [0.018, 0.3]], f: shut ? fist(s) : hand(s) }, col: flesh },
   )
 );
-const shoeG = slow(function* (low, hex, mono) {
+const shoeG = slow(function* (low, hex, tint) {
   const f = low ? sneaker : boot,
+    mono = tint === 1,
+    sock = [[0.6, 0.6, 0.58], [0.1, 0.075, 0.06], [0.62, 0.36, 0.27], [0.012, 0.011, 0.013]][tint || 0],
     c = new THREE.Color(hex),
     w = mono ? new THREE.Color('#15110e') : new THREE.Color(c.r + c.g + c.b > 1.2 ? '#efede6' : '#d2cfc6');
   return yield* skinSteps(f, [-0.075, -0.52, -0.11], [0.075, -0.25, 0.225], LITE ? 0.011 : 0.0075, {
@@ -216,9 +252,7 @@ const shoeG = slow(function* (low, hex, mono) {
     col: low
       ? (...q) => {
         const [a, b, d] = sneakerPart(...q);
-        return mono && d
-          ? [0.1, 0.075, 0.06]
-          : [c.r * a + w.r * b + 0.6 * d, c.g * a + w.g * b + 0.6 * d, c.b * a + w.b * b + 0.58 * d];
+        return [0, 1, 2].map((i) => c.toArray()[i] * a + w.toArray()[i] * b + sock[i] * d);
       }
       : (x, y) => (y < -0.467 ? [0.012, 0.012, 0.011] : [c.r, c.g, c.b]),
   });
@@ -268,6 +302,52 @@ const grain = () => {
   g.putImageData(im, 0, 0);
   return (NC = c);
 };
+// рисунки на груди: свои, похожие по пятну и цвету
+const prints = {
+  gold(a, r) { // большой тёмно-золотой принт на чёрной майке
+    for (let i = 0; i < 260; i++) {
+      const t = r() * 6.28, R = Math.sqrt(r()), x = Math.cos(t) * R * 0.105, y = 1.2 + Math.sin(t) * R * 0.14;
+      a.fillStyle = r.pick([
+        'rgba(190,138,58,.75)',
+        'rgba(226,186,104,.7)',
+        'rgba(120,70,30,.7)',
+        'rgba(150,56,34,.55)',
+        'rgba(20,14,10,.6)',
+      ]);
+      a.beginPath();
+      a.ellipse(x, y, r.range(0.004, 0.02), r.range(0.003, 0.012), r() * 3, 0, 7);
+      a.fill();
+    }
+    a.strokeStyle = 'rgba(232,200,128,.85)';
+    a.lineWidth = 0.004;
+    for (const [x, R] of [[-0.035, 0.034], [0.042, 0.04]]) {
+      a.beginPath();
+      a.arc(x, 1.225, R, 0, 7);
+      a.stroke();
+    }
+  },
+  sketch(a, r, rect, line) { // серый рисунок штрихами слева на груди
+    for (let i = 0; i < 46; i++) {
+      const x = 0.075 + r.range(-0.05, 0.05), y = 1.24 + r.range(-0.045, 0.045);
+      line(
+        a,
+        [[x, y], [x + r.range(-0.03, 0.03), y + r.range(-0.022, 0.022)]],
+        r.range(0.0012, 0.003),
+        `rgba(196,196,190,${r.range(0.35, 0.9)})`,
+      );
+    }
+  },
+  sport(a, r, rect, line) { // белая нашивка и жёлтый кант
+    rect(a, 0.095, 1.25, 0.05, 0.03, 'rgba(236,236,230,.95)');
+    for (const s of [-1, 1]) {
+      line(a, [[s * 0.05, 1.47], [s * 0.125, 1.33], [s * 0.21, 1.24]], 0.012, 'rgba(222,196,52,.95)');
+      line(a, [[s * 0.198, 1.18], [s * 0.2, 0.84]], 0.008, 'rgba(222,196,52,.9)');
+    }
+  },
+  tee(a, r, rect) {
+    rect(a, 0, 1.24, 0.1, 0.05, 'rgba(0,0,0,.14)');
+  },
+};
 // точки листа верха рисует paint; материал из них делает topMat
 const topTex = sheetOf(
   (k, col, extra, det, seed, low) => {
@@ -275,7 +355,7 @@ const topTex = sheetOf(
       S = sheet(W, W, 1.24, 1.6, 1.15),
       r = rng(seed * 31 + 7),
       { g, h, line, seam, each } = S,
-      [cardi, long, stripe, gear, riot] = det.split('|');
+      [cardi, long, stripe, gear, riot, open, print, yoke] = det.split('|');
     g.fillStyle = rgb(col);
     g.fillRect(0, 0, W, W);
     const M = (s, P) => P.map((p) => p.map((v, i) => (i % 2 ? v : v * s))),
@@ -375,6 +455,23 @@ const topTex = sheetOf(
           }
         }
         seam([[-0.25, hem + 0.022], [0.25, hem + 0.022]], 0.002);
+        if (yoke) { // кокетка и плечи другого цвета
+          a.fillStyle = rgb(yoke);
+          for (const s of [-1, 1]) {
+            a.beginPath();
+            const P = [
+              [0, 1.62],
+              [0, 1.3],
+              [s * 0.2, 1.27],
+              ...[arm(0.2, 0.12), arm(0.2, -0.12)].map(([x, y]) => [s * x, y]),
+              [s * 0.3, 1.62],
+            ];
+            P.forEach((q, i) => i ? a.lineTo(...q) : a.moveTo(...q));
+            a.fill();
+            line(a, [[0, 1.3], [s * 0.2, 1.27]], 0.004, 'rgba(0,0,0,.5)');
+          }
+        }
+        if (print && !back) prints[print]?.(a, r, rect, line, put);
         if (extra === 'light') {
           for (const s of [-1, 1]) line(a, M(s, [arm(0.228, -0.09), arm(0.228, 0.09)]), 0.0018, 'rgba(0,0,0,.35)');
           if (k === 'plaid' && !back) {
@@ -452,6 +549,25 @@ const topTex = sheetOf(
             const y = Math.max(0.94, hem + 0.12);
             rect(a, s * 0.115, y, 0.12, 0.02, 'rgba(0,0,0,.28)');
             line(a, [[s * 0.055, y - 0.01], [s * 0.175, y - 0.01]], 0.003, 'rgba(0,0,0,.6)');
+          }
+          return;
+        }
+        if (open) { // куртка нараспашку: видно майку
+          const P = [[-0.052, 1.5], [0.052, 1.5], [0.066, 1.2], [0.094, hem - 0.02], [-0.094, hem - 0.02], [
+            -0.066,
+            1.2,
+          ]];
+          for (const [q, c] of [[a, rgb(open)], [b, 'rgb(96,96,96)']]) {
+            q.fillStyle = c;
+            q.beginPath();
+            P.forEach((v, i) => i ? q.lineTo(...v) : q.moveTo(...v));
+            q.fill();
+          }
+          for (const s of [-1, 1]) {
+            const E = M(s, [[0.054, 1.5], [0.068, 1.2], [0.097, hem]]);
+            line(a, E, 0.013, 'rgba(0,0,0,.42)');
+            line(a, M(s, [[0.062, 1.5], [0.076, 1.2], [0.105, hem]]), 0.004, 'rgba(210,210,206,.7)');
+            line(b, E, 0.012, 'rgb(225,225,225)');
           }
           return;
         }
@@ -573,6 +689,8 @@ const bagG = memo(() =>
 );
 const SPH = () => new THREE.Sphere(V3(0, 0.9, 0), 1.3);
 
+const skirtM = (o) => ['flower', o.leg, 'light', '|0.56||||||', 3];
+
 export function makePerson(o, options) {
   return drain(personSteps(o, options));
 }
@@ -583,7 +701,7 @@ function plan(o, light, sit, lite) {
     fem = !f.m && !o.kid,
     gran = light && f.old > 0.6 && fem,
     dress = light && o.dress,
-    low = (light && !o.gear) || new THREE.Color(o.shoe).getHSL({}).l > 0.4,
+    low = !!o.low || (light && !o.gear) || new THREE.Color(o.shoe).getHSL({}).l > 0.4,
     F = fem ? 1 : 0,
     long = !light && o.long,
     kind = light ? (dress ? 'dress' : 'tee') : long ? 'half' : 'coat',
@@ -596,7 +714,10 @@ function plan(o, light, sit, lite) {
     TK,
     sleeve,
     bareL: dress,
-    shoeA: [low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : 0],
+    under: dress ? 0 : o.short || 0,
+    slim: o.slim ? 4 : 0, // 2 шорты, 3 юбка: под ними свои ноги
+    // последнее: носок. 0 белый, 1 колготки и тёмная подошва, 2 не видно, 3 чёрный
+    shoeA: [low ? 1 : 0, o.shoe, fem && light && o.dress ? 1 : o.short === 2 ? 2 : o.party ? 3 : 0],
     topA: [kind, sleeve, neck, F, o.belly ? 1 : 0, TK === 'puffer' && !light ? 1 : 0, sit ? 1 : 0],
     topM: [
       TK,
@@ -608,6 +729,9 @@ function plan(o, light, sit, lite) {
         o.stripe && !light ? 1 : '',
         o.gear || (o.med ? 'med' : ''),
         o.riot ? 1 : '',
+        (!light && o.open) || '',
+        o.print || '',
+        o.yoke || '',
       ].join('|'),
       // У формы и нейлона рисунок не зависит от лица.
       TK === 'uni' || TK === 'nylon' ? 0 : f.seed,
@@ -622,8 +746,10 @@ export function orderPerson(o, { light = false, sit = false, lite = false } = {}
   shoeG.want(...q.shoeA);
   topGeo.want(...q.topA);
   topTex.want(...q.topM);
-  legGeo.want(q.bareL ? 1 : 0);
-  if (!q.bareL) pantsTex.want(true, LITE);
+  legGeo.want(q.bareL ? 1 : q.under || q.slim);
+  if (q.under) legGeo.want(1);
+  if (q.under === 3) topTex.want(...skirtM(o));
+  else if (!q.bareL) pantsTex.want(true, LITE);
   if (q.sleeve === 's') armG.want();
   personMaterial.want(o, light, lite);
   headG.want(...q.headA);
@@ -656,13 +782,13 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
   const rest = 0.12 + (o.k === 'puffer' && !light ? 0.07 : 0) + (o.belly ? 0.03 : 0) - 0.03,
     skin = tone(f.skin),
     glove = !light && !o.nog && (fem || o.kid) ? plain(o.kid ? o.hc : '#241f1e', 0.9) : skin,
-    low = (light && !o.gear) || new THREE.Color(o.shoe).getHSL({}).l > 0.4,
+    low = !!o.low || (light && !o.gear) || new THREE.Color(o.shoe).getHSL({}).l > 0.4,
     bareL = dress,
     slimA = fem ? 0.86 : o.kid ? 0.92 : 1,
     slimL = fem ? 0.92 : 1;
   // Что из чего сшито, известно заранее (plan). Всё тяжёлое заказываем фоновым потокам сразу, одним разом:
   // пока мы ставим кости и ботинки, сетки и листы ткани уже считаются на других ядрах.
-  const { F, TK, sleeve, shoeA, topA, topM, headA } = plan(o, light, sit, lite);
+  const { F, TK, sleeve, shoeA, topA, topM, headA, under, slim } = plan(o, light, sit, lite);
   orderPerson(o, { light, sit, lite });
   for (const s of [-1, 1]) {
     const sp = bone(body, s * SH[0], SH[1] - 0.98, SH[2]),
@@ -711,9 +837,14 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
   wear(top, yield* topMat.steps(...topM));
   yield;
   wear(
-    yield* legGeo.steps(bareL ? 1 : 0),
-    bareL ? tone(gran ? '#a9806a' : f.skin) : yield* legMat.steps(o.leg, o.lk === 'denim'),
+    yield* legGeo.steps(bareL ? 1 : under || slim),
+    bareL
+      ? tone(gran ? '#a9806a' : f.skin)
+      : under === 3
+      ? yield* topMat.steps(...skirtM(o))
+      : yield* legMat.steps(o.leg, o.lk === 'denim'),
   );
+  if (under) wear(yield* legGeo.steps(1), tone(o.tights || f.skin));
   if (sleeve === 's') wear(yield* armG.steps(), skin);
   for (const s of [-1, 1]) {
     L[s].sh.rotation.z = 0;
@@ -728,7 +859,15 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
   const hd = mesh(yield* headG.steps(...headA), M, head);
   hd.position.y = 0.032;
   if (o.kid) head.scale.setScalar(1.17);
-  if (!light && (!o.gear || o.gear === 'quiet') && TK === 'wool' && !(o.hat === 'scarf')) mesh(scarfG(), M, body);
+  if (!light && (!o.gear || o.gear === 'quiet') && TK === 'wool' && !(o.hat === 'scarf') && !o.bare) {
+    mesh(scarfG(), M, body);
+  }
+  if (o.hood) { // капюшон лежит на плечах
+    const q = mesh(scarfG(), M, body);
+    q.scale.set(1.34, 1.05, 1.42);
+    q.position.set(0, -0.045, -0.012);
+    q.rotation.x = -0.16;
+  }
   if (o.gear) {
     const q = mesh(gearG(o.gear), M, body);
     q.position.y = -0.98;
