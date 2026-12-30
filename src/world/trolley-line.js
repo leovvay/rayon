@@ -3,12 +3,14 @@ import { box, merge, rod } from '../core/utils.js';
 import { streetLines } from '../vehicles/traffic.js';
 import { AREA } from './area.js';
 import { LAMPS } from './daytime.js';
+import { makeRoadway } from './roadway.js';
 
 // Столбы, фонари и троллейбусные провода большой улицы за двором.
 // Столбы стоят по обеим сторонам, провода держат длинные кронштейны.
 const H = 8.8, WIRE = 5.9, INNER = 294, CHUNK = 12;
 
 export function buildTrolleyLine({ scene, world, city, ends, lite }) {
+  const onRoad = makeRoadway(city.roads.filter((r) => r.c < 3), []);
   const masts = [], step = lite ? 38 : 32, seg = lite ? 4 : 7;
   for (const { P, wire } of streetLines(city).filter((q) => q.wire)) {
     let s = 6, cut = true; // cut: новая улица, с прошлым столбом проводов нет
@@ -71,7 +73,7 @@ export function buildTrolleyLine({ scene, world, city, ends, lite }) {
     for (const k of [-1, 1]) {
       const foot = at(m, o * k, 0);
       // на перекрёстке столб посреди дороги не ставим
-      if (city.roadAt(foot[0], foot[2]) > 0.4) continue;
+      if (city.roadAt(foot[0], foot[2]) > 0.4 || onRoad(foot[0], foot[2])) continue;
       L.push(
         rod(foot, at(m, o * k, H), 0.15, '#8f8f8a', 0.09, seg),
         rod(at(m, o * k, H - 0.05), at(m, (o - 2) * k, H + 0.45), 0.045, '#8f8f8a', 0.04, 4),

@@ -1,9 +1,10 @@
+import { makeRoadway } from './roadway.js';
 import * as THREE from 'three';
 import { Q } from '../core/quality.js';
 import { MOOD } from '../core/config.js';
 import { box, clamp, merge, rod, thin } from '../core/utils.js';
 import { AREA } from './area.js';
-import { distSeg } from './collision.js';
+import { distSeg, inside } from './collision.js';
 import { relief } from './terrain.js';
 
 // Сутки: солнце садится, загораются окна, фонари и фары.
@@ -157,6 +158,8 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
     w: 6.2,
     p: r.p,
   }));
+  const home = (x, z) => city.B.some((h) => Math.abs(h.x - x) < 150 && Math.abs(h.z - z) < 150 && inside(x, z, h.p));
+  const onRoad = makeRoadway(city.roads.filter((r) => r.c < 3), []); // столб на проезжей части не ставим
   for (const r of [...city.roads, ...own]) {
     if (r.c > 2 || (r.c === 2 && r.w < 6)) continue;
     let s = 14, side = 1;
@@ -170,9 +173,9 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
           if (LAMPS.some((q) => q[3] < 2 && Math.hypot(q[0] - x, q[1] - z) < 26)) continue;
           if (world.circles.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + 0.5)) continue;
           if (world.segs.some((e) => !e.car && distSeg(x, z, [e.ax, e.az], [e.bx, e.bz]) < 1.2)) continue;
-          if (road(x, z) > 0.2) continue;
+          if (road(x, z) > 0.2 || onRoad(x, z)) continue;
           world.circle(x, z, 0.14);
-        } else if (city.roadAt(x, z) > 0.4 || (r.c === 0 && line?.covers(x, z))) continue;
+        } else if (city.roadAt(x, z) > 0.4 || onRoad(x, z) || home(x, z) || (r.c === 0 && line?.covers(x, z))) continue;
         const k = Math.sign(o) || 1;
         poles.push([x, z, Math.atan2(uz * k, -ux * k), LAMPS.length]); // последнее: какая лампа на столбе
         LAMPS.push([x + uz * k * 1.9, z - ux * k * 1.9, 8.75, 0]);

@@ -27,7 +27,7 @@ const HOTEL = [574, 618]; // у гостиницы свой вход и выве
 const W = 5.6, H = 0.62, Y = 2.86;
 
 // список мест: стена магазина или длинного дома, которая смотрит на дорогу или стоянку
-export function shopSpots(B, doors, hit) {
+export function shopSpots(B, doors, hit, shut) { // shut: перед дверью сразу проезд или стена соседнего дома
   const r = rng(771), out = [], by = new Map(), key = (x, z) => Math.floor(x / 6) * 4096 + Math.floor(z / 6);
   for (const o of doors) (by.get(key(o[0], o[1])) || by.set(key(o[0], o[1]), []).get(key(o[0], o[1]))).push(o);
   const taken = (x, z) => {
@@ -57,7 +57,7 @@ export function shopSpots(B, doors, hit) {
       const c = Math.max(1, Math.floor((w.l - 1) / (house ? 11 : 8.2)));
       for (let i = 0; i < c && left; i++) {
         const k = (i + 0.5) / c, x = w.p[0] + (w.q[0] - w.p[0]) * k, z = w.p[1] + (w.q[1] - w.p[1]) * k;
-        if (taken(x, z)) continue;
+        if (taken(x, z) || shut(x, z, w.nx, w.nz, h)) continue;
         // на жилом доме ниже, чтобы вывеску не закрывал балкон второго этажа
         const own = hut || (store && h.lv === 1 && !i && Math.abs(Math.round(x * 7 + z * 3)) % 5 < 2);
         const k0 = own ? CAFE : Math.floor(r() * NAMES.length);

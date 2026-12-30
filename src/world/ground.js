@@ -7,6 +7,7 @@ import { EXTRA } from '../core/config.js';
 import { Q as QL } from '../core/quality.js';
 import { relief } from './terrain.js';
 import { groundStrips } from './ground-strips.js';
+import { cityRings } from './city.js';
 import { GOALS, PITCH } from '../gameplay/sport.js';
 import { box, canvas, merge, rng, smooth, tex } from '../core/utils.js';
 
@@ -160,7 +161,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
     gf.strokeStyle = '#fff';
     gf.lineCap = gf.lineJoin = 'round';
     for (const R of D.roads) {
-      if (['secondary', 'residential'].includes(R.k)) {
+      if (['secondary', 'residential', 'unclassified', 'trunk'].includes(R.k)) {
         gf.lineWidth = ((W[R.k] || 5) + 4) * k;
         gf.beginPath();
         R.p.forEach((p, i) => (i ? gf.lineTo(u(p[0]), u(p[1])) : gf.moveTo(u(p[0]), u(p[1]))));
@@ -359,7 +360,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
     poly(w);
     g3.fill();
   }
-  for (const b of D.buildings) {
+  for (const b of [...D.buildings, ...cityRings(D).map((p) => ({ p, levels: 9 }))]) {
     g3.fillStyle = g3.shadowColor = '#c03000';
     g3.shadowBlur = (b.levels > 3 ? 7 : 3.4) * KZ;
     poly(b.p);
@@ -494,7 +495,8 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
           nz = (b[0] - a[0]) / l;
         const x = (a[0] + b[0]) / 2 + nx * w * s, z = (a[1] + b[1]) / 2 + nz * w * s;
         if (
-          Math.hypot(x, z) > (R.k === 'secondary' ? 295 : 170) || roadAt(x + nx * s * 0.75, z + nz * s * 0.75) > 0.3 ||
+          Math.max(Math.abs(x), Math.abs(z)) > 299 || (R.k === 'service' && Math.hypot(x, z) > 170) ||
+          roadAt(x + nx * s * 0.75, z + nz * s * 0.75) > 0.3 ||
           r() < 0.07
         ) continue;
         L.push(

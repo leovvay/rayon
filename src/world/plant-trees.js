@@ -2,7 +2,7 @@
 import { StaticInstances } from '../render/instances.js';
 import { EXTRA, HOME } from '../core/config.js';
 import { SPOT } from '../vehicles/skateboard.js';
-import { buildCity } from './city.js';
+import { buildCity, cityRings } from './city.js';
 import { relief } from './terrain.js';
 import { S } from '../core/seasons.js';
 import { buildCustom } from './landmarks.js';
@@ -41,7 +41,9 @@ export async function plantTrees(
     const X = g.map((p) => p[0]), Z = g.map((p) => p[1]);
     return { g, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) };
   };
-  const rings = [...homeRings, ...D.buildings.filter((b) => b.id !== HOME.id).map((b) => b.p)].map(bounds),
+  const rings = [...homeRings, ...D.buildings.filter((b) => b.id !== HOME.id).map((b) => b.p), ...cityRings(D)].map(
+      bounds,
+    ),
     woods = D.woods.map(bounds),
     inWood = (x, z) => {
       for (const w of woods) {
@@ -54,7 +56,7 @@ export async function plantTrees(
       for (const b of rings) {
         if (x < b.x0 - d || x > b.x1 + d || z < b.z0 - d || z > b.z1 + d) continue;
         const g = b.g;
-        if (Math.abs(g[0][0] - x) > 90 || Math.abs(g[0][1] - z) > 90) continue;
+        if (x < b.x0 - 60 || x > b.x1 + 60 || z < b.z0 - 60 || z > b.z1 + 60) continue;
         if (inside(x, z, g)) return 0;
         for (let i = 0; i < g.length; i++) d = Math.min(d, distSeg(x, z, g[i], g[(i + 1) % g.length]));
       }
@@ -85,6 +87,7 @@ export async function plantTrees(
         (Math.abs(X - SPOT.x) < SPOT.hu + 2.2 && Math.abs(Z - SPOT.z) < SPOT.hv + 2.2)
       ) continue;
       if (wood) {
+        if (near(X, Z, 2) < 2) continue; // дом у леса: сквозь него ничего не растёт
         if (q < 0.74) {
           const t = r();
           tree(t < 0.52 ? 'pine' : t < 0.82 ? 'spruce' : 'birch', X, Z, r.range(0.85, 1.15));
@@ -125,7 +128,7 @@ export async function plantTrees(
   }
   // аллея вдоль улиц: клёны и липы рядом с бордюром, как на панораме
   for (const R of D.roads) {
-    if (['secondary', 'residential'].includes(R.k)) {
+    if (['secondary', 'residential', 'trunk'].includes(R.k)) {
       let s = 3;
       for (let i = 1; i < R.p.length; i++) {
         const A = R.p[i - 1], B = R.p[i], L = len(A, B), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L];
@@ -136,7 +139,8 @@ export async function plantTrees(
               x = A[0] + u[0] * s - u[1] * o,
               z = A[1] + u[1] * s + u[0] * o;
             if (
-              Math.hypot(x, z) > 285 || r() < 0.22 || G.roadAt(x, z) > 0.03 ||
+              (R.k === 'trunk' ? Math.max(Math.abs(x), Math.abs(z)) > 297 : Math.hypot(x, z) > 285) || r() < 0.22 ||
+              G.roadAt(x, z) > 0.03 ||
               G.walkAt(x, z) > 0.15 || near(x, z) < 4 || inside(x, z, lotG) ||
               [EXTRA.stop, EXTRA.stop2].some((q) => Math.hypot(x - q[0], z - q[1]) < 9) ||
               Math.hypot(x + 38, z - 224) < 17 || Math.hypot(x - 16, z - 222) < 8 || EXTRA.zebras.some((q) =>

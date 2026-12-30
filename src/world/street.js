@@ -355,9 +355,9 @@ export function buildStreet(scene, D, M, world, G, near) {
       s -= L;
     }
   };
-  const chain = big.slice().sort((a, b) => a.p[0][0] - b.p[0][0]).flatMap((q) => q.p).filter((p, i, L) =>
-    !i || len(p, L[i - 1]) > 0.5
-  );
+  const chain = big.filter((q) => q.p.some((p) => len(p, [0, 0]) < 290)).sort((a, b) => a.p[0][0] - b.p[0][0]).flatMap((
+    q,
+  ) => q.p).filter((p, i, L) => !i || len(p, L[i - 1]) > 0.5);
   for (const o of [-0.16, 0.16]) along(chain, o, 1.98, 2.0, 0.13);
   for (const o of [-3.6, 3.6]) along(chain, o, 6, 2.4, 0.13);
   for (const o of [-6.75, 6.75]) along(chain, o, 1.98, 2.0, 0.1);

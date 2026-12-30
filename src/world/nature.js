@@ -1069,14 +1069,20 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     c.grass = a * b <= 0.72 && G.roadAt(x, z) <= 0.04 && G.walkAt(x, z) <= 0.1 && !blocked(x, z) &&
       (a <= 0.24 || !wood(x, z)) && !verge(G, x, z, 0.32 + b * 0.2);
     if (!c.grass) return;
+    // у дорожки трава низкая и редкая: полоса не обрывается стенкой
+    const rim = verge(G, x, z, 0.9) ? 0.42 : verge(G, x, z, 1.7) ? 0.72 : 1;
+    if (h2(i + 1.7, j - 2.9) > rim + 0.25) {
+      c.grass = false;
+      return;
+    }
     const pt = Math.sin(x * 0.55 + Math.sin(z * 0.4) * 1.7) * Math.sin(z * 0.47 + 1.3) * 0.5 + 0.5,
       dry = Math.max(0, h2(i * 0.23 | 0, j * 0.23 | 0) - 0.55) * 1.5 + (b > 0.93 ? 0.8 : 0),
-      k = 0.94 + pt * 0.34 + a * 0.24;
+      k = 0.8 + pt * 0.3 + a * 0.24;
     c.x = x;
     c.y = G.height(x, z) - 0.02;
     c.z = z;
     c.w = (0.3 + b * 0.26) * 1.5;
-    c.h = (0.17 + a * 0.17) * (0.6 + pt * 0.75);
+    c.h = (0.17 + a * 0.17) * (0.6 + pt * 0.75) * (0.35 + 0.65 * rim);
     c.cos = Math.cos(a * 6.28);
     c.sin = Math.sin(a * 6.28);
     c.r = k * (1.12 + dry * 0.45);
