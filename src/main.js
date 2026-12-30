@@ -1376,7 +1376,7 @@ const standAt = () => {
     if (c) L.push({ shop: c.shop, x: c.x, y: c.y, z: c.z, a: c.a, k: k === 9 ? 10 : k, talk: 1 });
   }
   crewAt(L);
-  L.push(...partyStands(lite || Q.low)); // день рождения у углового магазина
+  L.push(...partyStands(Q.low ? 2 : lite ? 1 : 0)); // день рождения у углового магазина
   {
     const c = shops.clerks.at(-1); // и продавщица в нём
     if (c) L.push({ shop: c.shop, x: c.x, y: c.y, z: c.z, a: c.a, k: 7, talk: 1 });
