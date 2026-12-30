@@ -2064,6 +2064,58 @@ PEOPLE.push({
       h: 0.98,
     },
   );
+  // остальные гости: одежда простая, лица из тех же, но с другими волосами
+  const guest = (id, face, hair, o) => {
+    const f = F0 + face;
+    FACES.push({ ...FACES[f], hair, seed: 60 + id, flush: 0.4 });
+    PEOPLE.push({
+      ...B,
+      party: id,
+      face: FACES.length - 1,
+      k: 'nylon',
+      shoe: '#e6e5df',
+      leg: '#23262d',
+      w: 1,
+      h: 1,
+      ...o,
+    });
+  };
+  guest(20, 2, '#3a281c', { coat: '#7a1f24', leg: '#17181b' });
+  guest(21, 3, '#c9a46a', { always: 'light', top: '#d8527a', leg: '#2f4568', lk: 'denim', locks: 1, w: 0.89, h: 0.95 });
+  guest(22, 6, '#1d1612', { coat: '#24427c', leg: '#1f2126', print: 'sport' });
+  guest(23, 4, '#4b3220', { always: 'light', top: '#23262b', print: 'gold', leg: '#5a5f45', short: 2 });
+  guest(24, 8, '#6e2f1c', {
+    k: 'leather',
+    coat: '#5b2a1c',
+    leg: '#17181b',
+    locks: 1,
+    w: 0.9,
+    h: 0.96,
+    shoe: '#1a1a1c',
+  });
+  guest(25, 1, '#241a14', { coat: '#3f4a32', leg: '#2b3a52', lk: 'denim', w: 1.05, h: 1.04 });
+  guest(26, 5, '#8a6136', { always: 'light', top: '#e9e4d2', leg: '#1f2a40', lk: 'denim' });
+  guest(27, 3, '#1a1412', {
+    always: 'light',
+    top: '#f0efe9',
+    leg: '#23232a',
+    short: 3,
+    tights: '#c99c84',
+    locks: 4,
+    w: 0.88,
+    h: 0.94,
+  });
+  guest(28, 7, '#7b4a28', { coat: '#c4742a', leg: '#2a2c31', w: 1.06 });
+  guest(29, 0, '#16110e', { k: 'knit', coat: '#30343b', hood: 1, scarf: '#30343b', leg: '#3a3d42' });
+  guest(30, 8, '#d0b07a', { coat: '#8fa9bd', leg: '#e2ded4', locks: 1, w: 0.9, h: 0.97 });
+  guest(31, 4, '#2a1d15', { always: 'light', top: '#2f6a4a', leg: '#6a5a44', w: 1.1 });
+  guest(32, 2, '#17120f', { coat: '#d9d8d2', leg: '#17181b', print: 'sport', locks: 5, h: 1.05 });
+  guest(33, 6, '#5a3a22', { always: 'light', top: '#a63a2c', leg: '#23252b', short: 2, w: 1.08 });
+  guest(34, 3, '#4a2418', { k: 'nylon', coat: '#5c3a78', leg: '#1b1c20', locks: 1, w: 0.9, h: 0.95 });
+  guest(35, 5, '#2b2019', { coat: '#1f5a62', leg: '#4a4d52', h: 1.03 });
+  guest(36, 1, '#8a5a30', { k: 'knit', coat: '#7d3b3b', leg: '#2f4568', lk: 'denim' });
+  guest(37, 8, '#1c1512', { always: 'light', top: '#e0b13a', leg: '#1f2a40', lk: 'denim', locks: 4, w: 0.89, h: 0.96 });
+  guest(38, 7, '#b0703c', { always: 'light', top: '#5f7f9f', leg: '#2a2c31', short: 2, w: 1.02 });
 }
 // маска прямо на листе лица: ткань до переносицы или вся голова с прорезью
 function veil(g, o) {
