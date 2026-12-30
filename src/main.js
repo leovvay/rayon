@@ -48,6 +48,7 @@ import { crows, steam, weather } from './world/sky.js';
 import { air as glow, buildNight, dayPart, N, PARTS, tellTime } from './world/daytime.js';
 import { makeAudio } from './audio/sound.js';
 import { makeTunes } from './audio/music.js';
+import { makeParty, partyStands } from './npc/party.js';
 import { makeJobs } from './gameplay/quests.js';
 import { makeHub, makeWheel, page } from './ui/pause-menu.js';
 import { makePlayers } from './ui/players.js';
@@ -1375,6 +1376,11 @@ const standAt = () => {
     if (c) L.push({ shop: c.shop, x: c.x, y: c.y, z: c.z, a: c.a, k: k === 9 ? 10 : k, talk: 1 });
   }
   crewAt(L);
+  L.push(...partyStands(lite || Q.low)); // день рождения у углового магазина
+  {
+    const c = shops.clerks.at(-1); // и продавщица в нём
+    if (c) L.push({ shop: c.shop, x: c.x, y: c.y, z: c.z, a: c.a, k: 7, talk: 1 });
+  }
   {
     const o = autos.cars.find((q) => q.tag === 'uaz'),
       v = new THREE.Vector3(),
@@ -2430,6 +2436,43 @@ crew = life.crew = makeCrew({
     crime: (...a) => law.crime(...a),
   },
 });
+const party = makeParty({
+  world,
+  life,
+  talk,
+  audio,
+  say,
+  lite,
+  api: {
+    p,
+    yaw: () => yaw,
+    live: () => playing && !fly,
+    fall: () => knocked(4.5, 0.6, 0.4),
+    smoke: (x, y, z, vx, vz) => boom.puff(boom.kinds.STEAM, x, y, z, vx, 0.12, vz, 0.035, 0.2, 1.5),
+    cough: () => {
+      const a = yaw;
+      for (let i = 0; i < 7; i++) {
+        setTimeout(
+          () =>
+            boom.puff(
+              2,
+              p.x - Math.sin(a) * 0.3,
+              p.y + 1.5,
+              p.z - Math.cos(a) * 0.3,
+              -Math.sin(a) * 0.7,
+              0.2,
+              -Math.cos(a) * 0.7,
+              0.05,
+              0.34,
+              1.6,
+            ),
+          500 + i * 110,
+        );
+      }
+    },
+  },
+});
+let wasTrip = false;
 const nitro = makeNitro({
   scene,
   autos,
@@ -3823,7 +3866,7 @@ function frame(dt) {
   players.update(t);
   tunes.update(
     t,
-    audio.on && !!audio.tap.c && document.visibilityState === 'visible',
+    audio.on && !!audio.tap.c && document.visibilityState === 'visible' && party.near > 62,
     law.stars > 0 && law.hot,
     !!ride?.car && !third,
   );
@@ -4040,7 +4083,20 @@ function frame(dt) {
     cam.rotateX((sway.x * s + sway.z * c) * 0.3 - k * 0.55);
     cam.rotateZ((sway.x * c - sway.z * s) * -0.32 + k * 0.4);
   }
-  const fov = PLAYER.fov +
+  let tripFov = 0;
+  if (party.trip.drunk + party.trip.high > 0 || wasTrip) { // выпил или дунул: мир плывёт
+    const q = party.sway(t), on = party.trip.drunk + party.trip.high > 0;
+    if (playing && !flop && !life.locked && !bagV && !shopV) {
+      yaw += q.yaw * dt;
+      pitch = clamp(pitch + q.pitch * dt, -1.45, 1.45);
+      cam.rotateZ(q.roll);
+      tripFov = q.fov;
+    }
+    post.uniforms.uA.value = on ? Math.max(cfg.blur / 100, q.blur) : cfg.blur / 100;
+    post.uniforms.uS.value = S.q.sat * (on ? q.sat : 1);
+    wasTrip = on;
+  }
+  const fov = PLAYER.fov + tripFov +
     (ride?.car ? Math.min(12, speed * 0.5) + (nitro.on ? 9 : 0) : speed > 3.6 && !third ? 4 : 0) -
     hands.narrow;
   if (!editor.on && !bagV && !shopV && Math.abs(cam.fov - fov) > 0.05) {
@@ -4082,6 +4138,7 @@ function frame(dt) {
   yard.update(t, p, cam.position, talk, audio);
   loaded();
   crew.update(dt, t);
+  party.update(dt, t, cam.position, N.n.value, ins);
   zoo.update(dt, t);
   spook(dt, t, ins && !inBus);
   feet.update(ins && !inBus ? 0 : sun.intensity, scene.environmentIntensity, cam.position);
@@ -4322,6 +4379,7 @@ cv.addEventListener('webglcontextlost', (e) => {
   if (n < 3) setTimeout(() => location.reload(), 1600);
 });
 window.district = {
+  party,
   glass,
   lamps,
   broken,
