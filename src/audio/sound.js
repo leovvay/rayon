@@ -1,4 +1,5 @@
 import { S } from '../core/seasons.js';
+import { RATE, speak } from './voicebox.js';
 
 // Весь звук синтезируется на месте, чужих файлов нет. Включается только по желанию.
 // голоса зверей: [частота в начале, в середине, в конце, длина, громкость, задержка, волна, гласная, резкость]
@@ -77,6 +78,7 @@ export function makeAudio(carPos) {
     return p;
   };
   let top, song;
+  const said = new Map(); // готовые фразы своего голоса
   const vol = { fx: 1, mus: 1 };
   const lorry = [];
   let white,
@@ -667,91 +669,24 @@ export function makeAudio(carPos) {
         if (kind === 'thump') ping(330, 0.12, 0.3, 0, 'triangle');
       }
     },
-    // свой голос, когда у компьютера нет русского: гласные по буквам, вместо согласных выдох
-    mumble(at, [tone, throat, rasp, shake], words, rate = 1) {
+    // свой голос, когда на устройстве нет русского: фраза считается один раз и дальше играет готовой
+    mumble(at, how, words, rate = 1) {
       if (!on) return;
-      const P = pan(at.x, (at.y || 0) + 1.5, at.z, 4), end = words.length;
-      const src = c.createOscillator(), breath = c.createBufferSource(), body = c.createGain(), air = c.createGain();
-      const rough = c.createOscillator(), roughG = c.createGain(), mix = c.createGain();
-      let t = c.currentTime + 0.05;
-      const t0 = t;
-      src.type = 'sawtooth';
-      breath.buffer = white;
-      breath.loop = true;
-      rough.type = 'square'; // хрип: связки дребезжат вполовину медленнее
-      rough.frequency.value = tone * 0.5;
-      roughG.gain.value = tone * 0.16 * rasp;
-      rough.connect(roughG).connect(src.frequency);
-      body.gain.value = air.gain.value = 0;
-      const F = [[7, 1], [9, 0.55], [10, 0.22]].map(([q, k]) => {
-        const f = c.createBiquadFilter(), g = c.createGain();
-        f.type = 'bandpass';
-        f.Q.value = q;
-        g.gain.value = k * 2.2;
-        body.connect(f).connect(g).connect(mix);
-        return f;
-      });
-      const hiss = c.createBiquadFilter();
-      hiss.type = 'bandpass';
-      hiss.Q.value = 1.4;
-      breath.connect(air).connect(hiss).connect(mix);
-      src.connect(body);
-      mix.connect(P);
-      const VOW = {
-        а: [720, 1240, 2500],
-        я: [650, 1500, 2550],
-        о: [480, 850, 2400],
-        ё: [470, 1100, 2400],
-        у: [310, 680, 2300],
-        ю: [320, 1100, 2300],
-        э: [530, 1750, 2550],
-        е: [440, 2000, 2650],
-        и: [290, 2200, 2950],
-        ы: [330, 1550, 2400],
-      };
-      const HISS = {
-        с: 5600,
-        з: 5200,
-        ц: 5200,
-        ш: 2900,
-        ж: 2600,
-        щ: 3600,
-        ч: 3400,
-        ф: 1800,
-        х: 1300,
-        к: 1500,
-        т: 3600,
-        п: 900,
-      };
-      for (let i = 0; i < end; i++) {
-        const l = words[i].toLowerCase(), v = VOW[l], f0 = tone * (1.12 - 0.26 * (i / end));
-        if (v) {
-          const d = (0.085 + Math.random() * 0.05) / rate, w = 1 + Math.sin(t * 34) * shake;
-          v.forEach((h, k) => F[k].frequency.setTargetAtTime(h * throat, t, 0.018));
-          src.frequency.setTargetAtTime(f0 * w * (0.95 + Math.random() * 0.12), t, 0.02);
-          body.gain.setTargetAtTime(0.85, t, 0.012);
-          air.gain.setTargetAtTime(0.03 + rasp * 0.1, t, 0.01);
-          hiss.frequency.setTargetAtTime(1500 * throat, t, 0.01);
-          t += d;
-        } else if (/[а-я]/.test(l) && !'ьъ'.includes(l)) {
-          const h = HISS[l], d = (h ? 0.055 : 0.045) / rate;
-          body.gain.setTargetAtTime(h ? 0.02 : 0.3, t, 0.008);
-          air.gain.setTargetAtTime(h ? 0.32 : 0.03, t, 0.006);
-          if (h) hiss.frequency.setTargetAtTime(h * throat, t, 0.004);
-          else F[0].frequency.setTargetAtTime(280 * throat, t, 0.01);
-          t += d;
-        } else {
-          body.gain.setTargetAtTime(0, t, 0.015);
-          air.gain.setTargetAtTime(0, t, 0.015);
-          t += (l === ' ' ? 0.05 : 0.16) / rate;
-        }
+      const key = words + how + rate;
+      let b = said.get(key);
+      if (!b) {
+        const w = speak(words, how, rate);
+        if (!w.length) return;
+        b = c.createBuffer(1, w.length, RATE);
+        b.getChannelData(0).set(w);
+        said.set(key, b);
+        if (said.size > 24) said.delete(said.keys().next().value); // помним последние фразы, память не копим
       }
-      body.gain.setTargetAtTime(0, t, 0.02);
-      air.gain.setTargetAtTime(0, t, 0.02);
-      for (const o of [src, rough, breath]) {
-        o.start(t0);
-        o.stop(t + 0.2);
-      }
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = b;
+      g.gain.value = 1.5;
+      s.connect(g).connect(pan(at.x, (at.y || 0) + 1.5, at.z, 4));
+      s.start();
     },
     // лес: гул нарастает с глубиной
     dread(v) {
