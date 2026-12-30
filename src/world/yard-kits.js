@@ -9,7 +9,89 @@ const cyl = (r0, r1, h, x, y, z, c, seg = 12) =>
   paint(new THREE.CylinderGeometry(r1, r0, h, seg, 1).translate(x, y, z), c);
 const cloth = (z, y, x, w, h, c) => box(0.02, h, w, x, y - h / 2, z, c);
 
+// клумбы: свой счётчик случайного, чтобы у всех росло одинаково
+const plants = (list, seed, tall = 1, dense = 6) => {
+  let q = seed;
+  const r = () => (q = (q * 16807) % 2147483647) / 2147483647, out = [];
+  // листья: узкие изогнутые полоски веером, видны с обеих сторон
+  const P = { '#3a5325': [], '#46602a': [], '#2f471f': [] }, greens = Object.keys(P);
+  const blade = (x, z, a, len, rise, w, c) => {
+    const s = Math.sin(a), k = Math.cos(a), at = (u, v, h) => [x + s * u + k * v, h, z + k * u - s * v];
+    const m = len * 0.55, A = at(0.01, -w * 0.4, 0), B = at(0.01, w * 0.4, 0), C = at(m, w, rise), D = at(m, -w, rise);
+    const E = at(len, 0, rise * 0.72);
+    for (const t of [[A, B, C], [A, C, D], [D, C, E]]) P[c].push(...t.flat(), ...t[0], ...t[2], ...t[1]);
+  };
+  list.forEach(([x, z]) => {
+    const h = (0.3 + r() * 0.26) * tall, turn = r() * 6.28, big = r() < 0.45;
+    for (let i = 0; i < dense; i++) {
+      const a = turn + i * 2.4 + r() * 0.5;
+      blade(x, z, a, 0.13 + r() * 0.15, h * (0.35 + r() * 0.5), 0.022 + r() * 0.022, greens[Math.floor(r() * 3)]);
+    }
+    const head = ['#ffffff', '#ffffff', '#ffffff', '#e6e2d6', '#d9b02c'][Math.floor(r() * 5)];
+    for (let i = 0; i < (big ? 2 : 3); i++) {
+      const a = turn + i * 1.9,
+        d = 0.05 + r() * 0.09,
+        s = (big ? 0.062 : 0.038) * (0.85 + r() * 0.3),
+        y = h * (0.86 + r() * 0.3);
+      const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      blade(x, z, Math.atan2(px - x, pz - z), d, y, 0.007, greens[0]);
+      out.push(paint(new THREE.SphereGeometry(s, 5, 3).scale(1, 0.6, 1).translate(px, y, pz), head));
+      if (big) out.push(paint(new THREE.SphereGeometry(s * 0.45, 4, 2).translate(px, y + s * 0.4, pz), '#a8791f'));
+    }
+  });
+  for (const c of greens) {
+    const g = new THREE.BufferGeometry(), n = P[c].length / 3;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P[c], 3));
+    g.setAttribute(
+      'normal',
+      new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3),
+    );
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(n * 2).fill(0), 2));
+    g.setIndex(Array.from({ length: n }, (_, i) => i));
+    out.push(paint(g, c));
+  }
+  return out;
+};
+const bedBase = (soil, wood = '#dcded6') => [
+  box(3.9, 0.3, 1.42, 0, -0.11, 0, soil),
+  ...[-0.72].map((z) => box(4, 0.035, 0.03, 0, 0.36, -z, wood)),
+  ...[-1.98, 1.98].map((x) => box(0.03, 0.035, 1.44, x, 0.36, 0, wood)),
+  ...Array.from({ length: 21 }, (_, i) => box(0.05, 0.62, 0.022, -2 + i * 0.2, 0.18, 0.74, wood)),
+  ...[-2, 2].flatMap((x) => [0, 1, 2, 3, 4, 5, 6].map((i) => box(0.022, 0.62, 0.05, x, 0.18, -0.7 + i * 0.2, wood))),
+];
+const BED = [
+  [-1.6, 0.3],
+  [-1.15, -0.2],
+  [-0.8, 0.4],
+  [-0.35, -0.35],
+  [-0.1, 0.25],
+  [0.4, -0.05],
+  [0.75, 0.42],
+  [1.05, -0.4],
+  [
+    1.35,
+    0.12,
+  ],
+  [1.68, -0.25],
+  [-1.7, -0.45],
+  [1.7, 0.45],
+];
+const TYRE = [-1.3, 0, 1.3];
+const tyre = (x, c) => [cyl(0.4, 0.44, 0.24, x, 0.12, 0, c, 14), cyl(0.27, 0.27, 0.02, x, 0.245, 0, '#4a3c2c', 12)];
+
 export const KIT = {
+  // палисадник под окнами: штакетник по колено и цветы; tyres: крашеные шины с цветами
+  bed: () => [...bedBase('#4d3d2b'), ...plants([...BED, ...BED.map(([x, z]) => [x * 0.93 + 0.12, -z * 0.8])], 77)],
+  bed2: () => [...bedBase('#4d3d2b', '#5d7f6a'), ...plants(BED.map(([x, z]) => [-x, z]), 4021, 1.6, 11)],
+  bed2w: () => bedBase('#8c8f90', '#5d7f6a'),
+  bedw: () => bedBase('#8c8f90'),
+  tyres: () => [
+    ...TYRE.flatMap((x, i) => tyre(x, ['#dfe0da', '#5f86a3', '#c6a53a'][i])),
+    ...plants(TYRE.flatMap((x) => [[x - 0.1, 0.06], [x + 0.11, 0.08], [x, -0.12]]), 31, 0.9).map((g) =>
+      g.translate(0, 0.2, 0)
+    ),
+  ],
+  tyresw: () => TYRE.flatMap((x, i) => tyre(x, ['#dfe0da', '#5f86a3', '#c6a53a'][i])),
   swing: () => [
     ...[-1.75, 1.75].flatMap((x) => [-0.95, 0.95].map((z) => rod([x, 0, z], [x, 2.25, 0], 0.045, '#ffffff', 0.045, 6))),
     ...[-1.75, 1.75].map((x) => box(0.05, 0.05, 1.1, x, 1, 0, '#ffffff')),
@@ -281,6 +363,7 @@ KIT.awning = () => [
 const HUE = ['#4f8fc4', '#d2553c', '#4f9a57', '#e0a92e', '#8a62a8', '#e6e2d6'];
 // столбы, в которые упираешься: место внутри вещи и толщина
 const POSTS = {
+  tyres: [[-1.3, 0, 0.42], [0, 0, 0.42], [1.3, 0, 0.42]],
   terrace: [[-1.15, 0, 0.42], [1.15, 0, 0.42]],
   menu: [[0, 0, 0.3]],
   swing: [[-1.75, 0, 0.12], [1.75, 0, 0.12]],
@@ -301,6 +384,9 @@ const POSTS = {
 };
 // полуразмеры места под вещь: вдоль, поперёк
 const SIZE = {
+  bed: [2, 0.75],
+  bed2: [2, 0.75],
+  tyres: [1.8, 0.5],
   terrace: [2.4, 1.45],
   swing: [2.2, 1.6],
   tower: [1.2, 3],
@@ -509,6 +595,43 @@ export function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin,
           !road(x + a * 2, z + b * 2) && road(x + a * 4.4, z + b * 4.4)
         );
         if (face && claim(kind, x, z, face[0], face[1], hue, near)) break;
+      }
+    }
+  }
+  // под окнами между подъездами: палисадники и шины. Берём соседние двери одной стены, так под цветами точно стена
+  for (const { doors } of houses) {
+    const r = dice(doors[0][0], doors[0][1], 11), care = r();
+    if (care < 0.3) continue; // тут ни у кого руки не дошли
+    for (const [x, z, nx, nz] of doors) {
+      let gap = 1e9;
+      for (const o of doors) {
+        const u = (o[0] - x) * nz - (o[1] - z) * nx, v = (o[0] - x) * nx + (o[1] - z) * nz;
+        if (u > 1 && Math.abs(v) < 0.4 && o[2] * nx + o[3] * nz > 0.99) gap = Math.min(gap, u);
+      }
+      if (gap > 40) continue;
+      for (let u = 5.4; u < gap - 5; u += 4.3) {
+        if (r() > care * 0.85) continue;
+        const kind = ['bed', 'bed', 'bed2', 'bed2', 'tyres'][Math.floor(r() * 5)],
+          [bx, bz] = spot(x, z, nx, nz, u, 2.05),
+          [hu, hv] = SIZE[kind];
+        if (inn(bx, bz, 6)) continue;
+        if (shops.some((o) => Math.hypot(o.x - bx, o.z - bz) < 6)) continue;
+        let ok = flat(bx, bz, nx, nz, hu, hv, 0.13);
+        for (let a = -1; a <= 1 && ok; a += 0.5) {
+          for (const b of [-1, 0, 1, 1.8]) if (road(...spot(bx, bz, nx, nz, a * hu, b * hv))) ok = false;
+        }
+        if (!ok) continue;
+        put(
+          kind,
+          bx,
+          bz,
+          nx,
+          nz,
+          1,
+          ['#d9728f', '#e8e4da', '#b04a86', '#e08a2e', '#8f6fc0', '#d8453c'][Math.floor(r() * 6)],
+        );
+        for (let a = -hu; a <= hu; a++) for (const b of [-hv, 0, hv]) mark(...spot(bx, bz, nx, nz, a, b));
+        if (kind !== 'tyres') wall(...spot(bx, bz, nx, nz, -2, 0.74), ...spot(bx, bz, nx, nz, 2, 0.74), 0.5);
       }
     }
   }

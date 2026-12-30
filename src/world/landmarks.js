@@ -336,12 +336,9 @@ const SIGN = {
     }),
   vet: () =>
     plain(1024, 130, '#dfe1e0', (g) => {
-      g.fillStyle = '#2a86bb';
-      font(g, 74, 900);
-      g.fillText('А-вет', 190, 68);
       g.fillStyle = '#1f5fa8';
       font(g, 60, 800);
-      g.fillText('ВЕТЕРИНАРИЯ', 650, 70);
+      g.fillText('ВЕТЕРИНАРИЯ', 512, 70);
     }),
   mebel: () =>
     plain(1024, 130, '#24282c', (g) => {

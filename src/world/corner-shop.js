@@ -747,12 +747,13 @@ export function cornerShop({ scene, F, Fl, put, rodF, panes, solid, world, G }) 
         ]),
         new THREE.MeshBasicMaterial({ vertexColors: true }),
       ),
-      [x, z] = F.at(36, -20);
+      [x, z] = F.at(31, -27);
     ship.add(body, deck, glow);
-    ship.position.set(x, 25, z);
+    ship.position.set(x, 19.5, z);
+    ship.scale.setScalar(1.7);
     ship.rotation.order = 'YXZ';
     ship.rotation.y = PARTY.yaw - 0.62;
-    ship.userData.home = [x, 25, z];
+    ship.userData.home = [x, 19.5, z];
     scene.add(ship);
     stage.ufo = ship;
   }
