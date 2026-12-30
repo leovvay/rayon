@@ -158,7 +158,19 @@ G.shopx = () => [
 ];
 
 Object.assign(G, KIT);
-const COLD = { terrace: 'terracew', bed: 'bedw', bed2: 'bed2w', tyres: 'tyresw' }; // зимний вид
+// зимой по верху вывески висит гирлянда: лампочки ярче единицы, по этому шейдер их и узнаёт
+G.shopw = () => [
+  ...G.shop(),
+  ...Array.from({ length: 23 }, (_, i) => {
+    const u = i / 22,
+      y = 3.24 - Math.abs(Math.sin(u * Math.PI * 4)) * 0.15,
+      g = box(0.05, 0.07, 0.05, -2.75 + u * 5.5, y, 0.24, '#ffffff');
+    const a = g.attributes.color, c = [[3, 0.12, 0.06], [3, 1.3, 0.1], [0.12, 2.4, 0.25], [0.15, 0.6, 3]][i % 4];
+    for (let k = 0; k < a.count; k++) a.setXYZ(k, ...c);
+    return g;
+  }),
+];
+const COLD = { shop: 'shopw', terrace: 'terracew', bed: 'bedw', bed2: 'bed2w', tyres: 'tyresw' }; // зимний вид
 
 export function cityDetails(scene, lite) {
   const R = {
@@ -180,17 +192,17 @@ export function cityDetails(scene, lite) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uWin = S.win;
     // красим только белые части, бетон и рамы остаются своими
-    s.vertexShader = 'varying vec4 vRib;\n' + s.vertexShader.replace(
+    s.vertexShader = 'varying vec4 vRib; varying float vNy;\n' + s.vertexShader.replace(
       '#include <color_vertex>',
-      `float wht = step(.97, min(color.r, min(color.g, color.b))); vColor = wht > .5 ? instanceColor.rgb * .74 : color.rgb;
+      `float wht = step(.97, min(color.r, min(color.g, color.b))); vNy = step(1.5, max(color.r, max(color.g, color.b))) * (1. + fract(position.x * 1.7)); vColor = wht > .5 ? instanceColor.rgb * .74 : color.rgb / max(1., vNy > 0. ? 4. : 1.);
       vRib = vec4(abs(normal.x) > .5 ? position.z : position.x * length(instanceMatrix[0].xyz), position.y, length(instanceMatrix[0].xyz), wht * step(abs(normal.y), .5));`,
     );
-    s.fragmentShader = 'uniform float uWin; varying vec4 vRib;\n' + s.fragmentShader.replace(
+    s.fragmentShader = 'uniform float uWin; varying vec4 vRib; varying float vNy;\n' + s.fragmentShader.replace(
       '#include <color_fragment>',
       '#include <color_fragment>\nif (vRib.w > .5 && vRib.z > 1.6 && vRib.y > .2 && vRib.y < 1.12) { float q = vRib.x / .145, px = fwidth(q), rb = smoothstep(.36, .5 , abs(fract(q) - .5)); diffuseColor.rgb *= mix(mix(1.06, .66, rb), .96, smoothstep(.35, .8, px)) * mix(.8, 1., smoothstep(.26, .5, vRib.y)); }\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .78, .81), uWin * smoothstep(.75, .95, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y));',
     ).replace( // ночью стекло витрины светится изнутри: узнаём его по цвету
       '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .82, .55) * uNi * .5 * step(distance(vColor.rgb, vec3(0.0252, 0.0382, 0.0467)), .004);',
+      '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .82, .55) * uNi * .5 * step(distance(vColor.rgb, vec3(0.0252, 0.0382, 0.0467)), .004) + step(.5, vNy) * vColor.rgb * (.5 + .7 * uNi);',
     );
   };
   for (const k in KIT) R[k] = k === 'goal' || k === 'board' ? FAR : Q.by(130, 90, 70, 50);

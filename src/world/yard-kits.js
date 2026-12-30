@@ -406,7 +406,7 @@ const PLAY = ['tower', 'swing', 'sandbox', 'round', 'seesaw', 'arch', 'spring', 
 
 // add(вид, x, z, nx, nz, ширина, цвет), pin(x, z, r), wall(ax, az, bx, bz, высота), free(x, z) место пустое,
 // lie(x, z) высота земли, mark(x, z) занять клетку, road(x, z) рядом проезд
-export function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin, wall, free, lie, mark, road }) {
+export function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin, wall, free, lie, mark, road, fests }) {
   const count = {};
   const dice = (x, z, k = 0) => {
     let h =
@@ -596,6 +596,19 @@ export function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin,
         );
         if (face && claim(kind, x, z, face[0], face[1], hue, near)) break;
       }
+    }
+  }
+  // место под новогоднюю ёлку у магазинов: одна на квартал. Пустое и ровное, деревья его потом обходят
+  for (const o of shops) {
+    if (inn(o.x, o.z, 40) || fests.some((q) => Math.hypot(q[0] - o.x, q[1] - o.z) < 260)) continue;
+    for (const [u, v] of [[-5.5, 6], [6.5, 6], [0, 8.5], [-9, 7], [10, 7], [-4, 11], [5, 11]]) {
+      const [x, z] = spot(o.x, o.z, o.nx, o.nz, u, v);
+      let ok = free(x, z) && flat(x, z, o.nx, o.nz, 1.4, 1.4, 0.5);
+      for (let a = 0; a < 8 && ok; a++) ok = free(x + Math.cos(a * 0.785) * 1.9, z + Math.sin(a * 0.785) * 1.9);
+      if (!ok) continue;
+      fests.push([x, z]);
+      for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) mark(x + a, z + b);
+      break;
     }
   }
   // под окнами между подъездами: палисадники и шины. Берём соседние двери одной стены, так под цветами точно стена

@@ -346,7 +346,7 @@ export function crows(scene, spots, ground) {
 
 // снег, пух, листья в воздухе: точки вокруг камеры, всё считает видеокарта
 export function weather(scene) {
-  const N = 1500, g = new THREE.BufferGeometry(), a = new Float32Array(N * 3), r = rng(909);
+  const N = Q.by(4200, 2600, 1700, 900), g = new THREE.BufferGeometry(), a = new Float32Array(N * 3), r = rng(909);
   for (let i = 0; i < N * 3; i++) a[i] = r();
   g.setAttribute('position', new THREE.BufferAttribute(a, 3));
   const m = new THREE.ShaderMaterial({
@@ -357,6 +357,7 @@ export function weather(scene) {
       uV: { value: 1 },
       uS: { value: 1 },
       uSw: { value: 1 },
+      uGl: { value: 0.18 },
       uPx: { value: 700 },
       uL: { value: 0 },
       uA: { value: new THREE.Color() },
@@ -368,7 +369,7 @@ export function weather(scene) {
       `uniform float uT, uV, uS, uSw, uPx; varying float vH, vR; void main() { vec3 B = vec3(34., 16., 34.), p = position * B; float h = fract(position.x * 57.3 + position.z * 13.7); p.y -= uT * uV * (.7 + h * .6); p.x += sin(uT * (.5 + h) + h * 40.) * uSw + uT * .35; p.z += cos(uT * (.4 + h * .8) + h * 23.) * uSw;
       p = mod(p - cameraPosition + B * .5, B) - B * .5; vec4 v = viewMatrix * vec4(p + cameraPosition, 1.); vH = h; vR = uT * (1. + h * 3.) + h * 6.; gl_Position = projectionMatrix * v; gl_PointSize = uS * uPx * (.6 + h * .7) / max(.5, -v.z) * step(.6, -v.z); }`,
     fragmentShader:
-      `uniform float uL, uAl, uNi; uniform vec3 uA, uB; varying float vH, vR; void main() { vec2 q = gl_PointCoord - .5; if (uL > .5) { float c = cos(vR), s = sin(vR); q = mat2(c, -s, s, c) * q; q.x /= max(.18, abs(sin(vR * 1.7))); if (length(q * vec2(1.7, 1.)) > .46) discard; gl_FragColor = vec4(mix(uA, uB, vH) * .8 * (1. - .85 * uNi), 1.); return; } float a = smoothstep(.5, .12, length(q)) * uAl; gl_FragColor = vec4(uA * (1. - .82 * uNi), a); }`,
+      `uniform float uL, uAl, uNi, uGl; uniform vec3 uA, uB; varying float vH, vR; void main() { vec2 q = gl_PointCoord - .5; if (uL > .5) { float c = cos(vR), s = sin(vR); q = mat2(c, -s, s, c) * q; q.x /= max(.18, abs(sin(vR * 1.7))); if (length(q * vec2(1.7, 1.)) > .46) discard; gl_FragColor = vec4(mix(uA, uB, vH) * .8 * (1. - .85 * uNi), 1.); return; } float a = smoothstep(.5, .12, length(q)) * uAl; gl_FragColor = vec4(uA * mix(1., uGl, uNi), a); }`,
   });
   const o = new THREE.Points(g, m);
   o.frustumCulled = false;
@@ -377,7 +378,7 @@ export function weather(scene) {
   const u = m.uniforms;
   S.on((q, k) => {
     const c = {
-      winter: [900, 0.85, 0.016, 0.35, 0, '#d8dcde', 0.85],
+      winter: [N, 0.95, 0.034, 0.45, 0, '#e4e8ea', 0.9],
       spring: [60, 0.12, 0.012, 0.8, 0, '#dcdcd2', 0.5],
       summer: [150, 0.16, 0.03, 0.9, 0, '#e6e6de', 0.8],
       autumn: [70, 0.9, 0.1, 1.1, 1, '#d8982c', 1],
@@ -390,6 +391,7 @@ export function weather(scene) {
     u.uA.value.set(c[5]);
     u.uB.value.set('#a8431c');
     u.uAl.value = c[6];
+    u.uGl.value = k === 'winter' ? 0.42 : 0.18; // ночью снег ловит свет фонарей
   });
   // осенний дождь: то идёт, то перестаёт
   const M = 900, G = new THREE.BufferGeometry(), A = new Float32Array(M * 6), E = new Float32Array(M * 2);

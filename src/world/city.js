@@ -1528,7 +1528,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       }
     }
   }
+  const fests = [];
   const yards = placeKits({
+    fests,
     yards: A.yard,
     pitches: A.pitch,
     houses: [...by.values()],
@@ -1786,6 +1788,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     canal,
     zebras,
     stores,
+    fests,
     metro,
     stops: C.stops,
     made,

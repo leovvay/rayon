@@ -215,7 +215,7 @@ function hedge(seed) {
   return { ...K, lush: cards(L), lushFar: thin(L, 3, 1.5), h: 1.3 };
 }
 
-function spruce(seed, H, lo = false, wide = 0.2, dens = 0) {
+export function spruce(seed, H, lo = false, wide = 0.2, dens = 0) {
   const r = rng(seed), L = [], R0 = H * wide, n = dens || Math.round(H * (lo ? 1.05 : 1.75));
   for (let i = 0; i < n; i++) {
     const t = i / n,
