@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { box, clamp, merge, paint, rod, smooth } from '../core/utils.js';
 import { interp } from './car-models.js';
+import { bender, bendGeo } from './car-lines.js';
 import { wing } from './sports-cars.js';
 
 // Тюнинг: что можно поставить, сколько стоит и как это выглядит на любом кузове.
@@ -375,5 +376,6 @@ export function bodyKit(S, t) {
     }
   }
   const all = (L) => (L.length ? merge(L.map((g) => (g.index ? g.toNonIndexed() : g))) : null);
-  return { body: all(B), detail: all(D) };
+  const move = bender(S);
+  return { body: bendGeo(all(B), move), detail: bendGeo(all(D), move) };
 }
