@@ -50,6 +50,22 @@ const thin = (list, n = 3, k = 1.6) =>
       return { ...c, p: c.p.map((v) => v.clone().sub(m).multiplyScalar(k).add(m)) };
     }),
   );
+// ствол с корнями: у земли расширяется лопастями и уходит под траву, а не стоит как столб
+const rooted = (P, R, seg, uv, fat = 1) => {
+  const [a, b] = P, at = (y) => a.clone().lerp(b, (y - a.y) / (b.y - a.y)), k = R[1] * 1.06;
+  const F = [[-0.4, 2.6, 0.34], [-0.03, 1.85, 0.3], [0.09, 1.42, 0.2], [0.28, 1.17, 0.08], [0.65, 1.05, 0]];
+  const wide = (q) => 1 + (q - 1) * fat;
+  const g = tube([...F.map((f) => at(f[0])), ...P.slice(1)], [...F.map((f) => k * wide(f[1])), ...R.slice(1)], seg, uv);
+  const pos = g.attributes.position;
+  F.forEach(([y, , lobe], i) => {
+    const c = at(y);
+    for (let j = 0; j <= seg; j++) {
+      const n = i * (seg + 1) + j, m = 1 + lobe * fat * Math.cos((j / seg) * Math.PI * 8 + 0.7);
+      pos.setXYZ(n, c.x + (pos.getX(n) - c.x) * m, pos.getY(n), c.z + (pos.getZ(n) - c.z) * m);
+    }
+  });
+  return g;
+};
 const stub = (P, R, uv) => tube([P[0], P[P.length >> 1], P.at(-1)], [R[0], R[R.length >> 1], R.at(-1)], 4, uv);
 export function cards(list) {
   const P = [], N = [], U = [], C = [], I = [];
@@ -158,7 +174,7 @@ function leafless(seed, { H, r0, birch, first, spread, droop }) {
     }];
   });
   return {
-    trunk: tube(trunk, tr, 8, birch ? 0.21 : 0.3),
+    trunk: H > 3 ? rooted(trunk, tr, 10, birch ? 0.21 : 0.3, birch ? 0.7 : 1) : tube(trunk, tr, 8, birch ? 0.21 : 0.3),
     branch: merge(br),
     twig: cards(tw),
     far: thin(tw),
@@ -248,7 +264,13 @@ function spruce(seed, H, lo = false, wide = 0.2, dens = 0) {
     }
   }
   return {
-    trunk: tube([V(0, -0.2, 0), V(0, H * 0.5, 0), V(0, H - 0.1, 0)], [0.17, 0.1, 0.012], 7, 0.3),
+    trunk: rooted(
+      [V(0, -0.2, 0), V(0, 1, 0), V(0, H * 0.5, 0), V(0, H - 0.1, 0)],
+      [0.17, 0.15, 0.1, 0.012],
+      9,
+      0.3,
+      0.8,
+    ),
     leaf: cards(L),
     r: 0.2,
     h: H,
@@ -293,7 +315,7 @@ function pine(seed, H) {
     }
   }
   return {
-    trunk: tube(tr, rd, 7, 0.3),
+    trunk: rooted(tr, rd, 9, 0.3, 0.7),
     branch: merge(br),
     leaf: cards(L),
     far: thin(L),
@@ -1066,7 +1088,8 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     c.i = i;
     c.j = j;
     const a = h2(i, j), b = h2(j + 7.3, i - 3.1), x = (i + a - 0.5) * step, z = (j + b - 0.5) * step;
-    c.grass = a * b <= 0.72 && G.roadAt(x, z) <= 0.04 && G.walkAt(x, z) <= 0.1 && !blocked(x, z) &&
+    c.grass = a * b <= 0.72 && G.roadAt(x, z) <= 0.04 && G.walkAt(x, z) <= 0.1 && G.trodAt(x, z) <= 0.3 + b * 0.75 &&
+      !blocked(x, z) &&
       (a <= 0.24 || !wood(x, z)) && !verge(G, x, z, 0.32 + b * 0.2);
     if (!c.grass) return;
     // у дорожки трава низкая и редкая: полоса не обрывается стенкой

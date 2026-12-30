@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { inside } from './collision.js';
 import { roof } from './building.js';
+import { cornerShop } from './corner-shop.js';
 
 // Приметные здания района, перерисованные по виду с улицы: торговый центр с волнистой крышей, почта, круглый дом, мастерские.
 export const CUSTOM = new Set([118, 131, 128, 119, 105]);
@@ -346,7 +347,7 @@ const SIGN = {
     plain(1024, 130, '#24282c', (g) => {
       g.fillStyle = '#dcdcd6';
       font(g, 78, 700);
-      g.fillText('РалькоМебель', 512, 68);
+      g.fillText('МЕБЕЛЬ', 512, 68);
     }),
   gold: () => {
     const t = plain(512, 256, '#1b1f22', (g, w, h) => {
@@ -830,24 +831,15 @@ export function buildCustom(scene, b, M, world, G) {
         }
       }
     });
-  } else if (b.id === 119) {
-    body(4.4, '#595e63');
+  } else if (b.id === 119) { // магазин у леса: спереди продукты и гулянка (world/corner-shop.js), сзади мебель
+    body(5.6, '#c2a068');
     const F = frame(P[3], P[0], P);
     win(F, 3.2, 1.75, 3.6, 2.1, 0.12, 'mebel');
     win(F, 13.9, 1.75, 4.2, 2.1, 0.12, 'mebel');
     put(F, 4.4, 0.14, 1.6, 8.4, 3.05, 0.8, '#2b2f32');
     door(F, 8.4, 2);
     plane(F, 6, 0.76, 8.4, 3.62, 0.1, signMat('mebel'));
-    rodF(F, [15, 4.4, -4], [15, 26, -4], 0.09, '#7d8184', 0.03, 6);
-    for (let y = 6; y < 25; y += 1.6) rodF(F, [14.7, y, -4], [15.3, y + 0.8, -4], 0.02, '#7d8184');
-    for (let k = 0; k < 10; k++) {
-      const [x, z] = F.at(-6 + k * 2.3, 13);
-      if (G.roadAt(x, z) > 0.2) continue;
-      for (const o of [0, 1, 2, 3]) {
-        put(F, 0.5, 2.1, 0.06, -6 + k * 2.3 + o * 0.55, 1.1, 13 + (o % 2) * 0.05, '#25282b');
-      }
-      world.seg(F.at(-6.2 + k * 2.3, 13), F.at(-3.9 + k * 2.3, 13), -5, 2.2);
-    }
+    cornerShop({ scene, F: frame(P[1], P[2], P), Fl: frame(P[2], P[3], P), put, rodF, panes, solid, world, G });
   } else { // круглый белый дом в три яруса
     const c = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0]),
       R = (k) => P.map((p) => [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]);

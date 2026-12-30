@@ -6,6 +6,7 @@ import { buildCity, cityRings } from './city.js';
 import { relief } from './terrain.js';
 import { S } from '../core/seasons.js';
 import { buildCustom } from './landmarks.js';
+import { partyAt, partyClear } from './corner-shop.js';
 import { buildExtras, buildShops } from './shops.js';
 import { buildSecondFlat } from './second-flat.js';
 import { buildGrass, buildTrees, makeLawn } from './nature.js';
@@ -70,6 +71,7 @@ export async function plantTrees(
   let thin = false;
   const tree = (k, x, z, s = 1) => {
     if (Math.hypot(x - 14, z - 223) < 7) return; // вход в банк не загораживать
+    if (partyClear(x, z)) return; // и угловой магазин, где гуляют
     // каждое восьмое лиственное молодое: такие машина валит
     if (/maple|birch|linden|spruce/.test(k) && spot(x, z)() < 0.12) s *= k === 'birch' ? 0.4 : 0.52;
     trees.push({ k, x, z, y: G.height(x, z), s, thin });
@@ -216,6 +218,12 @@ export async function plantTrees(
         tree('apple', x, z, young.range(0.88, 1.12));
         garden.push(trees.at(-1));
       }
+    }
+  }
+  { // круглый куст в клумбе у углового магазина
+    for (const [a, b, q] of [[0, 0, 1], [-0.5, 0.15, 0.8], [0.5, -0.1, 0.85], [0.15, 0.4, 0.75], [-0.2, -0.4, 0.8]]) {
+      const [x, z] = partyAt(11.4 + a, 2.75 + b);
+      trees.push({ k: 'bush', x, z, y: 0.55, s: q * 1.1, thin: false });
     }
   }
   if (lite) { for (let i = trees.length - 1; i >= 0; i--) if (trees[i].thin) trees.splice(i, 1); }

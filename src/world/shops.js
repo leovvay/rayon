@@ -24,6 +24,7 @@ const SHOPS = [ // дом, стена (номер или две точки), м�
   [105, [[18.8, 216.7], [22.6, 229.8]], 6.9, 'банк', 'bank', [10, 8], [9.6, '#1f7f41', 'БАНК']],
   [106, 5, 69, 'пункт выдачи', 'boxes', [7, 6], [6, '#2c4a8c', 'ПУНКТ ВЫДАЧИ']],
   [125, [[29.1, -79.9], [40.8, -95.2]], 13.45, 'оружейный', 'guns', [8, 7]], // третьи ворота в гаражах
+  [119, 1, 1.32, 'продукты', 'food', [9, 9], null, 1], // угловой у леса: дверь на крыльце
 ];
 const signTex = (text, bg) => {
   const [c, g] = canvas(1024, 144);
@@ -183,7 +184,7 @@ export function buildShops(scene, D, M, world, G) {
       color: '#8d8a80',
     })),
     inM = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
-  SHOPS.forEach(([id, edge, s, name, kind, hall, face], no) => {
+  SHOPS.forEach(([id, edge, s, name, kind, hall, face, porch], no) => {
     const b = D.buildings.find((q) => q.id === id);
     if (!b) return;
     const P = b.p,
@@ -489,7 +490,7 @@ export function buildShops(scene, D, M, world, G) {
     if (kind === 'food') { for (const k of [-0.5, -0.25, 0]) out.bottles.push([...at(kx + k, -1.6), Y + 0.98]); }
     LAMPS.push([x + nx * 1.5, z + nz * 1.5, 3, 3]);
     out.portals.push({
-      a: [A[0], G.height(...A), A[1]],
+      a: [A[0], porch ? world.height(A[0], A[1], 1) : G.height(...A), A[1]],
       b: [B[0], Y, B[1]],
       yaw,
       in: 'зайти: ' + name,

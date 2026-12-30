@@ -1,4 +1,5 @@
 // Дома: контуры с карты превращаются в панельки с подъездами, лоджиями и крышами. Плюс гаражи и сарай.
+import { partyFlat, partyTrod } from './corner-shop.js';
 import { box, clamp, lerp, merge, paint, rng } from '../core/utils.js';
 import { StaticInstances } from '../render/instances.js';
 import { Q } from '../core/quality.js';
@@ -374,7 +375,8 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
   D.parking.push(...EXTRA.lots);
   walks.push(...EXTRA.paths);
   if (yardIn) walks.push(yardIn);
-  EXTRA.flat = [padRing];
+  EXTRA.flat = [padRing, partyFlat];
+  EXTRA.trod.push(...partyTrod);
   walks.push({ p: [[-127, 235.5], [-134, 234.2]], w: 2 }, { p: [[-93, 231], [-88.5, 222], [-86.5, 208]], w: 2 });
   return {
     backs,

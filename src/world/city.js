@@ -769,14 +769,14 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       lv = mix(lv, gr * vec3(1.15, 1.02, .85), smoothstep(.60, .74, n1 * .6 + n2 * .4) * .55); gr = mix(gr, lv, uGreen * smoothstep(.10, .32, n1 * .55 + n2 * .45));
       vec2 lw = w * 9. + n2 * 2., lc = floor(lw); float lh = fract(sin(dot(lc, vec2(41.3, 17.9))) * 9631.7), lea = step(1. - uFall * (.16 + .25 * smoothstep(.55, .75, n1)), lh) * step(length((fract(lw) - .5) * vec2(1., 1.5)), .46);
       vec3 leafC = mix(vec3(.50, .29, .05), vec3(.36, .12, .03), fract(lh * 13.)) * mix(.6, 1.1, fract(lh * 31.));
-      vec2 pq = vQ.xy / 2.4, pdx = dFdx(pq), pdy = dFdy(pq); float px2 = fwidth(vQ.y); float bare = mix(1., smoothstep(.0, .10, n0 * .3 + n1 * .5 + n2 * .28 + n3 * .10 - .72), uWin); vec3 land = mix(mix(snow, gr, bare), leafC, lea * (1. - uWin));
+      vec2 pq = vQ.xy / 2.4, pdx = dFdx(pq), pdy = dFdy(pq); float px2 = fwidth(vQ.y), pxx = max(fwidth(vQ.x), 1e-4); float bare = mix(1., smoothstep(.0, .10, n0 * .3 + n1 * .5 + n2 * .28 + n3 * .10 - .72), uWin); vec3 land = mix(mix(snow, gr, bare), leafC, lea * (1. - uWin));
       vec3 as = mix(texture2D(tAs, w / 2.4).rgb, texture2D(tAs, ro * w / 2.9).rgb, smoothstep(.4, .6, n2)), dm = texture2D(tD, mat2(.93, .37, -.37, .93) * w / 22.).rgb;
       vec3 rd = mix(vec3(.098, .093, .087), as, .4) * mix(1.02, 1.3, step(vQ.w, .5)) * mix(.88, 1.1, n0) * mix(.93, 1.05, n1); rd *= 1. - .6 * smoothstep(.12, .6, dm.r) * mix(1., .4, step(.5, vQ.w)); rd = mix(rd, rd * vec3(.72, .74, .78), smoothstep(.1, .3, dm.g) * .6);
       float edge = vQ.z > 0. ? smoothstep(vQ.z, vQ.z - 1.1, abs(vQ.x)) : 1.; vec3 slush = mix(snow * vec3(.55, .52, .48), rd * .8, smoothstep(.35, .6, n1 * .5 + n2 * .3 + edge * .2)); vec3 c = land; gR = .95; float k = floor(vK + .5), soft = 1.; if (k == 11.) k = 2.;
       if (k == 10.) { k = floor(vQ.w + .5); soft = smoothstep(-.12, .16, vQ.x + (n2 - .5) * 1.1 + (n3 - .5) * .6); if (vQ.x < 0. && soft < .4) discard; }
       if (k == 1.) { c = mix(vec3(.21, .205, .195) * mix(.7, 1.1, n2), snow * .8, uWin * .7); }
       else if (k == 2.) { float e = vQ.z - .15 - abs(vQ.x), ty = floor(vQ.w + .5), gap = 0.; vec3 dust = vec3(.170, .150, .120) * mix(.75, 1.1, n3), pth; // e: сколько до края дорожки
-        if (ty == 1.) { pth = textureGrad(tP, pq, pdx, pdy).rgb * mix(.46, .62, n0) * mix(.84, 1.08, n1) * vec3(1.05, 1., .93); pth = mix(pth, vec3(.31, .30, .285) * mix(.75, 1.08, n2), step(e, .1)); pth *= 1. - .45 * smoothstep(.035, .0, abs(e - .1)); }
+        if (ty == 1.) { pth = textureGrad(tP, pq, pdx, pdy).rgb * mix(.46, .62, n0) * mix(.84, 1.08, n1) * vec3(1.05, 1., .93); pth = mix(pth, vec3(.31, .30, .285) * mix(.75, 1.08, n2), clamp((.1 - e) / pxx + .5, 0., 1.) * min(1., .12 / pxx)); pth *= 1. - .45 * smoothstep(.035, .0, abs(e - .1)) * min(1., .04 / pxx); }
         else { pth = mix(vec3(.098, .093, .087), as, .42) * vec3(1.62, 1.53, 1.40) * mix(.84, 1.12, n0) * mix(.88, 1.08, n1);
           pth = mix(pth, pth * mix(vec3(.62, .64, .68), vec3(.86, .87, .9), dm.g), smoothstep(.1, .3, dm.g)); pth *= 1. - .3 * dm.b;
           if (ty == 2.) { vec2 sl = vec2(vQ.x + vQ.z - .15, vQ.y) / vec2(max(.5, vQ.z - .15), 1.5), sf = abs(fract(sl + .5) - .5) * vec2(vQ.z, 1.5), si = floor(sl); float sh = fract(sin(dot(si, vec2(12.98, 78.23))) * 4375.5); gap = 1. - smoothstep(.02, .04 + px2 * .6, min(sf.x + .015, sf.y)); pth = vec3(.225, .218, .203) * mix(.78, 1.1, sh) * mix(.82, 1.1, n2) * mix(.9, 1.06, n3); }
@@ -1576,7 +1576,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     // широкая ель у самой дорожки закрывала бы проход: там вместо неё берёза
     const pass = makeRoadway(roads.map((q) => ({ p: q.p, w: q.w + 5.6 })), []);
     // ствол не стоит в бордюре: сдвигаем его от асфальта, а если некуда, не сажаем
+    const lane = makeRoadway(roads.filter((q) => q.c > 2).map((q) => ({ p: q.p, w: q.w + 1.6 })), []);
     const tight = (x, z) => {
+      if (lane(x, z)) return true;
       for (let i = 0; i < 9; i++) {
         const a = i * 0.785, q = i ? 1.3 : 0;
         if (paved(x + Math.cos(a) * q, z + Math.sin(a) * q)) return true;
