@@ -12839,13 +12839,13 @@ const EXTRA = {
   tih: [[43.6, -104.4, 0.9, 16], [22.6, -47.6, -1.2, 17]],
 
   cars: [
-    [2.9, -110, 55, 'sedan', '#26292c'],
+    [1.3, -106.1, -30, 'sedan', '#26292c'],
     [20.4, -128.6, -34, 'sedan', '#7e8387'],
     [31.6, -112.6, -34, 'tractor', '#9c2a20'],
-    [2.6, -72.8, 110, 'suv', '#1d2022'],
-    [5.3, -70, 110, 'geely', '#23507a'],
-    [13.9, -46.6, 110, 'van', '#c9cbca'],
-    [50, -67, -34, 'sedan', '#33373b'],
+    [3.4, -66.9, 112, 'suv', '#1d2022'],
+    [22.6, -11.7, -67, 'geely', '#23507a'],
+    [63.9, -54.4, 38, 'van', '#c9cbca'],
+    [57.5, -49, 45, 'sedan', '#33373b'],
 
     [15.4, -44.1, 199, 'audi', '#a3a8aa'],
     [16.3, -41.4, 197, 'sedan', '#26292c'],
@@ -16911,12 +16911,17 @@ $m["src/render/lod.js"] = ($f["src/render/lod.js"] = () => {const THREE = $m["no
 const done = new WeakMap(), fineOf = new WeakMap(), queue = [];
 const CELL = [0, 0.017, 0.034, 0.07];
 
-function coarse(geo, size = CELL[2]) {
-  const P = geo.attributes.position, n = P.count, src = geo.index?.array;
+
+function coarse(geo, size = CELL[2], tint = false) {
+  const P = geo.attributes.position, n = P.count, src = geo.index?.array, C = tint && geo.attributes.color;
   const cell = new Map(), to = new Uint32Array(n);
   for (let i = 0; i < n; i++) {
-    const k = (Math.round(P.getX(i) / size) + 512) * 1048576 + (Math.round(P.getY(i) / size) + 512) * 1024 +
+    let k = (Math.round(P.getX(i) / size) + 512) * 1048576 + (Math.round(P.getY(i) / size) + 512) * 1024 +
       Math.round(P.getZ(i) / size) + 512;
+    if (C) {
+      const c = Math.round(C.getX(i) * 127) * 16384 + Math.round(C.getY(i) * 127) * 128 + Math.round(C.getZ(i) * 127);
+      k += c * 2147483648;
+    }
     const first = cell.get(k);
     if (first === undefined) cell.set(k, i);
     to[i] = first ?? i;
@@ -23482,8 +23487,15 @@ const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { clamp: clamp, lerp: lerp, merge: merge, paint: paint, smooth: smooth } = $m["src/core/utils.js"];
 
 const END = 0.5;
+
+const PLAN = {
+  city: [0.15, 2.3, 0.1, 2.5, 0.055],
+  race: [0.11, 2.3, 0.07, 2.5, 0.055],
+  p911: [0.23, 2.3, 0.15, 2.4, 0.05],
+  lambo: [0.24, 1.5, 0.07, 2.2, 0.02],
+};
 function bender(o) {
-  const race = o.face === 'sport' && ['bmw', 'skyline', 'silvia', 'rally'].includes(o.kind);
+  const race = o.face === 'sport', [na, np, ra, rp, back] = PLAN[race ? o.kind : 'city'] || PLAN.race;
   if (!(['modern', 'octavia'].includes(o.face) || race) || o.med || !o.top) return null;
   const { r, f, W } = o, up = o.up || 0, T1 = o.top.at(-1)[1], T0 = o.top[0][1], a0 = f - END, b0 = r + END;
 
@@ -23491,12 +23503,12 @@ function bender(o) {
     const u = clamp(Math.abs(z) / W, 0, 1);
     if (x > a0) {
       return -smooth(a0, f, x) *
-        ((race ? 0.11 : 0.15) * Math.pow(u, 2.3) + 0.055 * smooth(T1 - 0.26, T1 + 0.02, y) +
+        (na * Math.pow(u, np) + back * smooth(T1 - 0.26, T1 + 0.02, y) +
           0.045 * smooth(0.46, 0.27, y - up));
     }
     if (x < b0) {
       return smooth(b0, r, x) *
-        ((race ? 0.07 : 0.1) * Math.pow(u, 2.5) + 0.05 * smooth(T0 - 0.34, T0, y) + 0.04 * smooth(0.44, 0.27, y - up));
+        (ra * Math.pow(u, rp) + 0.05 * smooth(T0 - 0.34, T0, y) + 0.04 * smooth(0.44, 0.27, y - up));
     }
     return 0;
   };
@@ -23624,8 +23636,8 @@ const SPORTS = {
     face: 'sport',
     kind: 'p911',
     round: 0.11,
-    hip: 0.05,
-    rim: '#b9bcbe',
+    hip: 0.072,
+    rim: { n: 10, w: 0.021, c: '#b9bcbe', cal: '#d3a412' },
     max: 30,
     fast: 44,
     acc: 1.75,
@@ -23644,11 +23656,11 @@ const SPORTS = {
         1.1,
         0.872,
       ],
-      [1.5, 0.852],
-      [1.8, 0.8],
-      [2.02, 0.72],
-      [2.16, 0.61],
-      [2.24, 0.48],
+      [1.5, 0.862],
+      [1.8, 0.822],
+      [2.02, 0.75],
+      [2.16, 0.655],
+      [2.24, 0.555],
     ],
     gh: [[-2.0, 0.885], [-1.6, 1.03], [-1.2, 1.155], [-0.8, 1.245], [-0.4, 1.292], [0, 1.3], [0.3, 1.262], [
       1.14,
@@ -23673,7 +23685,7 @@ const SPORTS = {
     kind: 'skyline',
     round: 0.06,
     hip: 0.035,
-    rim: '#c9ccce',
+    rim: { n: 6, w: 0.044, c: '#c9ccce', c0: '#9da1a4', cal: '#8f1512' },
     max: 28,
     fast: 41,
     acc: 1.6,
@@ -23697,7 +23709,7 @@ const SPORTS = {
     kind: 'rally',
     round: 0.07,
     hip: 0.045,
-    rim: '#b98a2e',
+    rim: { n: 7, w: 0.034, c: '#b98a2e', c0: '#8f6a20', cal: '#8f1512' },
     max: 27,
     fast: 39,
     acc: 1.6,
@@ -23724,7 +23736,7 @@ const SPORTS = {
     kind: 'silvia',
     round: 0.07,
     hip: 0.05,
-    rim: '#e4e6e7',
+    rim: { n: 5, w: 0.055, c: '#e4e6e7', c0: '#b9bcbe' },
     max: 26,
     fast: 37,
     acc: 1.7,
@@ -23748,7 +23760,7 @@ const SPORTS = {
     kind: 'bmw',
     round: 0.075,
     hip: 0.025,
-    rim: '#b7babc',
+    rim: { n: 9, w: 0.02, dbl: 1, c: '#b7babc' },
     max: 26,
     fast: 38,
     acc: 1.6,
@@ -23775,7 +23787,7 @@ const SPORTS = {
     kind: 'lambo',
     round: 0.05,
     hip: 0.05,
-    rim: '#a4a8ab',
+    rim: { n: 5, w: 0.034, dbl: 1, c: '#8d9194', cal: '#d9a514' },
     max: 33,
     fast: 48,
     acc: 1.95,
@@ -23801,6 +23813,11 @@ const wing = (x, y, w, chord) => {
   s.quadraticCurveTo(0, 0.015, chord / 2, -0.012);
   s.closePath();
   return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 6 }).translate(x, y, -w / 2);
+};
+
+const slab = (P, z, d, c) => {
+  const s = new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y)));
+  return paint(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, z - d / 2), c);
 };
 
 function sportParts(o, { D, hat, hw, strip, top, gh }) {
@@ -23868,7 +23885,7 @@ function sportParts(o, { D, hat, hw, strip, top, gh }) {
       box(0.03, 0.05, H2 * 2 - 0.08, r - 0.004, 0.622, 0, blk),
       box(0.036, 0.008, H2 * 2 - 0.03, r - 0.014, 0.672, 0, '#d8292c'),
       paint(wing(-2.12, 1.14, 1.65, 0.3), dk),
-      box(0.36, 0.012, 0.5, 1.55, top(1.55) - 0.035, 0, blk, 0, 0, -0.17),
+      ...[1, -1].map((z) => box(0.2, 0.012, 0.2, 1.62, top(1.62) - 0.068, z * 0.15, blk, 0, 0, -0.13)),
     );
     for (let i = 0; i < 4; i++) D.push(box(0.034, 0.008, 0.9, X + 0.014, 0.325 + i * 0.024, 0, '#33363a'));
     for (let i = 0; i < 9; i++) {
@@ -23999,8 +24016,8 @@ function sportParts(o, { D, hat, hw, strip, top, gh }) {
         box(0.28, 0.014, 0.03, X - 0.19, yF + 0.075, z * (H - 0.1), '#f3f7fa', 0, z * 0.3, -0.32),
         box(0.13, 0.014, 0.03, X - 0.14, yF + 0.06, z * (H - 0.22), '#f3f7fa', 0, -z * 0.5, -0.32),
         box(0.04, 0.14, 0.42, X + 0.004, 0.36, z * (H - 0.24), blk, 0, 0, 0),
-        box(0.5, 0.2, 0.03, -0.86, 0.68, z * (hw(-0.86) + 0.004), blk, 0, z * 0.12, 0.28),
-        box(0.6, 0.06, 0.03, -0.3, 0.42, z * (W + 0.002), blk, 0, 0, 0.12),
+        slab([[-0.42, 0.44], [-0.86, 0.74], [-0.93, 0.7], [-0.88, 0.44]], z * (W + 0.018), 0.02, blk),
+        slab([[0.62, 0.62], [-0.42, 0.46], [-0.42, 0.445], [0.6, 0.605]], z * (W + 0.001), 0.012, blk),
 
         box(0.036, 0.022, 0.24, r - 0.014, 0.72, z * (H2 - 0.2), '#e22b2f'),
         box(0.036, 0.022, 0.13, r - 0.014, 0.75, z * (H2 - 0.09), '#e22b2f', z * 0.6),
@@ -24025,6 +24042,13 @@ function sportParts(o, { D, hat, hw, strip, top, gh }) {
   }
   {
     const yF = top(X) - 0.05;
+
+    const band = (a, b, y, h, c, z) =>
+      [...Array(9).keys()].map((i) => {
+        const l = (b - a) / 9, x = a + l * (i + 0.5);
+        const hip = o.hip * (Math.exp(-(((x - o.wx[0]) / 0.42) ** 2)) + 0.6 * Math.exp(-(((x - o.wx[1]) / 0.38) ** 2)));
+        return box(l + 0.002, h, 0.01, x, y + (x - a) * 0.1, z * (W + 0.002 + hip * 0.9), c);
+      });
     for (const z of [1, -1]) {
       D.push(
         box(0.05, 0.11, 0.34, X - 0.002, yF, z * (H - 0.17), blk),
@@ -24046,9 +24070,10 @@ function sportParts(o, { D, hat, hw, strip, top, gh }) {
 
       const f = (x) => z * (W + 0.0035 - 0.004 * Math.abs(x));
       D.push(
-        box(1.0, 0.13, 0.012, -1.02, 0.67, f(1), '#b01b1e', 0, 0, 0.1),
-        box(0.9, 0.055, 0.012, -1.0, 0.55, f(1), '#17181a', 0, 0, 0.1),
-        box(0.9, 0.1, 0.012, 0.92, 0.7, f(0.9), '#b01b1e', 0, 0, 0.1),
+        ...band(-0.9, -0.02, 0.64, 0.13, '#b01b1e', z),
+        ...band(-0.86, -0.02, 0.515, 0.05, '#17181a', z),
+        ...band(0.42, 0.96, 0.75, 0.12, '#b01b1e', z),
+        ...band(0.42, 0.88, 0.63, 0.045, '#17181a', z),
         paint(
           new THREE.CylinderGeometry(0.2, 0.2, 0.014, 30).rotateX(Math.PI / 2).translate(0.2, 0.69, f(0) + z * 0.002),
           '#17181a',
@@ -25803,9 +25828,9 @@ function wheelGeo(R, style, rim = '#8d9093') {
   const cy = (r0, r1, w, z, c, n = 28) =>
       paint(new THREE.CylinderGeometry(r1, r0, w, n).rotateX(Math.PI / 2).translate(0, 0, z), c),
     L = [cy(R, R, 0.17, 0, '#0f0f10'), cy(R * 0.9, R * 0.97, 0.03, 0.09, '#141415')];
-  if (style === 'modern') {
-    const { n, w, dbl, dark } = rim.n ? rim : { n: 5, w: 0.05 },
-      c1 = '#a3a7aa',
+  if (style === 'modern' || (style === 'sport' && rim.n)) {
+    const { n, w, dbl, dark, c = '#a3a7aa', c0 = '#8a8e91', cal = '#2a2c2e' } = rim.n ? rim : { n: 5, w: 0.05 },
+      c1 = c,
       c2 = '#5d6164',
       r0 = 0.045,
       r1 = R * 0.7;
@@ -25825,7 +25850,7 @@ function wheelGeo(R, style, rim = '#8d9093') {
       cy(R * 0.67, R * 0.67, 0.02, -0.012, '#08080a', 24),
       cy(R * 0.5, R * 0.5, 0.014, 0.012, '#4c5053', 24),
       cy(R * 0.24, R * 0.24, 0.05, 0.02, '#26282a', 16),
-      box(R * 0.2, R * 0.42, 0.05, R * 0.45, 0, 0.022, '#2a2c2e'),
+      box(R * 0.2, R * 0.42, 0.05, R * 0.45, 0, 0.022, cal),
     );
     const spoke = (a, w0, w1, sh, z, c) => {
       const g = box(1, 1, 0.022, 0, 0, 0, c), P = g.attributes.position.array;
@@ -25843,7 +25868,7 @@ function wheelGeo(R, style, rim = '#8d9093') {
       if (dbl) { for (const s of [1, -1]) L.push(spoke(a + s * 0.1, w, w * 0.8, s * 0.022, 0.062, dark ? c2 : c1)); }
       else {L.push(
           spoke(a, w * 1.25, w * 0.85, 0, 0.062, dark ? c2 : c1),
-          spoke(a, w * 0.5, w * 0.36, 0, 0.0655, dark ? '#44474a' : '#8a8e91'),
+          spoke(a, w * 0.5, w * 0.36, 0, 0.0655, dark ? '#44474a' : c0),
         );}
     }
     L.push(
@@ -26063,7 +26088,7 @@ function carGeometry(o) {
     old = face === 'lada',
     st = [],
     rd = o.round || 0.045,
-    Ra = R + 0.07,
+    Ra = R + (race ? 0.05 : 0.07),
     up0 = o.up || 0;
   const y0 = 0.36 + up0, T0 = interp(top, r), T1 = interp(top, f), N = Math.round((f - r) / 0.04);
   for (const y of [y0, 0.5, 0.64, T0 - 0.04]) st.push({ x: r - (y > y0 && y < T0 - 0.05 ? 0.014 : 0), top: y, e: 1 });
@@ -26139,7 +26164,7 @@ function carGeometry(o) {
       ...[0.66, 0.33, 0].map((q) => [
         t +
         (o.kind === 'p911' && s.x > 1.1
-          ? lerp(0.012, -0.065, smooth(1.0, 1.7, s.x)) * (1 - q * q * q)
+          ? lerp(0.012, -0.085, smooth(1.0, 1.6, s.x) * (1 - 0.6 * smooth(1.95, 2.2, s.x))) * (1 - q * q * q)
           : 0.012 * (1 - q * q)),
         (e - c) * q,
       ]),
@@ -26237,12 +26262,20 @@ function carGeometry(o) {
   }
 
   const D = [], D0 = DD ?? C, cr = o.chrome ? '#74787b' : '#2a2b2c', blk = '#121314', low = [];
-  const X = f;
+  const X = f, low911 = o.kind === 'p911' || o.kind === 'lambo';
   let tail = null,
     glow = null;
   D.push(
     box(wx[1] - wx[0] - 2 * R - 0.1, 0.14, W * 1.7, (wx[0] + wx[1]) / 2, 0.29, 0, '#060606'),
-    box(X - 0.78 - 0.1, race ? 0.18 : 0.36, W * 1.2, (X + 0.9) / 2 - 0.06, race ? 0.4 : 0.5, 0, '#050505'),
+    box(
+      X - 0.78 - 0.1,
+      low911 ? 0.1 : race ? 0.18 : 0.36,
+      W * 1.2,
+      (X + 0.9) / 2 - 0.06,
+      low911 ? 0.35 : race ? 0.4 : 0.5,
+      0,
+      '#050505',
+    ),
     box(0.75, race ? 0.24 : 0.36, W * 1.2, r + 0.5, 0.52, 0, '#050505'),
   );
   if (old) {
@@ -26737,20 +26770,30 @@ function carGeometry(o) {
     }
   }
   if (move) {
-    const on = (x, z) => [x, interp(top, x) + 0.0135 * (1 - (z / W) ** 2) - 0.001, z], ln = '#0b0c0d';
+    const dip = (x, z) =>
+
+      o.kind === 'p911' && x > 1.1
+        ? lerp(0.012, -0.085, smooth(1.0, 1.6, x) * (1 - 0.6 * smooth(1.95, 2.2, x))) *
+          (1 - Math.abs(z / (hw(x) * 0.95 - rd)) ** 3)
+        : 0.0135 * (1 - (z / W) ** 2);
+    const on = (x, z) => [x, interp(top, x) + dip(x, z) - 0.001, z], ln = '#0b0c0d';
     const seam = (L, r0 = 0.0035) => {
       for (let i = 1; i < L.length; i++) D.push(rod(L[i - 1], L[i], r0, ln, r0, 5));
     };
-    const xa = ws[1] - 0.02, xb = f - 0.16, zw = (x) => hw(x) * 0.95 - rd - 0.03;
+    const xa = ws[1] - 0.02,
+      xb = f - 0.16,
+      zw = (x) => (o.kind === 'p911' ? lerp(0.6, 0.4, smooth(1, 2, x)) : hw(x) * 0.95 - rd - 0.03);
     for (const z of [1, -1]) seam([0, 0.2, 0.4, 0.6, 0.8, 1].map((q) => on(lerp(xa, xb, q), z * zw(lerp(xa, xb, q)))));
     seam([-1, -0.6, -0.2, 0.2, 0.6, 1].map((q) => on(xb, q * zw(xb))));
-    if (rs[0] - r > 0.4 && !o.bed) {
+    if (rs[0] - r > 0.4 && !o.bed && !low911) {
       const xc = Math.max(gh[0][0] - 0.02, r + 0.2);
       for (const z of [1, -1]) seam([0, 0.5, 1].map((q) => on(lerp(xc, r + 0.03, q), z * zw(lerp(xc, r + 0.03, q)))));
     }
 
     const fx = wx[0] - 0.16, fy = belt - 0.075;
-    for (const [a, b] of [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]) {
+    for (
+      const [a, b] of low911 ? [] : [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]
+    ) {
       const q = ([u, v]) => [fx + u * 0.075, fy + v * 0.055 - 0.02, side(fx, fy + v * 0.055 - 0.02) + 0.001];
       D.push(rod(q(a), q(b), 0.003, ln, 0.003, 5));
     }
@@ -33350,14 +33393,21 @@ $m["src/audio/speech.js"] = (() => {
 
 const MALE = /yuri|юрий|pavel|павел|dmitr|дмитр|maxim|максим|aleksandr|александр|male\b/i;
 
-const GAP = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 220 : 90;
+const PHONE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const GAP = PHONE ? 220 : 90;
+const LONG = 14000;
 const WAIT = 2600;
 
 function makeSpeech(allowed) {
   const can = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
-  let voices = [], live = null, queued = null, timer = 0, fails = 0, silentTill = 0;
+  let voices = [], blind = false, live = null, queued = null, timer = 0, fails = 0, silentTill = 0;
   const find = () => {
-    voices = speechSynthesis.getVoices().filter((v) => /^ru/i.test(v.lang) && v.localService);
+    const all = speechSynthesis.getVoices(),
+      ru = all.filter((v) => /^ru/i.test(v.lang)),
+      own = ru.filter((v) => v.localService);
+    voices = own.length ? own : ru;
+
+    blind = !all.length;
   };
   const isMale = (v) => MALE.test(v.name) && !/female/i.test(v.name);
 
@@ -33388,6 +33438,7 @@ function makeSpeech(allowed) {
   };
   if (can) {
     arm();
+    speechSynthesis.addEventListener?.('voiceschanged', find);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
       fails = silentTill = 0;
@@ -33401,11 +33452,18 @@ function makeSpeech(allowed) {
   const start = (q) => {
     const u = q.u = new SpeechSynthesisUtterance(q.text);
     const own = voices.filter((v) => isMale(v) === q.male);
-    u.voice = own[0] || voices[0];
+    if (voices.length) u.voice = own[0] || voices[0];
     u.lang = 'ru-RU';
 
-    u.pitch = own.length ? q.pitch : q.male ? 0.28 + q.pitch * 0.28 : Math.min(2, q.pitch * 1.6);
-    u.rate = q.rate;
+
+    u.pitch = own.length
+      ? q.pitch
+      : !q.male
+      ? Math.min(PHONE ? 1.7 : 2, q.pitch * 1.6)
+      : PHONE
+      ? 0.5 + q.pitch * 0.2
+      : 0.28 + q.pitch * 0.28;
+    u.rate = PHONE ? Math.min(1.05, Math.max(0.85, q.rate)) : q.rate;
     u.volume = q.volume;
     u.onstart = u.onboundary = () => {
       q.began = true;
@@ -33423,14 +33481,18 @@ function makeSpeech(allowed) {
     };
     speechSynthesis.resume();
     speechSynthesis.speak(u);
-    setTimeout(() => live === q && !q.began && miss(q), WAIT);
+    setTimeout(() => {
+      if (live !== q || q.began) return;
+      if (speechSynthesis.speaking && !speechSynthesis.pending) q.began = true;
+      else miss(q);
+    }, WAIT);
   };
   const miss = (q) => {
     live = null;
     speechSynthesis.cancel();
     arm();
 
-    if (!q.again && q.first) {
+    if (!q.again && (q.first || PHONE)) {
       q.again = true;
       live = q;
       timer = setTimeout(() => live === q && start(q), GAP);
@@ -33440,11 +33502,15 @@ function makeSpeech(allowed) {
     if (allowed()) q.fail();
   };
 
-  return (text, q) => {
+  const say = (text, q) => {
     if (!can) return false;
     try {
       if (!voices.length) find();
-      if (!voices.length || performance.now() < silentTill) return false;
+      if ((!voices.length && !blind) || performance.now() < silentTill) return false;
+      if (live && performance.now() - live.at > LONG) {
+        live = queued = null;
+        speechSynthesis.cancel();
+      }
       const busy = live || speechSynthesis.speaking || speechSynthesis.pending;
       const next = { ...q, text: text.replace(/[«»…]/g, ' '), at: performance.now() };
 
@@ -33465,6 +33531,13 @@ function makeSpeech(allowed) {
       return false;
     }
   };
+
+  say.who = () => {
+    if (!can) return '';
+    find();
+    return voices[0]?.name || (blind ? 'русский голос устройства' : '');
+  };
+  return say;
 }
 
 return { makeSpeech: makeSpeech };})();
@@ -34434,7 +34507,7 @@ function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     if (D > 17) return;
     const V = VO[kind] || VO.man, [male, p, r] = V;
     if (Math.random() < 0.45) audio.throat(at || cam, kind);
-    const self = () => audio.mumble(at || cam, V.slice(3), t.slice(0, 60), r);
+    const self = () => audio.mumble(at || cam, V.slice(3), t.slice(0, 120), r);
     const said = speech(t, {
       male: !!male,
       pitch: p,
@@ -34594,6 +34667,7 @@ function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     over,
     bark,
     voice,
+    voiceName: speech.who,
     get on() {
       return !!cur;
     },
@@ -35059,7 +35133,7 @@ function loadCfg(touch) {
 }
 
 function makeMenu(
-  { box, touch, apply, close, audio, music, sound, mic, boss, net, keysHelp, quality, style, pad },
+  { box, touch, apply, close, audio, music, sound, speech, mic, boss, net, keysHelp, quality, style, pad },
 ) {
   const el = (t, c, s) => {
       const o = document.createElement(t);
@@ -35210,6 +35284,17 @@ function makeMenu(
         yes('музыка', music.on, (v) => music.set(!!v)),
         slide('громкость музыки', V('mus', 70), 0, 100, 5, (v) => vol('mus', v), '%'),
       );
+      if (audio.on) {
+        const w = speech.name();
+        body.append(
+          Object.assign(el('button', 'wide', 'проверить голос персонажей'), { type: 'button', onclick: speech.test }),
+          el(
+            'p',
+            'note',
+            w ? `Говорит голос устройства: ${w}.` : 'Русского голоса на устройстве нет, говорит голос игры.',
+          ),
+        );
+      }
       if (mic.can()) {
         body.append(
           S('голоса пацанов', 'vox', 5, '%'),
@@ -48313,7 +48398,500 @@ function weather(scene) {
 }
 
 return { buildSky: buildSky, steam: steam, crows: crows, weather: weather };})();
+$m["src/audio/stress.js"] = (() => {
+
+const LAST =
+  `автомат алкашу анекдот алло архив атан базар бандит беги бегом бегунок бельевой бензин берегли бери бизнесмен блестят больной
+бордюр борзей борода братан броневик бульвар была вали вау ваще веди верблюд верни верну весны вещдок взяла включена включи
+включить внучок вода возьми война войну войти вокруг волну вообще вопрос восемьсот восток восьмой всему вставай второй вчера
+вылезай выпивал гараж гаражей гаражи гармонь герой глаза глазок глухой говори говорит говоришь говорю говорят году голове гони
+горят гражданин грибы гуляй гулял давай дадут далеко двойной дворе двору дворы дебил дела держи держись джентльмен директора добро
+домино домой донесу дошла другой дурачок души дыши дышу его ему жена живи живой жигуль забирай забор забрал загляни зажми займи
+зайти закрой закрыт закрыть закурить записал застрял зато зачем звонит звоню земле зову золотой игра игрок игрока иди идут извини
+инвентарь искать ищу какой кидай кино кипятись ключи когда кого колбаса командир кому контакт кормил кота кочана кричать кричи
+куда купи купил курю ларька ларьке лежат лежать лежи лежит леопард лесу летать летел лечись лицо лицом ложись людски магазин малой
+малышня малышу маршрут махач меню меня метро мешай мешать микрофон минут могу мои молодец молодой молокосос молчит мосты мочи моя
+мужик мужики мужику музон мурчит набери надень нажми назад найду накрывать наливай наоборот напишу напоминай наркоман наряд начинай
+нельзя неси нибудь никто ничего нищеброд номерок нужна обед обмен обоссал объект оглох ого огонь одеколон один одна одни одной одну
+она они онлайн опять орал оставь останови отвали отдам отдел отдыхай отключат открыт открыть отлежись отмывать отойди отпусти отстал
+отстань охуел очков пакет пальто паразит пассажир патруль патрулю патруля пацан пацанам пацанов пацаны перевязал передавай перезвони
+пересесть персонаж петард петух пешком пиздец пиздюк плите повтори повторяй поговорить подавись подержи подлежит поднять подойди
+подойти подскажу подсоби подстрелил подъезд поел позавчера позвонить пойду пока полетел положить полторы помоги помой помочь помру
+посторонись посту поступил потерял потолок потом почему почти пошла пошли пошёл поясни прекратить привет привык принеси принести
+принесу присесть притон приходи приходил пришлют пробел пробит проезд пропал прорвало проспект проспись проститут простыл протокол
+протри проходи прошли прыжок пятьсот равно разбей разбить разбудил разговор раздел разойдись разуй район раскидал расскажи расскажу
+ремонт рискни родной рублей рубля ручник садись сама само самого свети светло свинья свисти свои сгоняй себе себя седьмой седьмом
+сейчас сериал сигарет сигнал сиди сидят синяк скажу сказал сквозной слова сложи служил смешно смотреть смотри смотрю сними собери
+соберу собирай собрал собрать совсем сопляк сосед спешу спортсмен стволы стекло стене стоим стоит стоишь стороной стою стоял стоять
+стреляй стрелять стучать сходи считай сыновья сынок сюда таких такой такси таксист тащи твои творишь твою твоя тебе тебя телефон
+темноты теперь тишины тобой тогда толкни толкнул толян тормози тормозит тройной трубу трудовиков туда тяжело угнать удалить уебу уже
+украл уложил улыбнись ума упор ура урод уронить уснул утюг уходи ухожу учись учту фашист физруков хана харкнул ходил хожу хоздвор
+хорошо хуйня цвета часов чего человек четверг чувак шаурма швырнуть шпана шумят шутник шучу щенок экземпляр экран этаж этажа этаже
+нога рука голова зима весна среда мента менты копы бугор козёл отец окно лежал бежал сказать взять молчать молчи пиши плати стой
+заплати покажи беда страна цена сестра москва сиреневый воробей соловей мороз завод`;
+const SECOND =
+  `какая такая крутая пустая мастерская мастерскую остальные какие какое такое какую такую пустую другая другую другие
+большая большие молодая молодые`;
+const THIRD =
+  `багажника бутылочный валяются васенька вечером видела видели вкладыша вкладышей вкладышем вкладыши водителя воздуха воздухе
+воздухом встретимся встречаются выгнала вызвали выкинуть выключен выключить вылезти вылили вынеси выпало выпрыгнуть выражаемся вырасти
+вырвалось выручи выслали вычистил главного годишься голову голубятников господи графика графикой дворницкий девочка делаешь держимся
+держитесь документики думайте желаете заехали закрываются запаху записывай запомните запутался здороваться знаете имени именно камера
+камерой камеры катимся кончился крутимся лапаем личного мамочки матери мелочи меняешься минуточек музыка мусорный настоящему накурено
+нечего нового обслуживать общественном останется отмечена отпуске отсвечивай паспорта паспортом патрульному петардами подваливай
+подробнее подскажете подумали поехали поздоровались понравится пополните послушаем похабщина поэтому приехали приняли проехали прыгаешь
+пятницу пятницы пятого первого работаем работает радиаторный радио разобранный рыжего сантехников сброшены сделаешь семечек семечки
+семками сервере сигами скамеечный складывал скопировать следующий слушает слушайся слушаю слышала совершаете теннисный тополиного
+третьего трогаем трогает трубами уважаемый улица улыбается уставился форточка хлебушка хозяина шатается электриков этого бабушка
+бабушки бабушку дедушка девушка девушки мальчики кажется холодно весело бедного доброго нашего вашего`;
+const FOURTH =
+  `вкладышами восемьдесят воспитательница воспитательнице воспитательницу выбрасывайте выключена выключены вылупился вырубили вытащили
+жалобную жалуетесь жареные задерживайся лавочная лифтовая мороженое надобности обрадуются одуванчиковый опрашиваешь очереди пейджерная
+перекидывала прыгаете рыночная скопировано спрашивает спрашивала спрашивали спрашиваю троллейбусная шиферная`;
+const FIFTH = 'записывается семечковая требованию';
+const back = new Map();
+[LAST, SECOND, THIRD, FOURTH, FIFTH].forEach((s, i) => s.split(/\s+/).forEach((w) => back.set(w, i + 1)));
+
+const VOW = /[аеёиоуыэюя]/g;
+
+function stressOf(w) {
+  const V = w.match(VOW) || [], n = V.length, yo = V.indexOf('ё');
+  if (n < 2) return n - 1;
+  if (yo >= 0) return yo;
+  const k = back.get(w) || (n > 2 && /(ая|яя|ое|ее|ые|ие|ую|юю|ия|ию|ии|ого|ому|ыми|ими)$/.test(w) ? 3 : 2);
+  return Math.max(0, n - k);
+}
+
+return { stressOf: stressOf };})();
+$m["src/audio/voicebox.js"] = (() => {
+
+
+const { stressOf: stressOf } = $m["src/audio/stress.js"];
+
+const RATE = 16000;
+const FRAME = 80;
+
+const VOWEL = {
+  a: [710, 1220, 2520],
+  A: [610, 1230, 2500],
+  '@': [500, 1400, 2480],
+  o: [470, 840, 2420],
+  u: [300, 640, 2320],
+  U: [340, 850, 2320],
+  e: [500, 1830, 2560],
+  E: [560, 1650, 2500],
+  i: [270, 2240, 2980],
+  I: [350, 1950, 2650],
+  y: [310, 1560, 2380],
+  Y: [370, 1500, 2400],
+};
+
+const C = {
+  п: { k: 'stop', F: [250, 800, 2150], n: [[800, 1100, 0.42]], d: 82, b: 9 },
+  б: { k: 'stop', v: 1, F: [240, 800, 2150], n: [[750, 1000, 0.3]], d: 68, b: 7 },
+  т: { k: 'stop', F: [280, 1550, 2650], n: [[4200, 2000, 1.1]], d: 78, b: 18 },
+  д: { k: 'stop', v: 1, F: [260, 1550, 2650], n: [[3800, 2000, 0.75]], d: 62, b: 12 },
+  к: { k: 'stop', F: [280, 1450, 2300], n: [[1750, 550, 1.7]], d: 76, b: 30 },
+  г: { k: 'stop', v: 1, F: [260, 1450, 2300], n: [[1650, 550, 0.95]], d: 60, b: 17 },
+  ф: { k: 'hiss', F: [300, 950, 2300], n: [[1500, 1500, 0.05], [6300, 3200, 0.16]], d: 98 },
+  в: { k: 'hiss', v: 0.62, F: [290, 900, 2250], n: [[1500, 1500, 0.03], [6000, 3000, 0.03]], d: 62 },
+  с: { k: 'hiss', F: [320, 1450, 2550], n: [[5400, 1500, 0.62], [7000, 1600, 0.4]], d: 112 },
+  з: { k: 'hiss', v: 0.5, F: [280, 1450, 2550], n: [[5400, 1500, 0.28], [7000, 1600, 0.18]], d: 78 },
+  ш: { k: 'hiss', F: [330, 1500, 2350], n: [[2500, 650, 0.62], [4300, 1500, 0.3]], d: 118 },
+  ж: { k: 'hiss', v: 0.5, F: [290, 1450, 2300], n: [[2450, 650, 0.27], [4200, 1500, 0.13]], d: 84 },
+  щ: { k: 'hiss', soft: 1, F: [300, 2050, 2800], n: [[3300, 800, 0.62], [5000, 1700, 0.36]], d: 158 },
+  х: { k: 'hiss', F: [420, 1350, 2400], n: [[1500, 560, 0.95], [3300, 1500, 0.16]], d: 104 },
+  ц: { k: 'aff', F: [300, 1500, 2550], n: [[5300, 1500, 0.66], [7000, 1600, 0.4]], d: 52, b: 78 },
+  ч: { k: 'aff', soft: 1, F: [290, 2050, 2800], n: [[3400, 850, 0.68], [5000, 1700, 0.36]], d: 54, b: 72 },
+  м: { k: 'nas', F: [255, 950, 2150], d: 82 },
+  н: { k: 'nas', F: [260, 1650, 2650], d: 76 },
+  л: { k: 'liq', F: [390, 880, 2650], d: 66 },
+  р: { k: 'trill', F: [460, 1280, 2250], d: 62 },
+  й: { k: 'gl', soft: 1, F: [270, 2230, 2960], d: 56 },
+};
+const PAIR = { п: 'б', т: 'д', к: 'г', ф: 'в', с: 'з', ш: 'ж' };
+const DULL = { б: 'п', д: 'т', г: 'к', в: 'ф', з: 'с', ж: 'ш' };
+const VOW = 'аеёиоуыэюя', HARD = 'жшц', NOISY = 'птксшщчцфх', RING = 'бдгзж';
+
+const SAID = {
+  что: 'што',
+  чтоб: 'штоп',
+  чтобы: 'штобы',
+  что_то: 'штото',
+  ничего: 'ничево',
+  его: 'ево',
+  сегодня: 'севодня',
+  конечно: 'конешно',
+  здравствуйте: 'здраствуйте',
+  здравствуй: 'здраствуй',
+  пожалуйста: 'пажалуста',
+  сейчас: 'сичас',
+  щас: 'щас',
+  тебя: 'тебя',
+  бог: 'бох',
+  солнце: 'сонце',
+  чего: 'чево',
+  кого: 'каво',
+  него: 'нево',
+  скучно: 'скушно',
+  яичница: 'яишница',
+  помощник: 'помошник',
+  лёгкий: 'лёхкий',
+  мягкий: 'мяхкий',
+  счас: 'щас',
+};
+
+const WEAK = new Set(
+  'а и но да не ни на в во к ко с со у о об от до за по из под при без для что бы же ли то ж б я ты мы вы он'.split(
+    ' ',
+  ),
+);
+const NUM = [
+  'ноль',
+  'один',
+  'два',
+  'три',
+  'четыре',
+  'пять',
+  'шесть',
+  'семь',
+  'восемь',
+  'девять',
+  'десять',
+  'одиннадцать',
+  'двенадцать',
+  'тринадцать',
+  'четырнадцать',
+  'пятнадцать',
+  'шестнадцать',
+  'семнадцать',
+  'восемнадцать',
+  'девятнадцать',
+];
+const TENS = [
+  '',
+  '',
+  'двадцать',
+  'тридцать',
+  'сорок',
+  'пятьдесят',
+  'шестьдесят',
+  'семьдесят',
+  'восемьдесят',
+  'девяносто',
+];
+const HUND = ['', 'сто', 'двести', 'триста', 'четыреста', 'пятьсот', 'шестьсот', 'семьсот', 'восемьсот', 'девятьсот'];
+const number = (n) => {
+  if (n > 999) return String(n).split('').map((d) => NUM[+d]).join(' ');
+  const L = [];
+  if (n > 99) L.push(HUND[n / 100 | 0]), n %= 100;
+  if (n > 19) L.push(TENS[n / 10 | 0]), n %= 10;
+  if (n || !L.length) L.push(NUM[n]);
+  return L.join(' ');
+};
+
+function sounds(word, weak, next) {
+  const at = weak ? -1 : stressOf(word);
+  let w = SAID[word] || word;
+  w = w.replace(/тся$|ться$/, 'цца').replace(/(о|е)го$/, (m, a) => (w.length > 4 ? a + 'во' : m))
+    .replace(/сч|зч/g, 'щ').replace(/стн/g, 'сн').replace(/здн/g, 'зн').replace(/тч|дч/g, 'чч').replace(/тс|дс/g, 'ц');
+  const out = [];
+  let v = -1;
+  const total = [...w].filter((c) => VOW.includes(c)).length, hit = total === 1 && !weak ? 0 : at;
+  for (let i = 0; i < w.length; i++) {
+    const c = w[i], a = w[i - 1], b = w[i + 1];
+    if (VOW.includes(c)) {
+      v++;
+      const st = v === hit, open = !a || VOW.includes(a) || a === 'ь' || a === 'ъ', near = v === hit - 1;
+      if ('еёюя'.includes(c) && open) out.push({ p: 'й', soft: 1 });
+      const soft = !open ? out.at(-1)?.soft : 'еёюяи'.includes(c), hard = a && HARD.includes(a);
+      let p;
+      if (c === 'а' || c === 'я') p = st ? 'a' : soft ? 'I' : near || !a ? 'A' : '@';
+      else if (c === 'о') p = st ? 'o' : near || !a ? 'A' : '@';
+      else if (c === 'ё') p = 'o';
+      else if (c === 'у' || c === 'ю') p = st ? 'u' : 'U';
+      else if (c === 'е' || c === 'э') p = st ? (hard || c === 'э' ? 'E' : 'e') : hard ? 'Y' : 'I';
+      else if (c === 'ы' || hard) p = st ? 'y' : 'Y';
+      else p = st ? 'i' : 'I';
+      out.push({ p, v: 1, st: st || (c === 'ё' && total === 1), soft });
+      continue;
+    }
+    if (!C[c]) continue;
+    if (a === c && c !== 'ч' && c !== 'ц') {
+      if (out.length) out.at(-1).long = 1;
+      continue;
+    }
+    const soft = !HARD.includes(c) &&
+      (C[c].soft || (b && 'еёюяиь'.includes(b)) || (b === 'щ' && c === 'н') || (b === 'ч' && c === 'н'));
+    out.push({ p: c, soft: soft ? 1 : 0 });
+  }
+
+  for (let i = out.length - 1; i >= 0; i--) {
+    const q = out[i], n = out[i + 1] || (weak && next ? { p: next } : null);
+    if (q.v) continue;
+    if ((!n || NOISY.includes(n.p)) && DULL[q.p]) q.p = DULL[q.p];
+    else if (n && RING.includes(n.p) && PAIR[q.p]) q.p = PAIR[q.p];
+  }
+  return out;
+}
+
+function phrase(text) {
+  const T = text.toLowerCase().replace(/\d+/g, (d) => ' ' + number(+d) + ' ').replace(/[^а-яё.,!?—–:;\- ]/g, ' ')
+    .replace(/что-то/g, 'што-та');
+  const L = [], P = T.match(/[а-яё]+|[.,!?—–:;]+/g) || [];
+  P.forEach((w, i) => {
+    if (!/[а-яё]/.test(w)) {
+      const e = w[0];
+      if (L.length) {
+        L.push({
+          p: ' ',
+          d: ',—–:;'.includes(e) ? 120 : 230,
+          end: /[.!?]/.test(w) ? (w.includes('?') ? '?' : w.includes('!') ? '!' : '.') : ',',
+        });
+      }
+      return;
+    }
+    const n = P[i + 1], weak = WEAK.has(w) && !!n && /[а-яё]/.test(n), S = sounds(w, weak, n?.[0]);
+    if (S.length) S[0].start = 1;
+    L.push(...S);
+    if (!weak && n && /[а-яё]/.test(n)) L.push({ p: '|', d: 14 });
+  });
+  if (L.length && L.at(-1).p !== ' ') L.push({ p: ' ', d: 60, end: '.' });
+  return L;
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+const reson = () => {
+  let a = 0, b = 0, c = 0, y1 = 0, y2 = 0;
+  return {
+    set(f, bw) {
+      const r = Math.exp(-Math.PI * bw / RATE);
+      c = -r * r;
+      b = 2 * r * Math.cos(2 * Math.PI * Math.min(f, RATE * 0.48) / RATE);
+      a = 1 - b - c;
+    },
+    run(x) {
+      const y = a * x + b * y1 + c * y2;
+      y2 = y1;
+      return y1 = y;
+    },
+  };
+};
+
+const band = () => {
+  let a = 0, b = 0, c = 0, x2 = 0, x1 = 0, y1 = 0, y2 = 0;
+  return {
+    set(f, bw) {
+      const w = 2 * Math.PI * Math.min(f, RATE * 0.47) / RATE, al = Math.sin(w) * Math.min(4, bw / f) / 2, n = 1 + al;
+      a = al / n;
+      b = 2 * Math.cos(w) / n;
+      c = -(1 - al) / n;
+    },
+    run(x) {
+      const y = a * (x - x2) + b * y1 + c * y2;
+      x2 = x1;
+      x1 = x;
+      y2 = y1;
+      return y1 = y;
+    },
+  };
+};
+
+function speak(text, [tone, throat, rasp = 0, shake = 0] = [110, 0.9, 0.1, 0], rate = 1) {
+  const L = phrase(text), k = clamp(throat / 0.88, 0.9, 1.34), sp = 1.2 / clamp(rate, 0.6, 1.25);
+  if (!L.length) return new Float32Array(0);
+
+  const last = {};
+  L.forEach((q, i) => {
+    if (q.p !== ' ') return;
+    for (let j = i - 1; j >= 0 && L[j].p !== ' '; j--) {
+      if (L[j].st) {
+        last[j] = q.end;
+        break;
+      }
+    }
+  });
+
+  const seg = [];
+  L.forEach((q, i) => {
+    const n = L[i + 1], a = L[i - 1];
+    if (q.p === ' ' || q.p === '|') {
+      seg.push({ d: q.d, F: null, av: 0, ah: 0, q });
+      return;
+    }
+    if (q.v) {
+      const fin = last[i] !== undefined, F = [...VOWEL[q.p]];
+
+      const ss = (a?.soft ? 0.5 : 0) + (n && !n.v && n.soft ? 0.5 : 0);
+      if (ss && !'iIeE'.includes(q.p)) F[1] += (2000 - F[1]) * 0.24 * ss, F[0] -= 45 * ss;
+      seg.push({
+        d: q.st ? (fin ? 172 : 132) : 'AI'.includes(q.p) ? 78 : 62,
+        F,
+        av: q.st ? 1 : 0.78,
+        ah: 0.02,
+        q,
+        i,
+        vow: 1,
+      });
+      return;
+    }
+    const c = C[q.p], F = [...c.F], lg = q.long ? 1.6 : 1;
+    if (q.soft && !c.soft) F[1] = q.p === 'л' ? 1950 : 2050, F[0] = Math.min(F[0], 290), F[2] = 2750;
+    if (!q.soft && 'кгх'.includes(q.p) && n?.v) F[1] = Math.max(q.p === 'х' ? 1050 : 1150, VOWEL[n.p][1] * 1.08);
+    const N = c.n?.map(([f, w, v]) => [
+      q.soft && !c.soft ? f < 2400 ? f * 1.55 : f * 1.04 : 'кгх'.includes(q.p) && n?.v ? F[1] * 1.12 : f,
+      w,
+      v,
+    ]);
+    if (c.k === 'stop' || c.k === 'aff') {
+      seg.push({ d: c.d * lg, F, av: c.v ? 0.12 : 0, bar: c.v, ah: 0, q, shut: 1 });
+
+      const b = c.b + (q.soft && 'тд'.includes(q.p) ? 26 : 0);
+      seg.push({ d: b, F, av: c.v ? 0.3 : 0, ah: 0, n: N, q, burst: c.k === 'stop' });
+      if (!c.v && c.k === 'stop' && n?.v) seg.push({ d: 14, F: VOWEL[n.p], av: 0.15, ah: 0.35, q });
+    } else if (c.k === 'hiss') seg.push({ d: c.d * lg, F, av: c.v || 0, ah: 0, n: N, q });
+    else if (c.k === 'nas') seg.push({ d: c.d * lg, F, av: 0.62, ah: 0, nas: 1, q });
+    else if (c.k === 'trill') {
+      const m = !a || a.p === ' ' || a.p === '|' || q.long ? 3 : 2;
+      for (let j = 0; j < m; j++) seg.push({ d: 15, F, av: 0.18, ah: 0, q }, { d: 17, F, av: 0.72, ah: 0.02, q });
+    } else seg.push({ d: c.d * lg, F, av: c.k === 'gl' ? 0.66 : 0.6, ah: 0, q });
+  });
+  let ms = 30;
+  for (const s of seg) {
+    s.d *= s.burst ? 1 : sp;
+    s.t = ms;
+    ms += s.d;
+  }
+  ms += 60;
+  const frames = Math.ceil(ms / 5), len = frames * FRAME;
+
+  const F = [0, 1, 2].map(() => new Float32Array(frames)), AV = new Float32Array(frames), AH = new Float32Array(frames);
+  const NS = new Float32Array(frames),
+    NF = [0, 1].map(() => [new Float32Array(frames), new Float32Array(frames), new Float32Array(frames)]);
+  const F0 = new Float32Array(frames), NA = new Uint8Array(frames), BAR = new Uint8Array(frames);
+  const solid = seg.filter((s) => s.F);
+  let at = 0;
+  for (let i = 0; i < frames; i++) {
+    const t = i * 5;
+    while (at < seg.length - 1 && t >= seg[at].t + seg[at].d) at++;
+    const s = seg[at], inn = t >= s.t && t < s.t + s.d;
+    AV[i] = inn ? s.av : 0;
+    AH[i] = inn ? s.ah : 0;
+    NA[i] = inn && s.nas ? 1 : 0;
+    BAR[i] = inn && s.bar ? 1 : 0;
+    if (inn && s.n) {
+      const u = (t - s.t) / s.d;
+      NS[i] = s.burst
+        ? 1 - 0.55 * u
+        : Math.min(1, u * (s.q.p === 'ц' || s.q.p === 'ч' ? 20 : 5) + 0.25, (1 - u) * 5 + 0.25);
+      s.n.forEach((n, j) => n.forEach((v, m) => NF[j][m][i] = v));
+    }
+  }
+
+  const K = [];
+  for (const s of solid) {
+    if (s.vow) {
+      const e = Math.min(48, s.d * 0.36);
+      K.push([s.t + e, s.F], [s.t + s.d - e, s.F]);
+    } else {
+      const e = s.nas || s.shut || s.n ? 0.08 : 0.3;
+      K.push([s.t + s.d * e, s.F], [s.t + s.d * (1 - e), s.F]);
+    }
+  }
+  let j = 0;
+  for (let i = 0; i < frames; i++) {
+    const t = i * 5;
+    while (j < K.length - 1 && K[j + 1][0] <= t) j++;
+    const a = K[j],
+      b = K[Math.min(j + 1, K.length - 1)],
+      u = b[0] > a[0] ? clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : 0,
+      e = u * u * (3 - 2 * u);
+    for (let m = 0; m < 3; m++) F[m][i] = (a[1][m] + (b[1][m] - a[1][m]) * e) * k;
+  }
+
+  {
+    let from = 0;
+    for (let i = 0; i < seg.length; i++) {
+      if (seg[i].q.p !== ' ' && i < seg.length - 1) continue;
+      const t0 = seg[from].t, t1 = seg[i].t, end = seg[i].q.end || '.';
+      for (let f = Math.floor(t0 / 5); f < Math.min(frames, Math.ceil((seg[i].t + seg[i].d) / 5)); f++) {
+        const u = clamp((f * 5 - t0) / Math.max(1, t1 - t0), 0, 1);
+        F0[f] = tone * (end === '!' ? 1.24 - 0.3 * u : 1.12 - 0.24 * u);
+      }
+      for (let q = from; q < i; q++) {
+        const s = seg[q];
+        if (!s.vow || !s.q.st) continue;
+        const e = last[s.i], up = e === '?' ? 0.5 : e === '!' ? 0.26 : e === ',' ? 0.2 : 0.13;
+        const c = s.t + s.d * (e === '?' ? 0.7 : 0.35), w = 85;
+        for (let f = Math.max(0, Math.floor((c - 220) / 5)); f < Math.min(frames, (c + 260) / 5); f++) {
+          F0[f] += tone * up * Math.exp(-(((f * 5 - c) / w) ** 2));
+        }
+      }
+      from = i + 1;
+    }
+    for (let f = 1; f < frames; f++) if (!F0[f]) F0[f] = F0[f - 1];
+    for (let f = frames - 2; f >= 0; f--) if (!F0[f]) F0[f] = F0[f + 1];
+  }
+
+  const soft = (A, up, dn) => {
+    let y = 0;
+    for (let i = 0; i < frames; i++) A[i] = y += (A[i] - y) * (A[i] > y ? up : dn);
+  };
+  soft(AV, 0.55, 0.6);
+  soft(AH, 0.6, 0.5);
+
+  const out = new Float32Array(len), R = [0, 1, 2, 3, 4].map(reson), B = [band(), band()];
+  R[3].set(3450 * k, 200);
+  R[4].set(4500 * k, 260);
+  let seed = 7, ph = 0, period = 1, shim = 1, tilt = 0, prev = 0, tick = 0;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 1073741823.5 - 1;
+  const hush = tone > 150 ? 0.5 : 0.62;
+  for (let i = 0; i < frames; i++) {
+    const i1 = Math.min(frames - 1, i + 1), low = AV[i] < 0.25;
+
+    R[0].set(F[0][i], NA[i] ? 60 : low ? 90 : 75);
+    R[1].set(F[1][i], NA[i] ? 330 : BAR[i] ? 900 : 95);
+    R[2].set(F[2][i], NA[i] ? 380 : BAR[i] ? 1200 : 140);
+    for (let m = 0; m < 2; m++) if (NF[m][0][i]) B[m].set(NF[m][0][i] * (1 + (k - 1) * 0.5), NF[m][1][i]);
+    for (let s = 0; s < FRAME; s++) {
+      const u = s / FRAME,
+        av = AV[i] + (AV[i1] - AV[i]) * u,
+        ah = AH[i] + (AH[i1] - AH[i]) * u,
+        ns = NS[i] + ((NF[0][0][i1] ? NS[i1] : 0) - NS[i]) * u;
+      ph += period;
+      if (ph >= 1) {
+        ph -= 1;
+        tick++;
+        const t = (i + u) * 0.005;
+        const f = (F0[i] + (F0[i1] - F0[i]) * u) * (1 + rnd() * (0.006 + rasp * 0.02)) *
+          (1 + Math.sin(t * 34) * shake * 0.6 + Math.sin(t * 29) * 0.006);
+        period = f / RATE;
+        shim = 1 + rnd() * (0.04 + rasp * 0.12) - (tick % 2 ? rasp * 0.24 : 0);
+      }
+
+      const g = ph < hush ? (ph / hush) ** 2 * (3 - 3 * (ph / hush)) * 1.9 : 0, noise = rnd();
+      const src = g * shim * av + noise * (ah * 0.5 + av * (0.012 + rasp * 0.05) * (ph < hush ? 1 : 0.3));
+      const d = src - prev;
+      prev = src;
+      tilt += (d - tilt) * 0.9;
+      let y = tilt * 5;
+      for (const r of R) y = r.run(y);
+      let z = 0;
+      if (ns > 0.004) { for (let m = 0; m < 2; m++) if (NF[m][0][i]) z += B[m].run(noise) * NF[m][2][i] * ns; }
+      out[i * FRAME + s] = y + z * 0.62;
+    }
+  }
+
+  let top = 0;
+  for (let i = 0; i < len; i++) out[i] = Math.tanh(out[i] * 0.55), top = Math.max(top, Math.abs(out[i]));
+  for (let i = 0; i < len; i++) out[i] *= 0.9 / (top || 1);
+  return out;
+}
+
+return { RATE: RATE, speak: speak };})();
 $m["src/audio/sound.js"] = (() => {const { S: S } = $m["src/core/seasons.js"];
+const { RATE: RATE, speak: speak } = $m["src/audio/voicebox.js"];
 
 
 const ZOO = {
@@ -48391,6 +48969,7 @@ function makeAudio(carPos) {
     return p;
   };
   let top, song;
+  const said = new Map();
   const vol = { fx: 1, mus: 1 };
   const lorry = [];
   let white,
@@ -48982,90 +49561,23 @@ function makeAudio(carPos) {
       }
     },
 
-    mumble(at, [tone, throat, rasp, shake], words, rate = 1) {
+    mumble(at, how, words, rate = 1) {
       if (!on) return;
-      const P = pan(at.x, (at.y || 0) + 1.5, at.z, 4), end = words.length;
-      const src = c.createOscillator(), breath = c.createBufferSource(), body = c.createGain(), air = c.createGain();
-      const rough = c.createOscillator(), roughG = c.createGain(), mix = c.createGain();
-      let t = c.currentTime + 0.05;
-      const t0 = t;
-      src.type = 'sawtooth';
-      breath.buffer = white;
-      breath.loop = true;
-      rough.type = 'square';
-      rough.frequency.value = tone * 0.5;
-      roughG.gain.value = tone * 0.16 * rasp;
-      rough.connect(roughG).connect(src.frequency);
-      body.gain.value = air.gain.value = 0;
-      const F = [[7, 1], [9, 0.55], [10, 0.22]].map(([q, k]) => {
-        const f = c.createBiquadFilter(), g = c.createGain();
-        f.type = 'bandpass';
-        f.Q.value = q;
-        g.gain.value = k * 2.2;
-        body.connect(f).connect(g).connect(mix);
-        return f;
-      });
-      const hiss = c.createBiquadFilter();
-      hiss.type = 'bandpass';
-      hiss.Q.value = 1.4;
-      breath.connect(air).connect(hiss).connect(mix);
-      src.connect(body);
-      mix.connect(P);
-      const VOW = {
-        а: [720, 1240, 2500],
-        я: [650, 1500, 2550],
-        о: [480, 850, 2400],
-        ё: [470, 1100, 2400],
-        у: [310, 680, 2300],
-        ю: [320, 1100, 2300],
-        э: [530, 1750, 2550],
-        е: [440, 2000, 2650],
-        и: [290, 2200, 2950],
-        ы: [330, 1550, 2400],
-      };
-      const HISS = {
-        с: 5600,
-        з: 5200,
-        ц: 5200,
-        ш: 2900,
-        ж: 2600,
-        щ: 3600,
-        ч: 3400,
-        ф: 1800,
-        х: 1300,
-        к: 1500,
-        т: 3600,
-        п: 900,
-      };
-      for (let i = 0; i < end; i++) {
-        const l = words[i].toLowerCase(), v = VOW[l], f0 = tone * (1.12 - 0.26 * (i / end));
-        if (v) {
-          const d = (0.085 + Math.random() * 0.05) / rate, w = 1 + Math.sin(t * 34) * shake;
-          v.forEach((h, k) => F[k].frequency.setTargetAtTime(h * throat, t, 0.018));
-          src.frequency.setTargetAtTime(f0 * w * (0.95 + Math.random() * 0.12), t, 0.02);
-          body.gain.setTargetAtTime(0.85, t, 0.012);
-          air.gain.setTargetAtTime(0.03 + rasp * 0.1, t, 0.01);
-          hiss.frequency.setTargetAtTime(1500 * throat, t, 0.01);
-          t += d;
-        } else if (/[а-я]/.test(l) && !'ьъ'.includes(l)) {
-          const h = HISS[l], d = (h ? 0.055 : 0.045) / rate;
-          body.gain.setTargetAtTime(h ? 0.02 : 0.3, t, 0.008);
-          air.gain.setTargetAtTime(h ? 0.32 : 0.03, t, 0.006);
-          if (h) hiss.frequency.setTargetAtTime(h * throat, t, 0.004);
-          else F[0].frequency.setTargetAtTime(280 * throat, t, 0.01);
-          t += d;
-        } else {
-          body.gain.setTargetAtTime(0, t, 0.015);
-          air.gain.setTargetAtTime(0, t, 0.015);
-          t += (l === ' ' ? 0.05 : 0.16) / rate;
-        }
+      const key = words + how + rate;
+      let b = said.get(key);
+      if (!b) {
+        const w = speak(words, how, rate);
+        if (!w.length) return;
+        b = c.createBuffer(1, w.length, RATE);
+        b.getChannelData(0).set(w);
+        said.set(key, b);
+        if (said.size > 24) said.delete(said.keys().next().value);
       }
-      body.gain.setTargetAtTime(0, t, 0.02);
-      air.gain.setTargetAtTime(0, t, 0.02);
-      for (const o of [src, rough, breath]) {
-        o.start(t0);
-        o.stop(t + 0.2);
-      }
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = b;
+      g.gain.value = 1.5;
+      s.connect(g).connect(pan(at.x, (at.y || 0) + 1.5, at.z, 4));
+      s.start();
     },
 
     dread(v) {
@@ -59364,7 +59876,7 @@ const shape = leaf('car', (t) => {
   }
 
 
-  const cut = (q) => (q ? (BASE ? compact(coarse(weld(q), BASE)) : weld(q)) : q);
+  const cut = (q) => (q ? (BASE ? compact(coarse(weld(q), BASE, true)) : weld(q)) : q);
   for (const k of ['paint', 'glass', 'whole', 'lights', 'detail', 'inside', 'wheel', 'steer']) g[k] = cut(g[k]);
   for (const q of g.panes) q.geo = cut(q.geo);
 
@@ -61051,6 +61563,7 @@ async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, lite, w
   }
 
 
+
   const army = '#687049',
     LAW = [
       ['uaz', 'uaz', '#f1f5fb'],
@@ -61059,7 +61572,7 @@ async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, lite, w
       ['quiet', 'sedan', '#08090b'],
       ['army', 'buhv', army],
       ['tigr', 'tigr', army],
-      ...(lite ? [] : [['uaz', 'uaz', '#f1f5fb']]),
+      ['uaz', 'uaz', '#f1f5fb'],
     ];
   LAW.forEach(([kit, type, color], i) =>
     list.push({ x: 5000, z: 5030 + i * 9, a: 0, y: 0, type, color, tag: 'patrol', kit, dirt: 0.15, snow: 0.35 })
@@ -72550,6 +73063,10 @@ const menu = makeMenu({
       return tunes.on;
     },
     set: music,
+  },
+  speech: {
+    name: () => talk.voiceName(),
+    test: () => talk.voice('Здарова, братан! Слышно меня?', 'me', p),
   },
   mic: {
     can: () => voice && !!navigator.mediaDevices?.getUserMedia,
