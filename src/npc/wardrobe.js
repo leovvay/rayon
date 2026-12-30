@@ -33,7 +33,7 @@ export async function prepareWardrobe(all, lite, progress, cam, where) {
         merge([rod([0, 0, 0], [0, 0, 0.055], 0.0036, '#e8e4da'), rod([0, 0, 0.055], [0, 0, 0.066], 0.0038, '#d8571c')]),
     },
     thingM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
-  const summer = (f) => (S.k === 'summer' || !!f.stand?.y) && !f.o.own;
+  const summer = (f) => f.o.always ? f.o.always === 'light' : (S.k === 'summer' || !!f.stand?.y) && !f.o.own;
   const suit = (f, prepare = false, ready = null) => {
     if (f.o.look && !f.ready) {
       f.gone = true; // оденем позже, по одному, чтобы вход не тормозил

@@ -849,6 +849,7 @@ export async function makeLife(
       rad: f.stand?.y ? 2.7 : f.sit ? 1.7 : 1.9,
       label: () =>
         (life.crew?.canRob(f) ? 'ограбить' : {
+          party: 'к компании',
           alk: 'к алкашу',
           nar: 'к типу в капюшоне',
           gop: 'к пацанам',
@@ -862,7 +863,7 @@ export async function makeLife(
           cop: 'к патрульному',
           tih: 'к мужику в маске',
           medic: 'подлечиться',
-        })[kindOf(f)] || 'поговорить',
+        })[f.o.party ? 'party' : kindOf(f)] || 'поговорить',
       test: () => !!api.talk && !f.gone && !f.down && !f.mood && f.g.visible && (!f.task || !!f.o.med),
       act: () => (life.crew?.canRob(f)
         ? life.crew.rob(f)
@@ -1216,6 +1217,7 @@ export async function makeLife(
     if (how === 'boom' ? v > 3.2 : how === 'car' ? v > 7.5 : f.hits % 4 === 0) kill(f);
     f.c[0] = 1e6;
     f.c[2] = 0;
+    if (fresh && f.o.party) life.party?.(f);
     if (fresh && f.o.kind === 'gop') {
       for (const e of folk) {
         if (e !== f && e.o.kind === 'gop' && Math.hypot(e.g.position.x - p.x, e.g.position.z - p.z) < 14) {
