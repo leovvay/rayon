@@ -67,7 +67,7 @@ export function loadCfg(touch) {
 }
 
 export function makeMenu(
-  { box, touch, apply, close, audio, music, sound, mic, boss, net, keysHelp, quality, style, pad },
+  { box, touch, apply, close, audio, music, sound, speech, mic, boss, net, keysHelp, quality, style, pad },
 ) {
   const el = (t, c, s) => {
       const o = document.createElement(t);
@@ -218,6 +218,17 @@ export function makeMenu(
         yes('музыка', music.on, (v) => music.set(!!v)),
         slide('громкость музыки', V('mus', 70), 0, 100, 5, (v) => vol('mus', v), '%'),
       );
+      if (audio.on) {
+        const w = speech.name();
+        body.append(
+          Object.assign(el('button', 'wide', 'проверить голос персонажей'), { type: 'button', onclick: speech.test }),
+          el(
+            'p',
+            'note',
+            w ? `Говорит голос устройства: ${w}.` : 'Русского голоса на устройстве нет, говорит голос игры.',
+          ),
+        );
+      }
       if (mic.can()) {
         body.append(
           S('голоса пацанов', 'vox', 5, '%'),
