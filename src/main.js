@@ -3034,6 +3034,10 @@ const menu = makeMenu({
     },
     set: music,
   },
+  speech: {
+    name: () => talk.voiceName(),
+    test: () => talk.voice('Здарова, братан! Слышно меня?', 'me', p),
+  },
   mic: {
     can: () => voice && !!navigator.mediaDevices?.getUserMedia,
     get on() {
