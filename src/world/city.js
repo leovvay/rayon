@@ -11,8 +11,9 @@ import { N } from './daytime.js';
 import { S } from '../core/seasons.js';
 import { makeRoadway } from './roadway.js';
 import { onPlan, parkPlan } from './parking.js';
-import { inside } from './collision.js';
+import { distSeg, inside } from './collision.js';
 import { findArches, underArch } from './arches.js';
+import { buildReeds, canalRuns, shoreLines } from './shore.js';
 import { buildSigns, CAFE, markHuts, shopSpots } from './city-shops.js';
 
 // Большая карта вокруг двора: дома, улицы, вода, зелень. Двор внутри квадрата ±300 построен отдельно и подробно.
@@ -291,7 +292,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
     return i < 0 || j < 0 || i >= gw || j >= gh ? 0 : m[(j * gw + i) * 4 + ch];
   };
 
-  // ── земля, дороги, вода одним материалом. k: 0 земля, 1 бордюр, 2 дорожка, 3 стоянка, 4 асфальт, 5 площадка, 6 вода, 7 песок ──
+  // ── земля, дороги, вода одним материалом. k: 0 земля, 1 бордюр, 2 дорожка, 3 стоянка, 4 асфальт, 5 площадка, 6 вода, 7 песок, 8 зебра, 9 берег ──
   const cells = new Map(),
     cell = (x, z) => {
       const k = Math.floor((x - AREA.x0) / CELL) * 100 + Math.floor((z - AREA.z0) / CELL);
@@ -597,7 +598,9 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   for (const p of A.pitch) poly(5, p);
   for (const p of A.yard) poly(7, p);
   for (const p of A.water) poly(6, p, relief.level(p));
-  for (const p of canal) ribbon(6, p, 6.5, relief.level(p));
+  for (const q of canalRuns(A.water, canal)) ribbon(6, q.p, 8.2, q.y);
+  const shore = shoreLines(A.water, canal);
+  for (const q of shore) ribbon(9, q.p, 6, q.level);
   // ближайшая точка на дорогах класса не ниже top
   const beside = (x, z, top) => {
     let e = null;
@@ -664,8 +667,14 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       }
     }
   }
-  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6];
-  const flow = { value: 0 }, gm = new THREE.MeshStandardMaterial({ roughness: 1 });
+  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6, 1.3];
+  const flow = { value: 0 },
+    zenith = { value: new THREE.Vector3(1, 1, 1) },
+    gm = new THREE.MeshStandardMaterial({ roughness: 1 });
+  S.on((q) => { // во сколько раз небо над головой темнее и синее, чем у горизонта
+    const a = new THREE.Color(q.top), b = new THREE.Color(q.fog);
+    zenith.value.set(a.r / b.r, a.g / b.g, a.b / b.b);
+  });
   gm.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       tN: { value: T.noise },
@@ -676,6 +685,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       tD: { value: T.wear },
       tP: { value: T.paver },
       uT: flow,
+      uZen: zenith,
       uWin: S.win,
       uGreen: S.green,
       uTint: S.tint,
@@ -691,7 +701,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         '#include <fog_vertex>\nvK = aK; vQ = aQ; vP = position; vE = eAt(position.xz); gl_Position.z -= position.y * 6e-5 * gl_Position.w;',
       );
     s.fragmentShader =
-      'varying float vK, vE; varying vec4 vQ; varying vec3 vP; uniform sampler2D tN, tS, tG, tL, tAs, tD, tP; uniform float uWin, uGreen, uFall, uT; uniform vec3 uTint; float gR;\n' +
+      'varying float vK, vE; varying vec4 vQ; varying vec3 vP; uniform sampler2D tN, tS, tG, tL, tAs, tD, tP; uniform float uWin, uGreen, uFall, uT; uniform vec3 uTint, uZen; float gR, gW = 0., gRip = 0.;\n' +
       s.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -732,17 +742,35 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
           c = mix(c * (1. - .35 * oil * (1. - uWin)), vec3(.36), ln * mix(.75, .15, uWin) * smoothstep(.3, .56, n2 * .7 + n1 * .3 + .08)); }
         else if (vQ.w > .5) { float NL = floor(vQ.w + .1), W = vQ.z * 2., lw2 = W / NL, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, NL - .5), cen = NL > 3.5 && vQ.w - NL < .1 ? step(abs(id - floor(NL * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
       else if (k == 5.) { float bald = smoothstep(.40, .62, n0 * .35 + n1 * .4 + n2 * .25); c = mix(land * vec3(.94, .98, .86), mix(vec3(.23, .185, .125), vec3(.29, .245, .18), n2) * mix(.8, 1.1, n1), bald * .85 * (1. - uWin)); }
-else if (k == 6.) { // вода: рябь, муть, тина и мокрая полоса у берега. Насыпь через воду остаётся землёй
-        float dp = vE - vQ.w, rip = texture2D(tN, w * .13 + vec2(.0, .1)).b, alg = smoothstep(.6, .72, n0 * .5 + n1 * .5) * uGreen;
-        vec3 wt = mix(vec3(.030, .046, .048) * mix(.8, 1.25, rip), vec3(.045, .058, .030) * mix(.7, 1.2, n3), alg * .7);
-        wt = mix(wt, vec3(.10, .085, .055) * mix(.7, 1.1, n2), smoothstep(.02, .16, dp + (n2 - .5) * .1));
-        c = mix(mix(wt, snow * .92, uWin * .92), land, step(.35, dp)); gR = mix(mix(.07 + rip * .06 + alg * .3, .8, uWin), .95, step(.35, dp)); }
+else if (k == 6. || k == 9.) { // вода: глубина, муть у берега, тина и мокрая полоса. Насыпь через воду остаётся землёй
+        float dp = vE - vQ.w, wob = (n1 - .5) * 2.4 + (n2 - .5) * 1.5 + (n3 - .5) * .5, sh = 6.; // sh: сколько метров от кромки
+        if (k == 9.) sh = mix(vQ.x + wob, 6., smoothstep(1.6, 3., vQ.x)) - smoothstep(-1.8, -3., vQ.x);
+        else if (vQ.z > 0.) sh = (vQ.z - .9 - abs(vQ.x)) * 1.6 + wob * .4;
+        sh = min(sh, (.35 + (n2 - .5) * .24 - dp) * 9.);
+        float alg = smoothstep(.6, .72, n0 * .5 + n1 * .5) * uGreen, wet = smoothstep(-.03, .05, sh);
+        vec3 wt = mix(vec3(.012, .021, .020) * mix(.8, 1.2, n1), vec3(.036, .050, .018) * mix(.7, 1.2, n3), alg * .6);
+        wt = mix(mix(vec3(.105, .088, .056) * mix(.75, 1.15, n2), vec3(.034, .036, .022), smoothstep(0., .8, sh)), wt, smoothstep(.5, 2.4, sh));
+        vec3 mud = mix(vec3(.085, .066, .044), vec3(.15, .125, .09), smoothstep(-.1, -.9, sh)) * mix(.75, 1.15, n3);
+        vec3 bank = mix(land, mix(mud, snow * .8, uWin * .85), smoothstep(-1.15, -.45, sh + (n3 - .5) * .5));
+        c = mix(bank, mix(wt, snow * .92, uWin * .92), wet); gW = wet * (1. - uWin); gR = mix(mix(.95, .6, smoothstep(-.6, -.05, sh)), mix(.1 + alg * .3, .8, uWin), wet); }
       diffuseColor.rgb = c;`,
       ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;').replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-      if (floor(vK + .5) == 6. && vE - vQ.w < .35 && uWin < .5) { vec2 q = vP.xz, a = texture2D(tN, q * .09 + uT * vec2(.013, .008)).rg - .5, b = texture2D(tN, q.yx * .27 - uT * vec2(.011, .021)).gb - .5;
-        normal = normalize(normal + (viewMatrix * vec4(a.x * .16 + b.x * .10, 0., a.y * .16 + b.y * .10, 0.)).xyz); }`,
+      if (gW > .01) { vec2 q = vP.xz; float far = 1. / (1. + length(vViewPosition) * .012);
+        vec2 a = texture2D(tN, q * .21 + uT * vec2(.021, .013)).rg - .5, b = texture2D(tN, ro * q * .57 - uT * vec2(.017, .033)).gb - .5, e = texture2D(tN, ro * ro * q * 1.83 + uT * vec2(-.05, .06)).ba - .5;
+        vec2 g = (a * .10 + b * .09 + e * .05) * far * mix(.35, 1.2, smoothstep(.35, .65, texture2D(tN, q * .013 + uT * .002).r)); // полосы ветра
+        gRip = (a.x + b.y * .8 + e.x * .5) * .11;
+        normal = normalize(mix(normal, normalize((viewMatrix * vec4(g.x, 1., g.y, 0.)).xyz), gW)); }`,
+      ).replace(
+        '#include <opaque_fragment>',
+        `if (gW > .01) { // отражение: тёмный берег с деревьями у горизонта, выше небо
+        vec3 V = normalize(vViewPosition), R = inverseTransformDirection(reflect(-V, normal), viewMatrix); float el = abs(R.y), az = atan(R.x, R.z);
+        float th = .05 + .10 * textureLod(tN, vec2(az * .9, .37), 2.).r + .05 * textureLod(tN, vec2(az * 3.1, .71), 2.).g, F = .03 + .97 * pow(1. - clamp(dot(normal, V), 0., 1.), 4.);
+        vec3 air = mix(fogColor, fogColor * uZen, smoothstep(.02, .55, el)), wood = fogColor * mix(vec3(.13, .12, .10), vec3(.050, .078, .030), uGreen);
+        vec3 re = mix(air, mix(wood, fogColor, .07), smoothstep(th + .07, th - .09, el + gRip));
+        outgoingLight = mix(outgoingLight, outgoingLight - reflectedLight.indirectSpecular + mix(-reflectedLight.indirectDiffuse * .4, re, F), gW); }
+      #include <opaque_fragment>`,
       );
   };
 
@@ -1163,6 +1191,27 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
       ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gLit;');
   };
+  const reeds = (() => { // камыш не лезет на дороги и дорожки
+    const near = new Map(), key = (x, z) => Math.floor(x / 20) + ',' + Math.floor(z / 20);
+    for (const q of roads) {
+      for (let i = 1; i < q.p.length; i++) {
+        const a = q.p[i - 1], b = q.p[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8), seen = new Set();
+        for (let k = 0; k <= n; k++) {
+          const x = a[0] + ((b[0] - a[0]) * k) / n, z = a[1] + ((b[1] - a[1]) * k) / n;
+          for (const [u, v] of [[-8, -8], [8, -8], [-8, 8], [8, 8]]) {
+            const c = key(x + u, z + v);
+            if (!seen.has(c)) (near.get(c) || near.set(c, []).get(c)).push([a, b, q.w / 2 + 0.9]);
+            seen.add(c);
+          }
+        }
+      }
+    }
+    return buildReeds(
+      scene,
+      shore,
+      (x, z) => (near.get(key(x, z)) || []).some((s) => distSeg(x, z, s[0], s[1]) < s[2]),
+    );
+  })();
   // ── сборка кусками ──
   const shaded = Q.advanced && !Q.weak; // тени ходят за игроком: render/roaming-shade.js
   const parts = [];
@@ -1629,13 +1678,15 @@ else if (k == 6.) { // вода: рябь, муть, тина и мокрая п
         return true;
       });
     },
+    reeds,
     wet: (x, z) => A.water.some((p) => inside(x, z, p)),
     clamp(p) {
       p.x = clamp(p.x, AREA.x0 + 40, AREA.x1 - 40);
       p.z = clamp(p.z, AREA.z0 + 40, AREA.z1 - 40);
     },
-    update(p, cam, fog) {
+    update(p, cam, fog, eye) {
       flow.value = (performance.now() / 1000) % 3600;
+      reeds.update(eye, flow.value);
       solid(p.x, p.z);
       extra.update(p);
       signs?.update();
