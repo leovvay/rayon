@@ -323,6 +323,30 @@ export function farRelief(C, sat, yard, HALF) {
     }
   }
   carve(now, wall);
+  // где дорога у самого дома всё равно вышла ступенькой, разглаживаем пятно вокруг неё
+  const rough = new Set();
+  for (const r of C.r) {
+    if (r[0] > 2) continue;
+    const p = unpack(r, 3);
+    for (let i = 1; i < p.length; i++) {
+      const [a, b] = [p[i - 1], p[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l < 1) continue;
+      const ux = (b[0] - a[0]) / l * 2, uz = (b[1] - a[1]) / l * 2;
+      for (let s = 2; s < l; s += 4) {
+        const x = a[0] + ux * s / 2, z = a[1] + uz * s / 2;
+        if (Math.max(Math.abs(x), Math.abs(z)) < 325) continue;
+        if (Math.abs(now(x + ux, z + uz) - now(x - ux, z - uz)) < 0.8) continue; // уклон 0.2
+        each(x - 13, x + 13, z - 13, z + 13, (k, X, Z) => {
+          if (Math.hypot(X - x, Z - z) < 13 && k > W && k < W * (N - 1)) rough.add(k);
+        });
+      }
+    }
+  }
+  const L = [...rough], G = new Float32Array(L.length);
+  for (let n = 0; n < 30; n++) {
+    L.forEach((k, i) => G[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
+    L.forEach((k, i) => F[k] += (G[i] - F[k]) * 0.8);
+  }
   const O = new Uint16Array(W * N), hf = THREE.DataUtils;
   for (let k = 0; k < W * N; k++) F[k] = hf.fromHalfFloat(O[k] = hf.toHalfFloat(F[k]));
   const at = (x, z) => {

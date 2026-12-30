@@ -1575,7 +1575,23 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     r.range = (a, b) => a + (b - a) * r();
     // широкая ель у самой дорожки закрывала бы проход: там вместо неё берёза
     const pass = makeRoadway(roads.map((q) => ({ p: q.p, w: q.w + 5.6 })), []);
-    const put = (x, z, want, s = 1) => {
+    // ствол не стоит в бордюре: сдвигаем его от асфальта, а если некуда, не сажаем
+    const tight = (x, z) => {
+      for (let i = 0; i < 9; i++) {
+        const a = i * 0.785, q = i ? 1.3 : 0;
+        if (paved(x + Math.cos(a) * q, z + Math.sin(a) * q)) return true;
+      }
+      return false;
+    };
+    const put = (x0, z0, want, s = 1) => {
+      let x = x0, z = z0;
+      for (let i = 0; tight(x, z); i++) {
+        if (i === 16) return;
+        const a = (i % 8) * 0.785, q = i < 8 ? 1.4 : 2.6;
+        x = x0 + Math.cos(a) * q;
+        z = z0 + Math.sin(a) * q;
+        if (!free(x, z)) x = x0, z = z0;
+      }
       const k = want === 'spruce' && pass(x, z) ? 'birch' : want;
       const key = Math.floor(x / 60) + ',' + Math.floor(z / 60);
       if (!trunks.has(key)) trunks.set(key, { n: [], c: null });
