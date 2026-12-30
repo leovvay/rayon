@@ -3816,7 +3816,7 @@ function frame(dt) {
   if (gunBar) gunBar();
   nav.guide(t, p, !!life.ride?.car);
   if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
-  city.update(p, cam.position, scene.fog.density);
+  city.update(p, cam.position, scene.fog.density, cam);
   if (Q.advanced && !Q.weak) roamShade.update(p);
   signs.update(cam.position);
   median.update(cam.position);
