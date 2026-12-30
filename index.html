@@ -14790,7 +14790,6 @@ const G = {
     ...[-0.497, 0.497].map((x) => box(0.012, 1.18, 0.05, x, 1.7, D * 0.45, '#d9dad8')),
   ],
   porch: () => [
-    box(2, 0.05, 5.4, 0, 0.015, 2.7, '#5f5d58'),
     box(2.7, 0.1, 1.7, 0, 0.05, 0.85, '#696761'),
     box(2.9, 0.16, 1.9, 0, 2.62, 0.95, '#86847e'),
     box(2.94, 0.2, 0.04, 0, 2.62, 1.9, '#ffffff'),
@@ -14799,6 +14798,8 @@ const G = {
     box(0.24, 0.12, 0.12, 0, 2.48, 0.1, '#e9e2c8'),
     box(0.3, 0.52, 0.3, -1.62, 0.28, 2.1, '#565b58'),
   ],
+  walk: () => [box(2, 0.05, 5.4, 0, 0.015, 2.7, '#5f5d58')],
+  step: () => [box(2, 0.05, 2.9, 0, 0.015, 1.45, '#5f5d58')],
   seat: () => [
     box(0.42, 0.05, 1.5, -0.05, 0.46, 0, '#ffffff'),
     box(0.05, 0.34, 1.5, 0.18, 0.76, 0, '#ffffff'),
@@ -14924,6 +14925,8 @@ function cityDetails(scene, lite) {
       glazed: lite ? 75 : 150,
       porch: lite ? 80 : 130,
       seat: lite ? 80 : 130,
+      walk: lite ? 80 : 130,
+      step: lite ? 80 : 130,
       sign: lite ? 80 : 130,
     },
     FAR = lite ? 110 : 190,
@@ -17984,7 +17987,7 @@ function buildCity({ scene, D, T, world, trees, lite }) {
       const h = (w / 2) * k,
         g = Y ? H[i] : ln,
         E = [[p[0] - nx * h, p[1] - nz * h, -w / 2, s, w / 2, g], [p[0] + nx * h, p[1] + nz * h, w / 2, s, w / 2, g]];
-      if (dip && (i ? i === end && dip[1] : dip[0])) E[0][6] = E[1][6] = 0.07;
+      if (dip && (i ? i === end && dip[1] : dip[0])) E[0][6] = E[1][6] = 0.16;
       if (L && (out(E[0], kind) || out(L[0], kind))) {
         const inn = [...E, ...L].filter((v) => Math.max(Math.abs(v[0]), Math.abs(v[1])) < 300).length;
 
@@ -18114,6 +18117,24 @@ function buildCity({ scene, D, T, world, trees, lite }) {
   }
   const asphalt = makeRoadway(roads.filter((q) => q.c < 3), []);
   const paved = makeRoadway(roads.filter((q) => q.c < 3), A.lot);
+
+  for (const p of A.lot) {
+    const R = ring(p), n = R.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = R[i], b = R[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l < 0.4) continue;
+      const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, m = Math.ceil(l / 0.7);
+      const at = (s, o) => [a[0] + ux * s + uz * o, a[1] + uz * s - ux * o];
+      let from = null;
+      for (let k = 0; k <= m; k++) {
+        const free = k < m && !paved(...at((l * (k + 0.5)) / m, 0.5));
+        if (free && from === null) from = k;
+        if (free || from === null) continue;
+        ribbon(1, [at(from ? (l * from) / m : -0.3, 0.16), at(k === m ? l + 0.3 : (l * k) / m, 0.16)], 0.36);
+        from = null;
+      }
+    }
+  }
   for (const p of A.lot) {
     const plan = parkPlan(p, asphalt);
     poly(3, p, plan ? plan.code : 0, plan);
@@ -18378,6 +18399,14 @@ else if (k == 6. || k == 9.) {
         paved(sx + nz * u + nx * v, sz - nx * u + nz * v)
       );
       if (seat) extra.add('seat', sx, 0, sz, nx, nz, 1, paint);
+
+      const slab = (d) =>
+        ![2, 2.9, 4, 5.3].some((v) =>
+          v <= d && ([-0.9, 0.9].some((u) => paved(x + nz * u + nx * v, z - nx * u + nz * v)) ||
+            Math.abs(relief.at(x + nx * v, z + nz * v) - relief.at(x, z)) > 0.1)
+        );
+      if (slab(5.3)) extra.add('walk', x, 0, z, nx, nz, 1, paint);
+      else if (slab(2.9)) extra.add('step', x, 0, z, nx, nz, 1, paint);
       doors.push([x, z, nx, nz, 0, h, seat]);
     }
   };
