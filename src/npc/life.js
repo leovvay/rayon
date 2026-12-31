@@ -1573,6 +1573,15 @@ export async function makeLife(
       lift.on || shops.inside(x, z, y) || (flat && flat.inside(x, z, y)) ||
       flat2?.inside(x, z, y) || world.insideStairs(x, z, y),
     // F: сесть в ближнюю машину или выйти
+    // сразу за руль, без подхода к двери: приехал на машине из соседнего участка города
+    wheel(o) {
+      o.open = true;
+      autos.enter(o);
+      life.ride = o;
+      life.seat = 0;
+      api.p.copy(o.pos);
+      api.look(o.a + Math.PI);
+    },
     getIn() {
       if (life.load || api.talk?.on || life.locked) return;
       if (life.ride) {
