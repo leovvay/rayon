@@ -2,10 +2,10 @@
 // Режет сетки gameplay/carve.js. Здесь решаем, что, где и насколько ломается, и что видно в проломе.
 import * as THREE from 'three';
 import { distSeg, inside } from '../world/collision.js';
-import { LOOK } from '../core/config.js';
+import { EXTRA, LOOK } from '../core/config.js';
 import { relief } from '../world/terrain.js';
 import { box, merge, rng } from '../core/utils.js';
-import { makeCarver, makeHole, within } from './carve.js';
+import { halve, makeCarver, makeHole, within } from './carve.js';
 
 const HEAL = 260, // чинится, когда прошло столько секунд
   FAR = 170, // и до всех следов столько метров
@@ -20,12 +20,24 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   nearest = (L, R) => L.reduce((b, q, i) => Math.abs(q - R) < Math.abs(L[b] - R) ? i : b, 0);
 
 // a: метры вдоль стены, y: высота. Пуля и взгляд проходят сквозь дыру
-export const holed = (s, a, y) => s.holes.some((h) => within(h, a - h.s, y - h.c[1], 0.94));
+export const holed = (s, a, y) =>
+  s.holes.some((h) => h.all ? a > h.all[0] && a < h.all[1] : within(h, a - h.s, y - h.c[1], 0.94));
 
 const PAPER = ['#b9a27c', '#8fa08a', '#a9b0b4', '#b58f7a', '#9c8f6d', '#a8b7c2', '#c2b48f', '#93807a'],
   RUG = ['#6e1f1c', '#7a2d22', '#3d2b45', '#5c1a24'],
   SOFA = ['#5a4636', '#4c5a4a', '#6b3b34', '#3f4a5c'],
   GRAY = ['#8f8a82', '#9a958c', '#7d7972', '#a39d92', '#85807a'];
+
+// что из построенного может разлететься на детали. deep: заодно и сетки внутри групп (потом в группах уже машины и люди)
+export function markJunk(scene, deep = false) {
+  const one = (o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material)) return;
+    if (o.userData.wreck || o.userData.live || !o.material.isMeshStandardMaterial) return;
+    o.userData.junk = true;
+  };
+  if (deep) scene.traverse(one);
+  else scene.children.forEach(one);
+}
 
 export function makeWreck(
   { scene, world, G, city, D, facades, visibility, loose, boom, fx, audio, life, lite, home, api },
@@ -118,6 +130,7 @@ export function makeWreck(
       })
     );
     for (const b of D.buildings) {
+      if (['garages', 'service', 'warehouse', 'roof'].includes(b.kind) || b.id === EXTRA.garageId) continue; // разлетаются на детали
       if (b.id === home.id || Math.hypot(b.p[0][0], b.p[0][1]) > 420) continue;
       const big = b.kind === 'apartments' || b.kind === 'dormitory' || b.levels > 2;
       add(b.p, {
@@ -649,6 +662,114 @@ export function makeWreck(
     return true;
   }
 
+  // ── всё остальное: гаражи, заборы, площадки, киоски, остановки ──
+  const bare = []; // стены, крыши и столбы, которых больше нет
+  // заборы и гаражи склеены в одну сетку с домами: у самих домов ничего не берём, их режет hole
+  const inHouse = (x, z, junk = true) =>
+    near(x, z, junk ? 0 : 1.6).some((h) => {
+      if (h.down) return false;
+      const e = edge(h, x, z), i = inside(x, z, h.ring);
+      return junk ? i && e > 0.45 : i || e < 1.6;
+    });
+  function sweep(x, y, z, r, { mine = true, quiet = false } = {}) {
+    [x, z, r] = [round(x), round(z), round(r)];
+    const c = V(x, y, z), L = carver.shatter(c, r, inHouse, H0).sort((a, b) => b.tris.length - a.tris.length);
+    let n = L.length;
+    city.extra.every(x, z, r * 0.85, (F, q) => { // городская мелочь лежит карточками
+      if (Math.abs(F[q + 2] - y) > 3 || inHouse(F[q + 1], F[q + 3])) return;
+      n++;
+      off(F, q);
+      if (!quiet) {
+        fx.burst(V(F[q + 1], y + 0.5, F[q + 3]), 14, {
+          color: '#77736b',
+          spread: [0.5, 0.4, 0.5],
+          vel: [0, 2, 0],
+          kick: 2.4,
+          size: 0.07,
+        });
+      }
+    });
+    if (!n) return 0;
+    const size = (e) => Math.hypot(...[0, 1, 2].map((k) => e.max[k] - e.min[k]));
+    const hit = (px, pz, m) =>
+      L.some((e) => px > e.min[0] - m && px < e.max[0] + m && pz > e.min[2] - m && pz < e.max[2] + m);
+    for (const i of world.wallsAlong(x - r, z - r, x + r, z + r).slice()) {
+      const s = world.segs[i];
+      if (
+        !s || s.car || s.moving || s.room || s.y0 > y + 5 || owner(s) || inHouse((s.ax + s.bx) / 2, (s.az + s.bz) / 2)
+      ) continue;
+      const l = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1,
+        ux = (s.bx - s.ax) / l,
+        uz = (s.bz - s.az) / l,
+        t = (x - s.ax) * ux + (z - s.az) * uz,
+        d = Math.hypot(x - s.ax - ux * t, z - s.az - uz * t);
+      if (d > r) continue;
+      const w = Math.sqrt(r * r - d * d), a0 = Math.max(0, t - w), a1 = Math.min(l, t + w);
+      if (a1 <= a0 || !hit(s.ax + ux * (a0 + a1) / 2, s.az + uz * (a0 + a1) / 2, 0.6)) continue;
+      if (a1 - a0 > l * 0.6) {
+        bare.push([s, s.y1, s.cam]);
+        s.y1 = -9;
+        s.cam = false;
+      } else {
+        bare.push([s, s.y1, s.cam]);
+        (s.gaps ||= []).push([a0, a1, -9, 99]);
+        (s.holes ||= []).push({ s: (a0 + a1) / 2, c: [0, 0, 0], R: 9, poly: [], all: [a0, a1] });
+      }
+    }
+    for (const o of world.circles.slice()) {
+      if (o.off || o.loose || o[2] > 0.4 || Math.hypot(o[0] - x, o[1] - z) > r || !hit(o[0], o[1], 0.08)) continue;
+      bare.push([o, 0, 'post']);
+      world.removeCircle(o);
+    }
+    for (const s of world.surfs) {
+      if (
+        s.at || s.y < 0.5 || s.y > y + 9 || (s.x1 - s.x0) * (s.z1 - s.z0) > 45 ||
+        !hit((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, 0.5) ||
+        inHouse((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2)
+      ) continue;
+      bare.push([s, s.y, 'roof']);
+      s.y = -9;
+    }
+    note(x, z);
+    if (!quiet) {
+      let left = lite ? 9 : 26;
+      for (const e of L.sort((a, b) => size(b) - size(a))) {
+        if (!left-- || size(e) < 0.12) break;
+        const m = carver.chip(e),
+          h = [0, 1, 2].map((k) => Math.max(0.03, (e.max[k] - e.min[k]) / 2)),
+          M = clamp(size(e) * 0.7, 0.15, 3),
+          p = m.position,
+          dx = p.x - x,
+          dz = p.z - z,
+          l = Math.hypot(dx, dz) || 1,
+          F = (2 + Math.random() * 5) * clamp(r / 2, 0.4, 1.4) * (1.2 - clamp(l / r, 0, 1) * 0.6);
+        m.castShadow = size(e) > 0.7;
+        const b = loose.add(m, { h, m: M, ttl: 40 + Math.random() * 50, mu: 0.6, e: 0.18, snd: 'thump' });
+        b.v.set((dx / l) * F + R0(1), 1.5 + Math.random() * F * 0.8, (dz / l) * F + R0(1));
+        b.w.set(R0(7), R0(7), R0(7));
+        b.sleep = false;
+        b.still = 0;
+      }
+      for (let i = 0; i < r * (lite ? 3 : 6); i++) {
+        boom.puff(
+          boom.kinds.DUST,
+          x + R0(r * 0.6),
+          y + 0.3 + Math.random(),
+          z + R0(r * 0.6),
+          R0(1.6),
+          0.8 + Math.random(),
+          R0(1.6),
+          0.4,
+          1.4 + r * 0.4,
+          1 + Math.random() * 1.4,
+        );
+      }
+      audio.hit('crash', c, 3 + r * 2);
+    }
+    if (mine) api.tell(32, x, z, 0, 1, r);
+    return n;
+  }
+
   // ── дом складывается ──
   const need = (H) => clamp(Math.round((H.area * H.lv) / 1500) + (H.lv > 2 ? 2 : 1), 1, 7);
   function collapse(H, x, z, { mine = true, quiet = false } = {}) {
@@ -871,19 +992,6 @@ export function makeWreck(
       L = rest;
     }
   }
-  function halve(T, f) {
-    const out = [[], []];
-    for (const [k, s] of [[0, 1], [1, -1]]) {
-      const Q = [];
-      for (let i = 0; i < 3; i++) {
-        const p = T[i], q = T[(i + 1) % 3], x = f(p) * s, y = f(q) * s;
-        if (x >= 0) Q.push(p);
-        if ((x >= 0) !== (y >= 0)) Q.push(p.map((c, j) => c + (q[j] - c) * (x / (x - y))));
-      }
-      for (let i = 2; i < Q.length; i++) out[k].push([Q[0], Q[i - 1], Q[i]]);
-    }
-    return out;
-  }
   function crush(H, own) { // кто был внутри или под стеной
     for (const f of life.folk) {
       const q = f.g.position;
@@ -907,6 +1015,7 @@ export function makeWreck(
     },
     hole,
     pit,
+    sweeping: sweep,
     collapse,
     owner,
     dip,
@@ -941,10 +1050,18 @@ export function makeWreck(
       const y = G.height(c.x, c.z);
       if (c.y - y < 0.9) pit(c.x, c.z, clamp(R * k * 0.19, 0.7, 2.2), { mine });
     },
+    // после взрыва, когда лавки и фонари уже сломались сами
+    sweep(c, R, k, { mine = true } = {}) {
+      if (mine && c.y - H0(c.x, c.z) < 3.5) sweep(c.x, c.y, c.z, clamp(R * k * 0.3, 0.8, 3.4));
+    },
+    takeSweep(x, z, _, __, r) {
+      sweep(x, H0(x, z) + 0.6, z, Math.min(r, 3.4), { mine: false, quiet: api.quiet() });
+      return true;
+    },
     // пуля в стену: от нескольких попаданий рядом выламывает кусок
     shot(h, dmg) {
       const s = h.o;
-      if (h.kind !== 'wall' || !s || s.room || !owner(s) || owner(s).down) return;
+      if (h.kind !== 'wall' || !s || s.room || owner(s)?.down) return;
       const key = Math.round(h.at.x * 1.6) + ',' + Math.round(h.at.y * 1.6) + ',' + Math.round(h.at.z * 1.6),
         q = soft.get(key) || { n: 0 };
       q.n += dmg;
@@ -952,6 +1069,10 @@ export function makeWreck(
       if (q.n < 95) {
         soft.set(key, q);
         if (soft.size > 60) soft.delete(soft.keys().next().value);
+        return;
+      }
+      if (!owner(s)) { // забор, киоск, гараж
+        if (h.at.y - H0(h.at.x, h.at.z) < 3.5) sweep(h.at.x, h.at.y, h.at.z, 0.5);
         return;
       }
       const f = frame(s, owner(s)),
@@ -1013,6 +1134,15 @@ export function makeWreck(
         H.dmg = 0;
         H.down = false;
         redraw(H);
+      }
+      for (const [s, y, how] of bare.splice(0).reverse()) {
+        if (how === 'post') world.circles.push(s);
+        else if (how === 'roof') s.y = y;
+        else {
+          s.y1 = y;
+          s.cam = how;
+          s.gaps = s.holes = null;
+        }
       }
       for (const s of inner.splice(0)) world.removeSeg(s);
       world.plats = world.plats.filter((q) => !q.wreck);

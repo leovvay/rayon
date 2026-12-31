@@ -163,6 +163,20 @@ const outside = (T, h) => {
 };
 
 // ── сетки, которые можно резать ──
+// треугольник пополам: где f больше нуля и где меньше
+export function halve(T, f) {
+  const out = [[], []];
+  for (const [k, s] of [[0, 1], [1, -1]]) {
+    const Q = [];
+    for (let i = 0; i < 3; i++) {
+      const p = T[i], q = T[(i + 1) % 3], x = f(p) * s, y = f(q) * s;
+      if (x >= 0) Q.push(p);
+      if ((x >= 0) !== (y >= 0)) Q.push(p.map((c, j) => c + (q[j] - c) * (x / (x - y))));
+    }
+    for (let i = 2; i < Q.length; i++) out[k].push([Q[0], Q[i - 1], Q[i]]);
+  }
+  return out;
+}
 export function makeCarver({ scene, facades, shadows }) {
   const plain = [],
     packs = new Map(),
@@ -177,13 +191,14 @@ export function makeCarver({ scene, facades, shadows }) {
     found = true;
     scene.updateMatrixWorld();
     scene.traverse((o) => {
-      if (!o.isMesh || o.isInstancedMesh || !o.userData.wreck || Array.isArray(o.material)) return;
+      if (!o.isMesh || o.isInstancedMesh || !(o.userData.wreck || o.userData.junk) || Array.isArray(o.material)) return;
       const g = o.geometry, A = g.attributes;
       if (!A.position || Object.values(A).some((a) => a.isInterleavedBufferAttribute)) return;
       if (!g.boundingSphere) g.computeBoundingSphere();
       plain.push({
         o,
-        ground: o.userData.wreck === 'ground',
+        junk: !o.userData.wreck, // гаражи, площадки, киоски: их не режут, они разлетаются на детали
+        ground: o.userData.wreck ? o.userData.wreck === 'ground' : null,
         ball: g.boundingSphere.clone().applyMatrix4(o.matrixWorld),
         flat: o.matrixWorld.equals(I4),
         names: Object.keys(A).filter((n) => n !== 'position'),
@@ -213,6 +228,25 @@ export function makeCarver({ scene, facades, shadows }) {
       ? 1 / 127
       : 1 / 32767;
     return Float32Array.from(d, (x) => x * k);
+  };
+  // перебрать треугольники рядом, ничего не меняя
+  const look = (s, box, f) => {
+    const g = s.o.geometry, P = read(g.attributes.position), I = g.index ? read(g.index) : null, m = s.o.matrixWorld;
+    const at = (i) => {
+      if (s.flat) return [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+      v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(m);
+      return [v.x, v.y, v.z];
+    };
+    for (let t = 0, n = I ? I.length : g.attributes.position.count; t < n; t += 3) {
+      const a = I ? I[t] : t, b = I ? I[t + 1] : t + 1, c = I ? I[t + 2] : t + 2;
+      if (a === b || b === c) continue;
+      if (s.flat) {
+        const x = P[a * 3], z = P[a * 3 + 2];
+        if (x < box.min[0] - 9 || x > box.max[0] + 9 || z < box.min[2] - 9 || z > box.max[2] + 9) continue;
+      }
+      const T = [at(a), at(b), at(c)];
+      if (!outside(T, box)) f(T, t);
+    }
   };
   // вынуть из сетки треугольники, на которых test вернул true
   const lift = (s, box, test) => {
@@ -256,7 +290,7 @@ export function makeCarver({ scene, facades, shadows }) {
       }
       const T = [at(a), at(b), at(c)];
       if (box && outside(T, box)) continue;
-      if (!test(T)) continue;
+      if (!test(T, t)) continue;
       data ||= s.names.map((n) => [num(A[n]), A[n].itemSize, n === 'normal']);
       F.push([row(a, T[0]), row(b, T[1]), row(c, T[2])]);
       s.cut.push([t, a, b, c]);
@@ -446,6 +480,164 @@ export function makeCarver({ scene, facades, shadows }) {
       if (n) shadows();
       return n;
     },
+    // разнести на детали всё мелкое вокруг точки. skip(x, z): это не трогать. Вернёт куски с размерами
+    shatter(c, r, skip, floor) {
+      if (!found) find();
+      const W = r + 5,
+        box = { min: [c.x - W, -3, c.z - W], max: [c.x + W, 14, c.z + W] },
+        out = [],
+        cell = Math.min(1.7, Math.max(0.7, r));
+      const far = (b) =>
+        Math.hypot(...[c.x, c.y, c.z].map((q, k) => Math.max(b.min[k] - q, 0, q - b.max[k]) * (k === 1 ? 0.6 : 1)));
+      const bounds = (L) => {
+        const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+        for (const T of L) {
+          for (const p of T) {
+            for (let k = 0; k < 3; k++) {
+              if (p[k] < min[k]) min[k] = p[k];
+              if (p[k] > max[k]) max[k] = p[k];
+            }
+          }
+        }
+        return { min, max };
+      };
+      // детали: треугольники, у которых общие углы
+      const parts = (L, pts) => {
+        const up = L.map((_, i) => i), at = new Map();
+        const root = (i) => {
+          while (up[i] !== i) i = up[i] = up[up[i]];
+          return i;
+        };
+        L.forEach((e, i) => {
+          for (const p of pts(e)) {
+            const k = Math.round(p[0] * 250) + ',' + Math.round(p[1] * 250) + ',' + Math.round(p[2] * 250),
+              j = at.get(k);
+            if (j === undefined) at.set(k, i);
+            else up[root(i)] = root(j);
+          }
+        });
+        const G = new Map();
+        L.forEach((e, i) => {
+          const k = root(i);
+          (G.get(k) || G.set(k, []).get(k)).push(e);
+        });
+        return [...G.values()];
+      };
+      const wanted = (b, q) => {
+        const s = [0, 1, 2].map((k) => b.max[k] - b.min[k]);
+        return far(b) < r && b.max[1] > 0.08 && Math.max(...s) > 0.05 &&
+          !skip((b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, q.junk);
+      };
+      // что осталось без опоры, падает следом: крыша без столбов, полка без стойки
+      const settle = (out) => {
+        const N = [], B = { min: [c.x - r - 3, -3, c.z - r - 3], max: [c.x + r + 3, 14, c.z + r + 3] };
+        for (const s of plain) {
+          if (
+            s.ground || !s.o.visible || Math.hypot(s.ball.center.x - c.x, s.ball.center.z - c.z) > s.ball.radius + r + 3
+          ) continue;
+          const seen = [];
+          look(s, B, (T, t) => void seen.push([t, T]));
+          for (const G of parts(seen, (e) => e[1])) N.push({ s, G, ...bounds(G.map((e) => e[1])) });
+          if (s.tris.length) { for (const G of parts(s.tris, (T) => T)) N.push({ s, own: G, ...bounds(G) }); }
+          if (N.length > 900) return;
+        }
+        const meet = (a, b, m) => [0, 1, 2].every((k) => a.min[k] - m < b.max[k] && a.max[k] + m > b.min[k]);
+        const mid = (e, k) => (e.min[k] + e.max[k]) / 2;
+        const line = N.filter((e) => {
+          e.ok = e.min[1] < floor(mid(e, 0), mid(e, 2)) + 0.35 || skip(mid(e, 0), mid(e, 2), e.s.junk) ||
+            [0, 2].some((k) => e.min[k] < B.min[k] || e.max[k] > B.max[k]);
+          return e.ok;
+        });
+        for (let e; (e = line.pop());) {
+          for (const q of N) if (!q.ok && meet(e, q, 0.05)) line.push(q), q.ok = true;
+        }
+        // падает только то, что касалось разбитого
+        const gone = out.slice(), fall = new Set();
+        for (let e; (e = gone.pop());) {
+          for (const q of N) if (!q.ok && !fall.has(q) && meet(e, q, 0.12)) fall.add(q), gone.push(q);
+        }
+        const S = new Map();
+        for (const e of fall) (S.get(e.s) || S.set(e.s, []).get(e.s)).push(e);
+        for (const [s, L] of S) {
+          const old = new Set(L.flatMap((e) => e.own || [])),
+            ids = new Set(L.flatMap((e) => (e.G || []).map((q) => q[0])));
+          const fresh = ids.size ? lift(s, B, (_, t) => ids.has(t)) : [];
+          s.tris = s.tris.filter((T) => !old.has(T));
+          for (const e of L) if (e.own) out.push({ s, tris: e.own, min: e.min, max: e.max });
+          for (const G of parts(fresh, (T) => T)) out.push({ s, tris: G, ...bounds(G) });
+          refresh(s);
+        }
+      };
+      for (const s of plain) {
+        if (s.ground || !s.o.visible) continue;
+        const { center: q, radius } = s.ball;
+        if (Math.hypot(q.x - c.x, q.z - c.z) > radius + r) continue;
+        // сначала только смотрим, какие детали задело
+        const seen = [];
+        look(s, box, (T, t) => void seen.push([t, T]));
+        const take = new Set();
+        for (const G of parts(seen, (e) => e[1])) {
+          if (wanted(bounds(G.map((e) => e[1])), s)) { for (const e of G) take.add(e[0]); }
+        }
+        const fresh = take.size ? lift(s, box, (_, t) => take.has(t)) : [], stay = [];
+        let L = fresh;
+        if (s.tris.length) {
+          for (const G of parts(s.tris, (T) => T)) (wanted(bounds(G), s) ? L : stay).push(...G);
+        }
+        if (!L.length) continue;
+        for (const G of parts(L, (T) => T)) {
+          const b = bounds(G), size = Math.max(...[0, 1, 2].map((k) => b.max[k] - b.min[k]));
+          if (size < cell * 1.8) {
+            out.push({ s, tris: G, ...b });
+            continue;
+          }
+          // длинное ломаем по клеткам: ближние куски летят, дальние остаются стоять
+          let M = [G];
+          for (let k = 0; k < 3; k++) {
+            const n = Math.max(1, Math.round((b.max[k] - b.min[k]) / cell)), w = (b.max[k] - b.min[k]) / n;
+            if (n < 2) continue;
+            M = M.flatMap((Q) => {
+              const P = [];
+              let rest = Q;
+              for (let i = 1; i < n && rest.length; i++) {
+                const at = b.min[k] + i * w, a = [], z = [];
+                for (const T of rest) {
+                  const [x, y] = halve(T, (p) => at - p[k]);
+                  a.push(...x);
+                  z.push(...y);
+                }
+                P.push(a);
+                rest = z;
+              }
+              P.push(rest);
+              return P.filter((e) => e.length);
+            });
+          }
+          for (const Q of M) {
+            const e = bounds(Q);
+            if (far(e) < r * 0.8) out.push({ s, tris: Q, ...e });
+            else stay.push(...Q);
+          }
+        }
+        L = null;
+        s.tris = stay;
+        refresh(s);
+      }
+      if (out.length) settle(out);
+      return out;
+    },
+    // отдельный обломок со своим центром
+    chip(e) {
+      const A = e.s.o.geometry.attributes,
+        g = build(e.tris, 0, e.s.names.map((n) => [n, A[n].itemSize])),
+        q = g.boundingBox.getCenter(new THREE.Vector3());
+      g.translate(-q.x, -q.y, -q.z);
+      const m = new THREE.Mesh(g, e.s.o.material);
+      m.position.copy(q);
+      m.receiveShadow = true;
+      m.addEventListener('removed', () => g.dispose());
+      return m;
+    },
     // забрать дом целиком. own(x, z): точка этого дома; sections: его куски во дворе
     // вернёт [источник, треугольники], из них соберём падающие части
     take(box, own, sections) {
@@ -455,7 +647,9 @@ export function makeCarver({ scene, facades, shadows }) {
         if (s.ground) continue;
         const { center: c, radius } = s.ball;
         if (Math.hypot(c.x - box.x, c.z - box.z) > radius + box.r) continue;
-        const mine = (T) => own((T[0][0] + T[1][0] + T[2][0]) / 3, (T[0][2] + T[1][2] + T[2][2]) / 3);
+        const mine = (T) =>
+          (!s.junk || Math.max(T[0][1], T[1][1], T[2][1]) > 0.3) &&
+          own((T[0][0] + T[1][0] + T[2][0]) / 3, (T[0][2] + T[1][2] + T[2][2]) / 3);
         const L = lift(s, box, mine), rest = [];
         for (const T of s.tris) (mine(T) ? L : rest).push(T);
         if (rest.length !== s.tris.length) {
