@@ -11,6 +11,10 @@ const MAT = ['instanceMatrix', 16], COL = ['instanceColor', 3], TILE = ['aTile',
 
 // ── дыра ──
 // c: точка на поверхности, u v n: оси (вдоль, вверх, наружу), box: [a0, a1, b0, b1] куда нельзя вылезти
+// длинный список в push(...) не помещается: стек кончается
+const add = (to, L) => {
+  for (const q of L) to.push(q);
+};
 export function makeHole({ c, u, v, n, R, din = 0.55, dout = 1.75, box = null, seed = 1, rag = 0.34 }) {
   const N = R < 0.6 ? 11 : R < 1.7 ? 19 : 26, r = rng(seed), poly = [];
   for (let i = 0; i < N; i++) {
@@ -582,7 +586,7 @@ export function makeCarver({ scene, facades, shadows }) {
         const fresh = take.size ? lift(s, box, (_, t) => take.has(t)) : [], stay = [];
         let L = fresh;
         if (s.tris.length) {
-          for (const G of parts(s.tris, (T) => T)) (wanted(bounds(G), s) ? L : stay).push(...G);
+          for (const G of parts(s.tris, (T) => T)) add(wanted(bounds(G), s) ? L : stay, G);
         }
         if (!L.length) continue;
         for (const G of parts(L, (T) => T)) {
@@ -616,7 +620,7 @@ export function makeCarver({ scene, facades, shadows }) {
           for (const Q of M) {
             const e = bounds(Q);
             if (far(e) < r * 0.8) out.push({ s, tris: Q, ...e });
-            else stay.push(...Q);
+            else add(stay, Q);
           }
         }
         L = null;
@@ -647,10 +651,16 @@ export function makeCarver({ scene, facades, shadows }) {
         if (s.ground) continue;
         const { center: c, radius } = s.ball;
         if (Math.hypot(c.x - box.x, c.z - box.z) > radius + box.r) continue;
+        // особое здание падает целиком, с портиком и башней; скамейки и забор рядом остаются
+        const home = s.o.userData.home && own(...s.o.userData.home);
+        const zone = home
+          ? { ...box, min: box.min.map((v) => v - 9), max: box.max.map((v, k) => v + (k === 1 ? 60 : 9)) }
+          : box;
         const mine = (T) =>
+          home && Math.max(T[0][1], T[1][1], T[2][1]) > 3.2 ||
           (!s.junk || Math.max(T[0][1], T[1][1], T[2][1]) > 0.3) &&
-          own((T[0][0] + T[1][0] + T[2][0]) / 3, (T[0][2] + T[1][2] + T[2][2]) / 3);
-        const L = lift(s, box, mine), rest = [];
+            own((T[0][0] + T[1][0] + T[2][0]) / 3, (T[0][2] + T[1][2] + T[2][2]) / 3);
+        const L = lift(s, zone, mine), rest = [];
         for (const T of s.tris) (mine(T) ? L : rest).push(T);
         if (rest.length !== s.tris.length) {
           s.tris = rest;

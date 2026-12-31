@@ -986,8 +986,8 @@ export function makeWreck(
       const u = u0 + (i + 1) * w, rest = [];
       for (const t of L) {
         const [a, b] = i === K - 1 ? [[t], []] : halve(t, (q) => u - q[0] * e[0] - q[2] * e[1]);
-        P[i].push(...a);
-        rest.push(...b);
+        for (const q of a) P[i].push(q);
+        for (const q of b) rest.push(q);
       }
       L = rest;
     }
@@ -1146,7 +1146,7 @@ export function makeWreck(
       }
       for (const s of inner.splice(0)) world.removeSeg(s);
       world.plats = world.plats.filter((q) => !q.wreck);
-      world.surfs = world.surfs.filter((s) => !s.at);
+      world.surfs = world.surfs.filter((s) => !s.at || s.keep); // пандус и мост остаются
       for (const e of events.splice(0)) api.lawn.redo(e.x, e.z, 3);
       soft.clear();
       visibility.dirty();
