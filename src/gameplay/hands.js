@@ -1290,6 +1290,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     H1.forEach((q, i) => {
       if (q.kind === 'mate') return;
       if (i < 6 || q.kind === 'wall') guns.splash(q, q.dir);
+      if (q.kind === 'wall') props?.wall?.(q, g.dmg);
       if (q.kind === 'bird') {
         api.birds().kill(q.o, q.dir);
         hitMark(true);

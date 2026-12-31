@@ -380,7 +380,7 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     }
   }
   // взрыв сам по себе: граната, шашки, ракета. direct: машина, которой досталось в упор
-  function burst(at, { R = 7, k = 1, mine = true, direct = null, air = false } = {}) {
+  function burst(at, { R = 7, k = 1, mine = true, direct = null, air = false, set = false } = {}) {
     const y = world.height(at.x, at.z, at.y + 0.3), c = V(at.x, at.y + 0.15, at.z);
     fireball(c, air ? at.y - 0.6 : y, clamp(R / 8.5, 0.6, 1.25));
     fx.burst(c, 46, { color: '#2a2622', spread: [0.3, 0.1, 0.3], vel: [0, 5, 0], kick: 6, size: 0.06 });
@@ -389,7 +389,7 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     for (const o of autos.cars) {
       if (!o.wreck && (o === direct || gap(o, c) < 1.1 * k)) near.push(o);
     }
-    blast(c, R, k, mine);
+    blast(c, R, k, mine, null, set);
     // машину в упор рвёт сразу, соседние догорают сами
     near.forEach((o, i) => setTimeout(() => explode(o, mine, !mine), 90 + i * 160));
     return near.length;
@@ -438,8 +438,8 @@ export function makeBoom({ scene, T, world, fx, autos, life, audio, loose, hands
     }
   }
   // ударная волна: люди, игрок, машины, предметы, стёкла
-  function blast(c, R, k, mine, not = null) {
-    api.trees?.(c, R);
+  function blast(c, R, k, mine, not = null, set = false) {
+    api.trees?.(c, R, k, mine, set);
     api.scar?.(c, R);
     for (const f of life.folk) {
       const p = f.g.position, dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz) || 1;

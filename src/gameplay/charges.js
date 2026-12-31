@@ -46,7 +46,7 @@ export function makeCharges({ scene, M, world, autos, life, audio, boom, trace, 
     o.gone = true;
     out(o);
     const g = GUN[o.k], T = g.toss || { R: 8, k: 1.05 };
-    boom.burst(o.p.clone(), { R: T.R, k: T.k, mine: o.mine, direct, air });
+    boom.burst(o.p.clone(), { R: T.R, k: T.k, mine: o.mine, direct, air, set: o.k === 17 || o.k === 18 });
     if (o.mine) api.crime?.('boom', o.p);
     else if (Math.hypot(api.p.x - o.p.x, api.p.z - o.p.z) < T.R * 0.7 && Math.abs(api.p.y - o.p.y) < 4) {
       api.slain?.(o.who);

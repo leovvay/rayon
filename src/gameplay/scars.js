@@ -170,6 +170,17 @@ export function makeScars({ scene, autos, lite }) {
     mark(k, at, n, size, spin = r() * 6.28) {
       put(all, pose(o, at, n, size, k === SLASH ? size * 0.7 : size, spin), k);
     },
+    // стены в этом месте больше нет: следы убираем вместе с ней
+    wipe(test) {
+      const A = all.im.instanceMatrix.array;
+      let hit = false;
+      for (let i = 0; i < all.im.count; i++) {
+        if (!A[i * 16 + 15] || !test({ x: A[i * 16 + 12], y: A[i * 16 + 13], z: A[i * 16 + 14] })) continue;
+        A.fill(0, i * 16, i * 16 + 16);
+        hit = true;
+      }
+      if (hit) all.im.instanceMatrix.needsUpdate = true;
+    },
     // на кузов: точное место ищет луч по самой машине
     car(q, k, at, dir, size, spin = r() * 6.28) {
       const root = q.live?.root, now = performance.now();

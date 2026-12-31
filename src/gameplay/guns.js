@@ -4,6 +4,7 @@ import { rigid } from '../world/terrain.js';
 import { canvas, clamp, rng, tex } from '../core/utils.js';
 import { makeBlood } from './blood.js';
 import { HOLE, makeScars, STEEL } from './scars.js';
+import { holed } from './wreck.js';
 import { GEO, GUN, gunMaterial, HURT, part } from './arsenal.js';
 
 // Стволы в деле. Пуля летит сразу до первого препятствия: стены, деревья, машины, люди, земля.
@@ -140,6 +141,7 @@ export function makeGuns({ scene, world, G, relief, stair, shops, fx, audio, aut
       const y = Y(t * range);
       if (y < s.y0 || y > s.y1) continue;
       const l = Math.hypot(sx, sz) || 1, n = V(sz / l, 0, -sx / l);
+      if (s.holes && holed(s, u * l, y)) continue; // тут дыра: пуля летит дальше
       if (n.dot(dir) > 0) n.negate();
       take(t * range, n, 'wall', s);
     }
