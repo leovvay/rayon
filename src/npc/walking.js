@@ -44,3 +44,28 @@ export function rememberLeg(f, i, ux, uz) {
   c.ux = ux;
   c.uz = uz;
 }
+
+// Походка. Длина шага растёт со скоростью, нога на земле идёт назад ровно с той же скоростью,
+// с какой идёт человек: подошвы не скользят.
+const stride = (f) => 1.38 * f.h * (Math.max(f.v, 0.3) / 1.3) ** 0.45,
+  hill = (p, c, w) => Math.exp(-(((p - c) / w) ** 2));
+export const pace = (f) => (Math.PI * 2 * f.v * f.m) / stride(f);
+export const swing = (f) => Math.asin(Math.min(0.6, stride(f) / 4 / (0.9 * f.h))) * f.m;
+export const hip = (q, A) => -(Math.sin(q) - 0.07 * Math.sin(3 * q)) * A;
+// колено: чуть пружинит, когда вес лёг на ногу, и сгибается, когда нога летит вперёд
+export function knee(q) {
+  let p = (q / (Math.PI * 2) - 0.25) % 1;
+  if (p < 0) p += 1;
+  return 0.07 + 0.2 * hill(p, 0.13, 0.08) + 0.98 * hill(p, 0.7, 0.115);
+}
+
+// стопа: ставим с пятки, потом она лежит плашмя, в конце шага пятка поднимается, а носок остаётся на земле
+const ANKLE = -0.425;
+export function foot(m, q, leg, on) {
+  let p = (q / (Math.PI * 2) - 0.25) % 1;
+  if (p < 0) p += 1;
+  const flat = -0.3 * hill(p, 0, 0.07) - 0.3 * hill(p, 1, 0.09) + 0.75 * hill(p, 0.62, 0.13),
+    a = Math.max(-0.45, Math.min(0.4, (flat - leg) * on));
+  m.rotation.x = a;
+  m.position.set(0, ANKLE * (1 - Math.cos(a)), -ANKLE * Math.sin(a));
+}

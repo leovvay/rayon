@@ -57,6 +57,7 @@ export async function prepareWardrobe(all, lite, progress, cam, where) {
     f.l = q.l;
     f.arms = q.arms;
     f.kn = q.kn;
+    f.ft = q.ft;
     f.el = q.el;
     f.head = q.head;
     f.body = q.body;

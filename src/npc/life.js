@@ -10,7 +10,7 @@ import { prepareWardrobe } from './wardrobe.js';
 import { makeRagdoll } from '../characters/ragdoll.js';
 import { kindOf, tough } from './talk.js';
 import { adaptive, interval, tick } from './cadence.js';
-import { inView, rememberLeg, walkingStep } from './walking.js';
+import { foot, hip, inView, knee, pace, rememberLeg, swing, walkingStep } from './walking.js';
 import { cfg } from '../ui/settings.js';
 
 const wheel = (R, t, c, spokes, hub) => {
@@ -1092,16 +1092,17 @@ export async function makeLife(
       f.a += da * Math.min(1, dt * 5);
       f.c[0] = x;
       f.c[1] = z;
-      f.ph += dt * (f.stand && was <= 0 ? 1 : (f.v * f.m * 2.9) / Math.sqrt(f.h) + 0.3 * (1 - f.m));
+      f.ph += dt * (f.stand && was <= 0 ? 1 : pace(f) + 0.3 * (1 - f.m));
       f.g.position.set(x, f.g.position.y, z);
       if (!f.g.visible) continue;
-      const y = world.height(x, z, (f.stand?.y ?? 0.7) + 0.3), A = 0.44 * f.m;
-      f.g.position.y = y + (Math.abs(Math.cos(f.ph)) * 0.025 - 0.02) * f.m;
+      const y = world.height(x, z, (f.stand?.y ?? 0.7) + 0.3), A = swing(f);
+      f.g.position.y = y - 0.68 * f.h * (1 - Math.cos(A * Math.sin(f.ph)));
       f.g.rotation.set(0, f.a, Math.sin(f.ph) * 0.018 * f.m);
       for (const i of [0, 1]) {
         const s = i ? 1 : -1, q = f.ph + (i ? 0 : Math.PI);
-        f.l[i].rotation.set(-Math.sin(q) * A - 0.02, 0, 0);
-        f.kn[i].rotation.x = Math.max(0, Math.sin(q - 1.9) * 0.5 + 0.42) * 0.85 * f.m;
+        f.l[i].rotation.set(hip(q, A) - 0.02, 0, 0);
+        f.kn[i].rotation.x = knee(q) * f.m;
+        if (f.ft) foot(f.ft[i], q, f.l[i].rotation.x + f.kn[i].rotation.x, f.m);
         const bag = i && f.o.bag ? 0.25 : 1;
         f.arms[i].rotation.set(Math.sin(q) * A * 0.75 * bag + 0.03, 0, s * 0.05);
         f.el[i].rotation.set((-0.18 - 0.16 * f.m - Math.max(0, -Math.sin(q)) * 0.25 * f.m) * bag, 0, 0);
