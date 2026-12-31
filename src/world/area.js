@@ -8,10 +8,27 @@ export const PLACES = {
     lively: { lines: [[[5380, -602], false], [[4380, 124], false, 1]] }, // откуда начинаются улицы с движением
   },
   stolbtsy: { title: 'Столбцы', area: [2000, 7901, -3063, 3063] },
-  gomel: { title: 'Гомель', area: [2000, 4300, -1150, 1150] },
+  // большой город лежит в одном файле, в игре он режется на части. Координаты у частей общие
+  gomel: { title: 'Гомель', area: [3600, 7000, -2700, 700], of: 'gomel' },
+  gomel2: { title: 'Гомель, юг', area: [2040, 5440, -400, 2990], of: 'gomel', spawn: [3712, 2032] },
+  buhalovka: { title: 'Старая Бухаловка', near: 'gomel', area: [2000, 3900, -950, 950] },
   brest: { title: 'Брест', area: [2000, 4300, -1150, 1150] },
   grodno: { title: 'Гродно', area: [2000, 4300, -1150, 1150] },
 };
+// Куда можно приехать сразу: улица, точка, куда смотреть
+export const SPOTS = [
+  { k: 'hoiniki', title: 'улица Колесника', at: [6316, -915], to: [6339, -949] },
+  { k: 'hoiniki', title: 'Новая улица', at: [7776, -1752], to: [7755, -1769] },
+  { k: 'hoiniki', title: 'улица Николаева', at: [7549, -1577], to: [7571, -1597] },
+  { k: 'gomel', title: 'дворец и парк', at: [6086, -168], to: [6131, -142] },
+  { k: 'gomel', title: 'набережная Сожа', at: [6266, -262], to: [6330, -420] },
+  { k: 'gomel', title: 'ресторан у Сожа', at: [6393, -664], to: [6358, -690] },
+  { k: 'gomel', title: 'проспект Победы', at: [4688, -1238], to: [4709, -1200] },
+  { k: 'gomel', title: 'проспект Ленина', at: [5586, -510], to: [5553, -445] },
+  { k: 'gomel', title: 'Подгорная улица', at: [6303, -2318], to: [6320, -2288] },
+  { k: 'gomel2', title: 'улица Хмельницкого', at: [3697, 2053], to: [3738, 2020] },
+  { k: 'buhalovka', title: 'Старая Бухаловка', at: [2926, -262], to: [2939, -285] },
+];
 // Весь остальной город вокруг района: 5 на 4 куска, у каждого свой файл, а в игре он режется ещё на четыре участка,
 // чтобы тянул и телефон. Участки заходят друг на друга на over метров. Ключ m213: кусок 2 1, участок 3
 export const GRID = {
@@ -61,6 +78,7 @@ for (let j = 0; j < GRID.nz; j++) {
     }
   }
 }
+const SRC = (k) => PLACES[k].file || PLACES[k].of || k; // из какого файла карта
 const wanted = () => {
   if (typeof document === 'undefined') return 'home'; // фоновый поток
   let k = new URLSearchParams(location.search).get('town');
@@ -78,6 +96,15 @@ export const AREA = { x0, x1, z0, z1 };
 // Дошёл до края: где продолжение. Возвращает место и точку в нём или null
 const OFF = PLACES[PLACE].off || [0, 0], HOME = PLACES.home.area;
 export function beyond(x, z) {
+  if (PLACES[PLACE].of) { // соседняя часть того же города: точка та же самая
+    if (x > x0 + 46 && x < x1 - 46 && z > z0 + 46 && z < z1 - 46) return null;
+    for (const [k, q] of Object.entries(PLACES)) {
+      const [a, b, c, d] = q.area;
+      if (q.of !== PLACES[PLACE].of || k === PLACE) continue;
+      if (x > a + 120 && x < b - 120 && z > c + 120 && z < d - 120) return { k, at: [x, z] };
+    }
+    return null;
+  }
   if (TOWN && !PLACES[PLACE].file) return null; // вокруг других городов поля
   const gx = x - OFF[0],
     gz = z - OFF[1],
@@ -128,7 +155,7 @@ export function travel(k, at = null, yaw = 0, car = null) {
 
 // Из файла куска берём только свой участок
 function cut(T) {
-  if (!PLACES[PLACE].file) return T;
+  if (!PLACES[PLACE].file && !PLACES[PLACE].of) return T;
   const inside = (x, z) => x > x0 && x < x1 && z > z0 && z < z1;
   const line = (s) => (q) => { // задевает ли участок рамка вокруг всей линии: у длинной дороги точки бывают редко
     let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
@@ -153,7 +180,7 @@ function cut(T) {
   return {
     ...T,
     area: AREA,
-    spawn: inside(...T.spawn) ? T.spawn : [(x0 + x1) / 2, (z0 + z1) / 2],
+    spawn: PLACES[PLACE].spawn || inside(...T.spawn) && T.spawn || [(x0 + x1) / 2, (z0 + z1) / 2],
     b,
     r: T.r.filter(line(3)),
     a,
@@ -169,7 +196,7 @@ function cut(T) {
 // Карта города. От своей карты остаётся только то, что вплотную к двору: сам двор стоит всегда, на нём держится вся игра
 const NEAR = 700;
 export async function loadPlace(D, C, title) {
-  const r = await fetch(`./data/places/${PLACES[PLACE].file || PLACE}.json`);
+  const r = await fetch(`./data/places/${SRC(PLACE)}.json`);
   if (!r.ok) throw new Error(`не скачался город «${title}»`);
   const T = cut(await r.json()), by = (q, s) => Math.max(Math.abs(q[s]), Math.abs(q[s + 1])) < NEAR * 10;
   const far = D.relief.far, a = {}, keep = {};

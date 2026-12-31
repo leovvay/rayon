@@ -6,7 +6,8 @@ import { relief } from './terrain.js';
 import { cityDetails } from './city-details.js';
 import { placeKits } from './yard-kits.js';
 import { placeFarm } from './homestead.js';
-import { AREA, TOWN } from './area.js';
+import { AREA, PLACE, PLACES, TOWN } from './area.js';
+import { openGround, special } from './town-landmarks.js';
 import { houseRoof, WALLS } from './town.js';
 import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
@@ -40,6 +41,7 @@ const GC = Math.max(
   Math.sqrt((AREA.x1 - AREA.x0) * (AREA.z1 - AREA.z0) / Q.by(9e6, 6e6, 4e6, 3e6)),
 );
 const THIN = Q.by(0, 0.25, 0.25, 0.55); // какую долю деревьев в лесу и на пустырях пропускаем, чтобы слабому было легче
+const LEAFY = PLACES[PLACE].of === 'gomel'; // здесь в парке и у реки липы, клёны и берёзы, а не сосны
 const FH = 2.8, CELL = 260, SEE = 640;
 
 // ── листы фасадов: 4 окна в ширину, 4 этажа в высоту, нижний ряд это первый этаж ──
@@ -593,6 +595,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       }
     }
     const kind = (q) => {
+      if (q.ln) return 1; // на карте отмечено: плитка
       const a = q.p[0], b = q.p.at(-1), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, m = q.p[q.p.length >> 1];
       for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const o = big.get(key(m[0] + i * 24, m[1] + j * 24));
@@ -1049,6 +1052,20 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       fh = h.st === 3 ? 3.4 : small ? 2.7 : FH;
     h.top = top;
     h.tone = c;
+    const mine = TOWN && special(P);
+    if (mine) { // такое здание одно: рисует его town-landmarks.js, здесь только стены, чтобы упираться
+      h.own = mine;
+      h.top = mine.top;
+      h.tone = c.set(mine.tone);
+      P.forEach((p, i) => {
+        const q = P[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        const [x, z] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        if (l > 0.05) hard.push({ ax: p[0], az: p[1], bx: q[0], bz: q[1], y0: -5, y1: h.top, cam: true, x, z, l });
+      });
+      const X = P.map((p) => p[0]), Z = P.map((p) => p[1]);
+      h.surf = { ring: P, y: h.top, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) };
+      continue;
+    }
     dress = PLAIN;
     const own = TOWN && h.st > 3 && rng(Math.abs(Math.round(cx * 13 + cz * 7)) + 5); // свой счётчик случайного
     if (own && h.st === 4) {
@@ -1874,7 +1891,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       trees.addCity(+x.toFixed(2), +z.toFixed(2), k, s, Math.floor(r() * 3), r() * 6.28);
       treeCount++;
     };
-    const free = (x, z) => at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 && at(m2, x, z, 2) < 60;
+    const free = (x, z) =>
+      !(TOWN && openGround(x, z)) && at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 &&
+      at(m2, x, z, 2) < 60;
     const st = 9.5, small = TOWN && !D.town.big; // в маленьком городе вокруг домов огороды, а не аллеи
     for (let z = AREA.z0 + 5, i = 0; z < AREA.z1; z += st, i++) {
       for (let x = AREA.x0 + 5, j = 0; x < AREA.x1; x += st, j++) {
@@ -1902,7 +1921,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
             X,
             Z,
             wood
-              ? (X > -350 && Z < 500
+              ? (LEAFY
+                ? (b < 0.42 ? 'linden' : b < 0.7 ? 'maple' : b < 0.95 ? 'birch' : 'spruce')
+                : X > -350 && Z < 500
                 ? (b < 0.55 ? 'pine' : b < 0.8 ? 'spruce' : 'birch')
                 : b < 0.4
                 ? 'birch'
@@ -2085,16 +2106,16 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
     sag,
     // то, что строят после города: забор, столб, платформа
-    block(a, b, h) {
+    block(a, b, h, low = -5) {
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l / 100), seen = new Set();
       const s = {
         ax: a[0],
         az: a[1],
         bx: b[0],
         bz: b[1],
-        y0: -5,
+        y0: low,
         y1: h,
-        cam: h > 1.9,
+        cam: h > 1.9 && low < 0,
         x: (a[0] + b[0]) / 2,
         z: (a[1] + b[1]) / 2,
         l,
@@ -2113,9 +2134,18 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       if (t.c) t.c.push([x, z, r]);
       else t.n.push(x, z, r);
     },
-    floor(ring, y) {
+    floor(ring, y, at) {
       const X = ring.map((p) => p[0]), Z = ring.map((p) => p[1]);
-      const s = { ring, y, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) };
+      const s = {
+        ring,
+        y,
+        at,
+        keep: true,
+        x0: Math.min(...X),
+        x1: Math.max(...X),
+        z0: Math.min(...Z),
+        z1: Math.max(...Z),
+      };
       for (let x = Math.floor(s.x0 / 100); x <= Math.floor(s.x1 / 100); x++) {
         for (let z = Math.floor(s.z0 / 100); z <= Math.floor(s.z1 / 100); z++) {
           push(x * 100 + 1, z * 100 + 1, 'surfs', s);

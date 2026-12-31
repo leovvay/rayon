@@ -5,6 +5,7 @@ import { Q } from '../core/quality.js';
 import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { chunks, reach } from '../render/geometry.js';
 import { distSeg, inside } from './collision.js';
+import { buildLandmarks, ownChurch, ownMemo, quay } from './town-landmarks.js';
 
 const line = (q, s = 0) => {
   const o = [];
@@ -329,7 +330,7 @@ function yards({ scene, city, T, lite }) {
       flush();
     }
   }
-  for (const q of T.x.fence) run(line(q, 1), q[0] === 1 ? 5 : q[0] === 2 ? 7 : 6);
+  for (const q of T.x.fence) if (!quay(line(q, 1))) run(line(q, 1), q[0] === 1 ? 5 : q[0] === 2 ? 7 : 6);
   S.build(scene, m, 260);
   for (const [a, b, h] of segs) city.block(a, b, h);
   return made;
@@ -706,14 +707,16 @@ const MADE = {
   },
 };
 
-export function buildTown({ scene, city, D, lite }) {
+export function buildTown({ scene, city, D, lite, T: maps, relief }) {
   const T = D.town, X = T.x, parts = [], r = rng(414);
   const put = (g, x, z, a = 0) => parts.push(g.rotateY(a).translate(x, 0, z));
+  const fences = X.fence.map((q) => line(q, 1)).filter(quay);
   yards({ scene, city, T, lite });
+  buildLandmarks({ scene, city, T: maps, relief, lite, fences });
   railway({ scene, city, T, parts });
   for (const q of X.church) {
     const P = line(q, 1);
-    church(parts, P, q[0]);
+    if (!ownChurch(P)) church(parts, P, q[0]);
     P.forEach((p, i) => city.block(p, P[(i + 1) % P.length], 20));
   }
   for (const [x, z, w] of X.tower) {
@@ -726,7 +729,7 @@ export function buildTown({ scene, city, D, lite }) {
   }
   const seen = [];
   for (const [x, z, k] of X.memo) {
-    if (seen.some((q) => Math.hypot(q[0] - x, q[1] - z) < 7) || city.roadAt(x, z) > 0.2) continue;
+    if (seen.some((q) => Math.hypot(q[0] - x, q[1] - z) < 7) || city.roadAt(x, z) > 0.2 || ownMemo(x, z)) continue;
     if (city.B.some((h) => Math.abs(h.x - x) < 60 && inside(x, z, h.p))) continue;
     seen.push([x, z]);
     put(MADE.memo(x, z, k), x, z, r() * 6);
