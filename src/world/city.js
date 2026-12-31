@@ -7,7 +7,7 @@ import { cityDetails } from './city-details.js';
 import { placeKits } from './yard-kits.js';
 import { placeFarm } from './homestead.js';
 import { AREA, PLACE, PLACES, TOWN } from './area.js';
-import { openGround, special } from './town-landmarks.js';
+import { GROVE, openGround, PLOTS, special } from './town-landmarks.js';
 import { houseRoof, WALLS } from './town.js';
 import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
@@ -582,7 +582,46 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       return (v > u ? a * (1 - v) + m * (v - u) + c * u : a * (1 - u) + m * (u - v) + c * v) - relief.at(x, z);
     };
   }
-  for (const q of roads) if (q.c < 3) ribbon(1, q.p, halfW(q) + 0.34, 0, Object.assign(q.join, { w: halfW(q) }));
+  // в маленьком городе улица среди частных домов без бордюра: по краям асфальта пыльная обочина
+  const soft = new Set();
+  if (TOWN && !D.town.big) {
+    const own = new Map(), key = (x, z) => Math.floor(x / 40) * 4096 + Math.floor(z / 40);
+    for (const b of D.town.b) {
+      const k = key(b[2] / 10, b[3] / 10), e = own.get(k) || [0, 0];
+      e[b[0] === 4 ? 0 : 1] += b[0] === 5 ? 0 : 1;
+      own.set(k, e);
+    }
+    for (const q of roads) {
+      if (q.c !== 2 || q.w > 6.5 || q.p[0][0] < AREA.x0) continue;
+      let a = 0, b = 0;
+      for (const p of q.p) {
+        for (const i of [-40, 0, 40]) {
+          for (const j of [-40, 0, 40]) {
+            const e = own.get(key(p[0] + i, p[1] + j));
+            if (e) a += e[0], b += e[1] * 2;
+          }
+        }
+      }
+      if (a > b) soft.add(q);
+    }
+  }
+  for (const q of roads) {
+    if (q.c > 2) continue;
+    Object.assign(q.join, { w: halfW(q) });
+    if (!soft.has(q)) {
+      ribbon(1, q.p, halfW(q) + 0.34, 0, q.join);
+      continue;
+    }
+    for (const e of [-1, 1]) {
+      const o = e * (halfW(q) / 2 + 0.42);
+      const P = q.p.map((p, i) => {
+        const a = q.p[Math.max(0, i - 1)], b = q.p[Math.min(q.p.length - 1, i + 1)];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [p[0] - ((b[1] - a[1]) / l) * o, p[1] + ((b[0] - a[0]) / l) * o];
+      });
+      ribbon(7, P, 1.5);
+    }
+  }
   // дорожки: вдоль больших улиц плитка с бордюром, во дворах старый асфальт, кое-где бетонные плиты
   {
     const big = new Map(), key = (x, z) => Math.round(x / 24) + ',' + Math.round(z / 24);
@@ -1060,7 +1099,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       P.forEach((p, i) => {
         const q = P[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
         const [x, z] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-        if (l > 0.05) hard.push({ ax: p[0], az: p[1], bx: q[0], bz: q[1], y0: -5, y1: h.top, cam: true, x, z, l });
+        if (l > 0.05 && !mine.open) {
+          hard.push({ ax: p[0], az: p[1], bx: q[0], bz: q[1], y0: -5, y1: h.top, cam: true, x, z, l });
+        }
       });
       const X = P.map((p) => p[0]), Z = P.map((p) => p[1]);
       h.surf = { ring: P, y: h.top, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) };
@@ -1776,7 +1817,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     pin,
     wall: (ax, az, bx, bz, y1) =>
       hard.push({ ax, az, bx, bz, y0: -5, y1, x: (ax + bx) / 2, z: (az + bz) / 2, l: Math.hypot(bx - ax, bz - az) }),
-    free: (x, z) => !busy(x, z) && relief.depth(x, z) < 0.05,
+    free: (x, z) => !openGround(x, z) && !busy(x, z) && relief.depth(x, z) < 0.05,
     lie: (x, z) => relief.at(x, z),
     mark: (x, z) => {
       const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
@@ -1788,7 +1829,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
   const orchard = [];
   const farm = TOWN
     ? (() => {
-      const own = B.filter((h) => h.st === 4 && h.x > AREA.x0), C1 = 30, grid = new Map();
+      const own = B.filter((h) => h.st === 4 && h.x > AREA.x0 && !h.own?.open), C1 = 30, grid = new Map();
       for (const h of B) {
         if (h.x < AREA.x0 - 60) continue;
         const k = Math.floor(h.x / C1) * 4096 + Math.floor(h.z / C1);
@@ -1807,6 +1848,18 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         }
         return best;
       };
+      for (const [kind, x, z, paint] of PLOTS) {
+        extra.add(
+          kind,
+          x,
+          Math.min(0.1, sag(x, z)),
+          z,
+          -0.546,
+          0.838,
+          1,
+          paint || '#e9e6dc',
+        );
+      }
       return placeFarm({
         houses: own,
         near,
@@ -1943,6 +1996,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       }
     }
     for (const [x, z, s] of orchard) if (free(x, z)) put(x, z, 'apple', s);
+    if (TOWN) { for (const [x, z, kind, s] of GROVE) put(x, z, kind, s); }
     // аллеи вдоль улиц: ряд лип или клёнов с каждой стороны, местами второй
     const zeb = new Map(), zk = (x, z) => Math.floor(x / 20) * 4096 + Math.floor(z / 20);
     for (const o of zebras) {
@@ -2126,6 +2180,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
           k = Math.floor(x / 100) + ',' + Math.floor(z / 100);
         if (!seen.has(k)) seen.add(k), push(x, z, 'segs', s);
       }
+      return s;
     },
     post(x, z, r) {
       const k = Math.floor(x / 60) + ',' + Math.floor(z / 60);

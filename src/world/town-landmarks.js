@@ -1,5 +1,6 @@
 // Здания и места, которые в других городах одни такие: дворец с парком, набережная, мост, дома на своих улицах.
 // Всё нарисовано вручную по виду с улицы. Место узнаём по точке внутри контура дома.
+import { FLOOR, HU, HV, makeRooms, ROOM } from './town-rooms.js';
 import * as THREE from 'three';
 import { PLACE, PLACES } from './area.js';
 import { inside } from './collision.js';
@@ -22,6 +23,8 @@ const LIST = [
   ['hoiniki', 6339, -949, 10.2, '#d9d2c2', 'lowrise'],
   ['hoiniki', 7755, -1769, 3.1, '#a9a69c', 'greyhouse'],
   ['hoiniki', 7571, -1597, 3.4, '#e2dccb', 'bighouse'],
+  ['hoiniki', 7614.3, -1579.1, 3.4, '#cfc4ae', 'nextdoor'],
+  ['hoiniki', 7564.9, -1555.6, 3.3, '#b9ad97', 'oldlong'],
   ['buhalovka', 2939, -285, 2.9, '#b59a6e', 'cabin'],
 ].filter((q) => q[0] === KEY);
 // где лес и аллеи не сажаем: вид на здание открыт, площадки свободны [x, z, радиус]
@@ -42,11 +45,58 @@ const OPEN = {
     [6303, -2300, 11],
     [6292, -2281, 11],
   ],
+  hoiniki: [
+    [7571, -1597, 15],
+    [7560, -1583, 13],
+    [7576, -1580, 11],
+    [7549, -1592, 8],
+    [7592, -1589, 9],
+    [7568, -1627, 9],
+    [7578, -1621, 9],
+    [7587, -1614, 9],
+    [7597, -1608, 9],
+    [7605, -1603, 7],
+    [7575, -1637, 12],
+    [7590, -1630, 12],
+    [7604, -1621, 12],
+    [7614, -1579, 13],
+  ],
+}[KEY] || [];
+// посажено руками: садик между домами и старые деревья через улицу [x, z, порода, размер]
+export const GROVE = {
+  hoiniki: [
+    [7587.6, -1595.4, 'apple', 0.95],
+    [7592.4, -1592.6, 'apple', 1.1],
+    [7597.8, -1590.8, 'apple', 0.85],
+    [7585.8, -1589.2, 'apple', 1.05],
+    [7591.2, -1586.4, 'apple', 0.9],
+    [7596.4, -1583.8, 'apple', 1],
+    [7534.5, -1607.5, 'linden', 1.1],
+    [7540.2, -1617.6, 'maple', 1.05],
+    [7528.6, -1599.4, 'birch', 1.1],
+    [7546.4, -1628.6, 'linden', 0.95],
+  ],
+}[KEY] || [];
+// огороды за сараями и мелочи во дворе [вид, x, z, куда смотрит, цвет]
+export const PLOTS = {
+  hoiniki: [
+    ['potato', 7571.4, -1637.2],
+    ['potato', 7576.0, -1634.2],
+    ['potato', 7580.6, -1631.2],
+    ['greens', 7585.6, -1628.4],
+    ['potato', 7590.6, -1624.8],
+    ['potato', 7595.2, -1621.8],
+    ['greens', 7600.4, -1618.8],
+    ['hothouse', 7606.6, -1614.6],
+    ['privy', 7564.2, -1639.8, '#7d8a78'],
+    ['well', 7556.4, -1604.6],
+    ['tub', 7583.8, -1604.4, '#3f5f7f'],
+  ],
 }[KEY] || [];
 export const openGround = (x, z) => OPEN.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2]);
 export function special(P) {
   const q = LIST.find((q) => inside(q[1], q[2], P));
-  return q ? { top: q[3], tone: q[4], kind: q[5], x: q[1], z: q[2] } : null;
+  return q ? { top: q[3], tone: q[4], kind: q[5], x: q[1], z: q[2], open: q[5] === 'bighouse' } : null;
 }
 const near = (x, z, L, d) => L.some((q) => Math.hypot(q[0] - x, q[1] - z) < d);
 // эти церкви и памятник рисуем сами
@@ -1215,7 +1265,7 @@ function house(E, c, u, hu, hv, o) {
   if (o.hip) {
     t = hipRoof(s, hu, hv, H, o.k, o.roof, o.sheet, 0.6);
     // маленькие фронтоны над окнами
-    for (const [d, at, l] of [[0, hv, hu], [2, -hv, hu], [1, hu, hv], [3, -hu, hv]]) {
+    for (const [d, at, l] of o.plain ? [] : [[0, hv, hu], [2, -hv, hu], [1, hu, hv], [3, -hu, hv]]) {
       const w = 2.3, up = H + w * 0.75, p = (e, y, off) => put3(spot(d, at, e, off), y), back = -l * 0.42;
       s.faces([[p(-w, H, 0.45), p(w, H, 0.45), p(0, up, 0.45)]], o.wall, o.kind);
       for (const e of [-1, 1]) {
@@ -1326,18 +1376,268 @@ function greyhouse(E) {
   logs(s, -7.5, -5.4, 2.6);
   s.done();
 }
+// угловой дом на две семьи: светлая вальмовая крыша, два крыльца под бурыми дощатыми фронтонами, внутрь можно войти
+export const open = []; // дома, куда можно зайти: их ведёт main.js
 function bighouse(E) {
-  const s = house(E, [7570.8, -1597.2], [0.924, -0.382], 9.85, 7.85, {
+  const c = [7570.65, -1597.1], s = makeSite(E, c, [0.924, 0.383], 420), H = FLOOR + ROOM + 0.24;
+  const rooms = makeRooms(E, s, c, 420), SEAM = '#a3abab', FELT = '#6b4327', CON = '#99968e';
+  for (
+    const [x0, x1, z0, z1] of [[-HU, HU, HV - 0.3, HV], [-HU, HU, -HV, 0.3 - HV], [HU - 0.3, HU, -HV, HV], [
+      -HU,
+      0.3 - HU,
+      -HV,
+      HV,
+    ]]
+  ) s.slab(x0 - 0.05, x1 + 0.05, -1.2, FLOOR, z0 - 0.05, z1 + 0.05, '#8f8b84', 0);
+  rooms.shell('#c4c6c2', K.brick);
+  // перемычки и пояс под карнизом
+  for (const z of [-HV, HV]) s.slab(-HU - 0.04, HU + 0.04, H - 0.22, H, z - 0.04, z + 0.04, '#b0aea6', K.brick);
+  for (const x of [-HU, HU]) s.slab(x - 0.04, x + 0.04, H - 0.22, H, -HV - 0.04, HV + 0.04, '#b0aea6', K.brick);
+  const k = 0.52, t = hipRoof(s, HU, HV, H, k, SEAM, K.seam, 0.62);
+  // коньки и рёбра
+  const a = HU + 0.62, b = HV + 0.62, r = a - b;
+  s.rod([-r, t + 0.03, 0], [r, t + 0.03, 0], 0.08, '#aeb5b5', 0.08, 6);
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) {
+      s.rod([x * a, H + 0.03, z * b], [x * r, t + 0.03, 0], 0.06, '#aeb5b5', 0.06, 5);
+      s.rod(
+        [x * (HU + 0.09), 0.25, z * (HV + 0.09)],
+        [x * (HU + 0.09), H - 0.1, z * (HV + 0.09)],
+        0.05,
+        '#b9bdbc',
+        0.05,
+        7,
+      );
+      s.rod(
+        [x * (HU + 0.09), 0.25, z * (HV + 0.09)],
+        [x * (HU + 0.09), 0.12, z * (HV + 0.36)],
+        0.05,
+        '#b9bdbc',
+        0.05,
+        7,
+      );
+    }
+  }
+  // желоба
+  for (const z of [-b, b]) s.rod([-a, H - 0.03, z], [a, H - 0.03, z], 0.06, '#aab0b0', 0.06, 6);
+  for (const x of [-a, a]) s.rod([x, H - 0.03, -b], [x, H - 0.03, b], 0.06, '#aab0b0', 0.06, 6);
+  // труба на заднем скате, рядом вытяжки и антенна
+  s.slab(-0.55, 0.35, H + 1.2, t + 0.55, -2.35, -1.75, '#9a5a42', K.paving);
+  s.slab(-0.63, 0.43, t + 0.55, t + 0.67, -2.43, -1.67, '#77736c');
+  s.faces([[[-0.6, t + 0.9, -2.4], [0.4, t + 0.9, -2.4], [0.4, t + 1.05, -2.05], [-0.6, t + 1.05, -2.05]], [
+    [-0.6, t + 0.9, -1.7],
+    [0.4, t + 0.9, -1.7],
+    [0.4, t + 1.05, -2.05],
+    [-0.6, t + 1.05, -2.05],
+  ]], '#8b9192');
+  for (const x of [-0.55, 0.35]) s.rod([x, t + 0.6, -2.05], [x, t + 1, -2.05], 0.02, '#6d7274', 0.02, 4);
+  for (const x of [-1.6, 1.6]) s.rod([x, H + 1.5, -3.9], [x, H + 3, -3.9], 0.07, '#8e9496', 0.07, 8);
+  s.rod([4.6, H + 1, -3.2], [4.6, H + 5.2, -3.2], 0.025, '#7c8184', 0.02, 5);
+  s.rod([4, H + 5, -3.2], [5.3, H + 5, -3.2], 0.012, '#9aa0a2', 0.012, 4);
+  for (let i = 0; i < 6; i++) {
+    s.rod(
+      [4.05 + i * 0.22, H + 5, -3.55 + i * 0.03],
+      [4.05 + i * 0.22, H + 5, -2.85 - i * 0.03],
+      0.008,
+      '#9aa0a2',
+      0.008,
+      4,
+    );
+  }
+  // тарелка на стене
+  s.lathe(-HU - 0.3, 2.6, -6.2, [[0.02, 0], [0.2, 0.03], [0.36, 0.12]], '#c9ccca', 0, 14);
+  s.rod([-HU, 2.5, -6.2], [-HU - 0.3, 2.6, -6.2], 0.02, '#8b9092', 0.02, 5);
+  for (const q of [-1, 1]) { // крыльцо каждой семьи
+    const x = 3.4 * q, w = 1.75, up = H + 1.2, z1 = HV + 1.55, back = 3.4;
+    s.faces([[[x - w, H + 0.02, z1 - 0.25], [x + w, H + 0.02, z1 - 0.25], [x, up, z1 - 0.25]]], FELT, K.plank);
+    s.box(0.5, 0.42, 0.05, x, H + 0.5, z1 - 0.21, '#e2ded2');
+    s.box(0.4, 0.32, 0.06, x, H + 0.5, z1 - 0.2, '#1c242a');
+    for (const e of [-1, 1]) {
+      s.faces(
+        [[[x + e * (w + 0.22), H - 0.1, z1], [x, up + 0.1, z1], [x, up + 0.1, back], [
+          x + e * (w + 0.22),
+          H - 0.1,
+          HV - 0.2,
+        ]]],
+        SEAM,
+        K.seam,
+      );
+      s.rod([x + e * (w + 0.22), H - 0.12, z1], [x, up + 0.08, z1], 0.06, '#8b5a36', 0.06, 4);
+      s.box(0.11, H - FLOOR, 0.11, x + e * 1.4, (H + FLOOR) / 2, z1 - 0.3, '#7a4e30', K.plank);
+      // перила и дощатый низ
+      s.box(0.05, 0.08, 1.25, x + e * 1.4, FLOOR + 0.92, HV + 0.65, '#7a4e30');
+      s.slab(x + e * 1.4 - 0.025, x + e * 1.4 + 0.025, FLOOR, FLOOR + 0.88, HV, HV + 1.28, '#87603f', K.plank);
+      const [p, g] = [[x + e * 1.4, HV], [x + e * 1.4, HV + 1.3]];
+      s.wall(...p, ...g, FLOOR + 1, 0).cam = false;
+    }
+    s.slab(x - w, x + w, H - 0.06, H + 0.02, HV, z1 - 0.2, '#9a7046', K.plank);
+    s.slab(x - 1.5, x + 1.5, -0.5, FLOOR, HV, HV + 1.4, CON);
+    s.slab(x - 1.1, x + 1.1, -0.5, FLOOR * 0.66, HV + 1.4, HV + 1.75, CON);
+    s.slab(x - 1.1, x + 1.1, -0.5, FLOOR * 0.33, HV + 1.75, HV + 2.1, CON);
+    s.floor(x - 1.5, x + 1.5, HV - 0.4, HV + 1.4, FLOOR);
+    s.floor(x - 1.1, x + 1.1, HV + 1.4, HV + 1.75, FLOOR * 0.66);
+    s.floor(x - 1.1, x + 1.1, HV + 1.75, HV + 2.1, FLOOR * 0.33);
+    s.box(0.12, 0.2, 0.12, x + q * 0.75, 2.75, HV + 0.07, '#e9dcb8'); // лампа и счётчик у двери
+    s.box(0.32, 0.42, 0.16, x - q * 0.95, 2.05, HV + 0.08, '#8d9292');
+    s.box(1.5, 0.05, 0.36, x + q * 3.2, 0.48, HV + 0.45, '#7a5a3a', K.plank); // лавка под окном
+    for (const e of [-0.55, 0.55]) s.box(0.08, 0.5, 0.3, x + q * 3.2 + e, 0.22, HV + 0.45, '#5f452d');
+  }
+  // газовая труба жёлтой ниткой вдоль стены
+  const gas = '#c9a63a';
+  s.rod([-HU, 2.95, -HV - 0.12], [HU, 2.95, -HV - 0.12], 0.028, gas, 0.028, 6);
+  s.rod([HU + 0.4, 0, -HV - 0.12], [HU + 0.4, 2.95, -HV - 0.12], 0.03, gas, 0.03, 6);
+  s.rod([HU, 2.95, -HV - 0.12], [HU + 0.4, 2.95, -HV - 0.12], 0.03, gas, 0.03, 6);
+  // бочка под водостоком, бельё на верёвке, поленница у стены
+  s.rod([HU + 0.55, 0, HV - 0.4], [HU + 0.55, 0.88, HV - 0.4], 0.29, '#3f5f7a', 0.29, 14);
+  s.post(HU + 0.55, HV - 0.4, 0.3);
+  logs(s, -HU - 0.6, -2.5, 2.6);
+  for (const x of [-15.5, -10.8]) {
+    s.rod([x, -0.3, -9.6], [x, 2.1, -9.6], 0.05, '#6d6a62', 0.05, 6), s.post(x, -9.6, 0.1);
+  }
+  s.rod([-15.5, 2, -9.6], [-10.8, 2, -9.6], 0.008, '#c9c7bf', 0.008, 4);
+  ['#d8d9d6', '#7a8fae', '#c9c3a9', '#a14d44', '#dfe0dd'].forEach((q, i) =>
+    s.box(0.62, i % 2 ? 0.75 : 1.05, 0.015, -14.9 + i * 0.86, i % 2 ? 1.62 : 1.47, -9.6, q)
+  );
+  s.done();
+  open.push(rooms);
+  rooms.finish();
+  backyard(E);
+}
+// задний двор: ряд сараев вдоль травяного проезда, за ним огороды с тёмным забором
+function backyard(E) {
+  const s = makeSite(E, [7585.5, -1616], [0.838, 0.546], 360), r = s.r;
+  const WALL = ['#5d5344', '#6f6656', '#7b7466', '#4f4a42', '#8a8375', '#66503a'],
+    ROOF = ['#585b5a', '#666864', '#4a4c4c', '#6f6e67'];
+  for (let x = -21, i = 0; x < 24; i++) {
+    const w = 3 + r() * 2.2, d = 5.4 + r() * 2, h = 2.15 + r() * 0.45, z1 = 3.2 - r() * 0.7, z0 = z1 - d, m = x + w / 2;
+    const wall = WALL[Math.floor(r() * 6)], roof = ROOF[Math.floor(r() * 4)], brick = i % 5 === 3;
+    s.slab(x, x + w - 0.08, -0.6, h, z0, z1, brick ? '#b8ab8c' : wall, brick ? K.brick : K.plank);
+    if (i % 3 === 1) { // двускатный
+      const t = h + 1.1;
+      for (const e of [z0 - 0.3, z1 + 0.35]) {
+        s.faces(
+          [[[x - 0.12, h - 0.12, e], [x + w + 0.05, h - 0.12, e], [x + w + 0.05, t, (z0 + z1) / 2], [
+            x - 0.12,
+            t,
+            (z0 + z1) / 2,
+          ]]],
+          roof,
+          K.sheet,
+        );
+      }
+      for (const e of [x, x + w - 0.08]) {
+        s.faces([[[e, h, z0], [e, h, z1], [e, t - 0.05, (z0 + z1) / 2]]], wall, K.plank);
+      }
+    } else {
+      s.faces(
+        [[[x - 0.12, h + 0.55, z1 + 0.4], [x + w + 0.05, h + 0.55, z1 + 0.4], [x + w + 0.05, h + 0.02, z0 - 0.3], [
+          x - 0.12,
+          h + 0.02,
+          z0 - 0.3,
+        ]]],
+        roof,
+        K.sheet,
+      );
+      s.faces([[[x, h, z1], [x + w - 0.08, h, z1], [x + w - 0.08, h + 0.5, z1], [x, h + 0.5, z1]]], wall, K.plank);
+      for (const e of [x, x + w - 0.08]) s.faces([[[e, h, z0], [e, h, z1], [e, h + 0.5, z1]]], wall, K.plank);
+    }
+    // дверь на петлях с замком, у широких ворота
+    const g = w > 4.3 ? 2.3 : 0.95, door = ['#5a6b5c', '#4f3f30', '#6a7680', '#74553a'][i % 4];
+    s.box(g, 1.95, 0.05, m, 0.98, z1 + 0.03, door, K.plank);
+    if (g > 2) s.box(0.03, 1.95, 0.06, m, 0.98, z1 + 0.035, '#2b2723');
+    for (const y of [0.45, 1.55]) s.box(g * 0.9, 0.06, 0.03, m, y, z1 + 0.07, '#3b3a38');
+    s.box(0.09, 0.11, 0.05, m + g * 0.36, 1.05, z1 + 0.09, '#8f8d86');
+    s.wall(x, z1, x + w, z1, h, -1);
+    s.wall(x, z0, x + w, z0, h, -1);
+    s.wall(x, z0, x, z1, h, -1);
+    s.wall(x + w, z0, x + w, z1, h, -1);
+    s.floor(x, x + w, z0, z1, h + 0.25);
+    x += w + (i % 4 === 2 ? 0.9 : 0.02);
+  }
+  logs(s, -23, 1, 2.2);
+  // старая шина, корыто, лист шифера у стены
+  s.add(new THREE.TorusGeometry(0.27, 0.1, 7, 16).rotateX(1.35).translate(-9.5, 0.28, 3.9), '#242526');
+  s.box(1.1, 1.5, 0.03, 3.2, 0.72, 3.75, '#83857f', K.sheet, 0, -0.18);
+  // забор огородов: тёмные доски разной высоты
+  const run = (x0, z0, x1, z1) => {
+    const l = Math.hypot(x1 - x0, z1 - z0), n = Math.round(l / 0.15), a = -Math.atan2(z1 - z0, x1 - x0);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, h = 1.35 + r() * 0.16;
+      if (r() < 0.03) continue;
+      s.box(
+        0.125,
+        h,
+        0.02,
+        x0 + (x1 - x0) * t,
+        h / 2 - 0.02,
+        z0 + (z1 - z0) * t,
+        WALL[Math.floor(r() * 4)],
+        0,
+        a,
+        0,
+        (r() - 0.5) * 0.05,
+      );
+    }
+    for (const y of [0.4, 1.1]) s.box(l, 0.07, 0.04, (x0 + x1) / 2, y, (z0 + z1) / 2 - 0.03, '#4a4238', 0, a);
+    s.wall(x0, z0, x1, z1, 1.4, -1).cam = false;
+  };
+  run(-24, -19.5, 25, -19.5);
+  run(-24, -19.5, -24, -5);
+  run(25, -19.5, 25, -5);
+  s.done();
+}
+function nextdoor(E) { // соседний дом: такой же вальмовой, крыша старая, серая
+  const s = house(E, [7614.3, -1579.1], [0.935, 0.354], 10, 7.6, {
     h: 3.4,
-    wall: '#d9caa8',
+    wall: '#c2b69c',
     kind: K.brick,
-    roof: '#b4bab9',
-    sheet: K.seam,
-    k: 0.62,
+    roof: '#6f7472',
+    sheet: K.sheet,
+    k: 0.52,
     win: 'village2',
     hip: true,
-    plinth: '#8d8a83',
+    plain: true,
+    plinth: '#85817a',
   });
+  s.done();
+}
+function oldlong(E) { // длинный одноэтажный дом через улицу: шифер в заплатах, штукатурка облезла
+  const hu = 20.9, hv = 6.2, k = 0.42, H = 3.3;
+  const s = house(E, [7564.85, -1555.65], [0.897, 0.441], hu, hv, {
+    h: H,
+    wall: '#b7ab94',
+    kind: 0,
+    roof: '#77766f',
+    sheet: K.sheet,
+    k,
+    win: 'village2',
+    door: 2,
+    gable: '#6a5a48',
+    plinth: '#7b776f',
+  });
+  const r = s.r;
+  for (let i = 0; i < 26; i++) { // заплаты и тёмные листы на скатах
+    const e = i % 2 ? 1 : -1,
+      x = (r() - 0.5) * 2 * (hu - 1.5),
+      w = 0.6 + Math.floor(r() * 3) * 0.55,
+      a = 0.12 + r() * 0.6;
+    const at = (q) => [e * hv * (1 - q), H + hv * k * q + 0.035];
+    const [z0, y0] = at(a), [z1, y1] = at(Math.min(0.97, a + 0.24));
+    s.faces(
+      [[[x - w, y0, z0], [x + w, y0, z0], [x + w, y1, z1], [x - w, y1, z1]]],
+      ['#5c5b56', '#8f8e86', '#4d4b47', '#9c9a90'][i % 4],
+      K.sheet,
+    );
+  }
+  for (const x of [-14, -3, 13]) {
+    const t = H + hv * k;
+    s.slab(x - 0.3, x + 0.3, H + 1, t + 0.6, -1, -0.45, '#85523f', K.paving);
+    s.slab(x - 0.37, x + 0.37, t + 0.6, t + 0.7, -1.07, -0.38, '#5d5a55');
+  }
+  for (let i = 0; i < 9; i++) { // где отпала штукатурка, видно кирпич
+    const x = (r() - 0.5) * 2 * (hu - 1);
+    s.box(0.5 + r() * 0.9, 0.25 + r() * 0.4, 0.02, x, 0.75 + r() * 0.35, -hv - 0.006, '#94604a', K.paving);
+  }
   s.done();
 }
 function cabin(E) {
@@ -1377,6 +1677,8 @@ const BUILD = {
   lowrise,
   greyhouse,
   bighouse,
+  nextdoor,
+  oldlong,
   cabin,
 };
 export function buildLandmarks(E) {

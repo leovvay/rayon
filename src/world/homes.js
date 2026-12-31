@@ -48,7 +48,7 @@ const TRI = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]],
   col = new THREE.Color(),
   m0 = new THREE.Matrix4(),
   eu = new THREE.Euler();
-class Kit {
+export class Kit {
   constructor() {
     this.P = [];
     this.N = [];
@@ -164,10 +164,10 @@ class Kit {
   }
 }
 
-const vertexShader = `attribute vec4 q; varying vec3 p, n, c, e; varying vec4 o;
+export const vertexShader = `attribute vec4 q; varying vec3 p, n, c, e; varying vec4 o;
   void main() { p = position; n = normal; c = color; o = q; vec4 mv = relV(modelMatrix * vec4(position, 1.));
     e = transpose(mat3(viewMatrix * modelMatrix)) * -mv.xyz; gl_Position = projectionMatrix * mv; }`;
-const fragmentShader =
+export const fragmentShader =
   `varying vec3 p, n, c, e; varying vec4 o; uniform sampler2D tN; uniform vec3 uSky; uniform float uT, uF;
   uniform vec4 uW[4], uL[4]; uniform vec3 uC[4];
   float h1(vec2 a) { return fract(sin(dot(a, vec2(12.99, 78.23))) * 43758.5); }
@@ -205,10 +205,10 @@ const fragmentShader =
     if (K == 12) { gl_FragColor = vec4(L.w > .01 || c.r < .5 ? c * mix(vec3(1.), C, .4) * 1.55 : c * .5, 1.); return; }
     k *= mix(.86, 1.1, g1 * .6 + g2 * .4);
     float y = p.y - uF, up = 1. - an.y; float ao = mix(1., mix(.7, 1., smoothstep(0., .3, y)) * mix(.82, 1., smoothstep(0., .4, ${H} - y)), up);
-    vec3 l = W.xyz - p; float d = dot(l, l); l = normalize(l); float f = max(dot(l, nn), 0.), S = abs(l.z);
+    vec3 l = W.xyz - p; float d = dot(l, l); l = normalize(l); float f = max(dot(l, nn), 0.), S = W.w > 1.5 ? abs(l.x) : abs(l.z);
     vec3 day = W.w > .5 ? uSky * (.13 + (f * .9 + .22) * max(S + .25, .15) * 3.6 / (1.4 + d * .62)) : uSky * .05;
     vec3 a = L.xyz - p; float d2 = dot(a, a); a = normalize(a); vec3 lamp = C * L.w * (max(dot(a, nn), 0.) + .2) / (.9 + d2 * .5);
-    vec3 r = reflect(-normalize(e), nn); vec3 sp = gl * (uSky * pow(max(dot(r, l), 0.), 26.) * W.w * 1.4 + C * L.w * pow(max(dot(r, a), 0.), 40.) * .6);
+    vec3 r = reflect(-normalize(e), nn); vec3 sp = gl * (uSky * pow(max(dot(r, l), 0.), 26.) * min(W.w, 1.) * 1.4 + C * L.w * pow(max(dot(r, a), 0.), 40.) * .6);
     gl_FragColor = vec4((k * (day + lamp) + sp * .35) * ao * 1.35, 1.); }`;
 
 export function buildHomes(st, world, T, basis, bays) {

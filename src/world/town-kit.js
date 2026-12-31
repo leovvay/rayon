@@ -18,6 +18,8 @@ export const K = {
   tile: 7,
   leaf: 8,
   glow: 9,
+  brick: 10,
+  jet: 11,
 };
 
 // ── лист: окна, двери, решётки, вывески. 6 × 6 клеток ──
@@ -520,7 +522,7 @@ function solidMaterial(noise) {
         else if (k == 6.) { float b = vW.y / .15, t = fract(sin(floor(b) * 41.3) * 9631.7), a = 1. - smoothstep(.04, .12, px); c *= mix(1., mix(.82, 1.1, t) * (1. - .5 * step(fract(b), .1)) * mix(.8, 1.1, texture2D(tN, vec2(h * .3, vW.y * 5.)).r), a); }
         else if (k == 7.) { vec2 b = vec2(w.x / .3, vW.y / .2); float t = fract(sin(dot(floor(b), vec2(41.3, 17.9))) * 9631.7), a = 1. - smoothstep(.05, .16, px); c *= mix(1., mix(.75, 1.2, t) * (.62 + .5 * abs(fract(b.x) - .5) * 2.) * mix(.7, 1.05, smoothstep(0., .4, fract(b.y))), a); }
         else if (k == 8.) { c *= mix(.45, 1.5, texture2D(tN, vW.xz * 1.3 + vW.y * .9).b) * mix(.8, 1.2, n2); gR = 1.; }
-        else if (k == 10.) { vec2 b = vec2(w.x / .26, vW.y / .077); b.x += mod(floor(b.y), 2.) * .5; vec2 f = abs(fract(b) - .5); float t = fract(sin(dot(floor(b), vec2(41.3, 17.9))) * 9631.7), a = 1. - smoothstep(.02, .07, px); c *= mix(.95, mix(.86, 1.08, t) * (1. - .2 * step(.43, max(f.x + .03, f.y - .03))), a); }
+        else if (k == 10.) { vec2 b = vec2(w.x / .26, vW.y / .077); b.x += mod(floor(b.y), 2.) * .5; vec2 f = abs(fract(b) - .5); float t = fract(sin(dot(floor(b), vec2(41.3, 17.9))) * 9631.7), a = 1. - smoothstep(.02, .07, px); c *= mix(.95, mix(.86, 1.08, t) * (1. - .32 * step(.43, max(f.x - .045, f.y - .03))), a); }
         else if (k == 9.) gGlow = uDark;
         if (k == 11. && uWin > .4) discard; // зимой фонтан молчит
         if (k != 9.) c = mix(c, vec3(.78, .80, .83) * mix(.88, 1.04, n1), uWin * smoothstep(.45, .8, n.y) * smoothstep(.12, .4, n2 + .2));

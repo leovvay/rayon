@@ -307,7 +307,7 @@ function yards({ scene, city, T, lite }) {
           const x = a[0] + u[0] * s - u[1] * o, z = a[1] + u[1] * s + u[0] * o, L = around(x, z);
           let best = null;
           for (const h of L) {
-            if (h.st !== 4 || ((h.x - x) * -u[1] + (h.z - z) * u[0]) * side < 0) continue;
+            if (h.st !== 4 || h.own?.open || ((h.x - x) * -u[1] + (h.z - z) * u[0]) * side < 0) continue;
             const d = Math.hypot(h.x - x, h.z - z);
             if (d < 30 && (!best || d < best.d)) best = { d, h };
           }
