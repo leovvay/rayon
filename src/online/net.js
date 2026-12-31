@@ -8,6 +8,7 @@ import { touch } from '../core/boot.js';
 import { cleanLook } from '../characters/appearance.js';
 import { makeRelay } from './relay.js';
 import { NET } from '../core/config.js';
+import { PLACE, TOWN } from '../world/area.js';
 
 // Онлайн: у каждого, кто открыл страницу, своё тело. Позиция и голос идут через «комнату» claude.ai.
 // Голос: 12 кГц, 4 бита на отсчёт, кадры по 50 мс, последние шесть всегда в посылке: потеря пары посылок не слышна.
@@ -283,9 +284,9 @@ export function makeNet(
     let o = others.get(q.peer);
     if (o?.raw === P) return; // от него ничего нового
     const v = [
-      num(g[0], -2100, 2100),
+      num(g[0], -1e4, 1e4),
       num(g[1], -20, 200),
-      num(g[2], -2100, 2100),
+      num(g[2], -1e4, 1e4),
       num(g[3], -1e4, 1e4),
       num(g[4], 0, 255),
       num(g[5], -1, 4999),
@@ -834,14 +835,16 @@ export function makeNet(
   (async () => {
     const own = new URLSearchParams(location.search).get('k');
     try {
-      room = own ? null : (await globalThis.claude?.use?.('room')) || null;
+      room = own || TOWN ? null : (await globalThis.claude?.use?.('room')) || null;
     } catch {
       room = null;
     }
     const inFrame = !/(^|\.)github\.io$|^localhost$|^127\.|^$/.test(location.hostname);
     if (!room && !inFrame && NET.relay) {
       try {
-        room = await makeRelay({ ...NET.relay, name: own ? 'my-' + own.slice(0, 40) : NET.relay.name });
+        // в каждом городе своя комната: иначе чужие ходили бы посреди поля
+        const name = (own ? 'my-' + own.slice(0, 40) : NET.relay.name) + (TOWN ? '-' + PLACE : '');
+        room = await makeRelay({ ...NET.relay, name });
         if (room) {
           relay = room;
           relay.onLine = () => count();

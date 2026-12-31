@@ -28,7 +28,7 @@ export function makeBoss({ seasons, act, changed }) {
   const bad = new Set(), num = (v, m) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= m;
   const good = (w) =>
     Array.isArray(w) && w.length === 8 && Number.isInteger(w[0]) && w[0] >= 0 && w[0] < seasons.length &&
-    num(w[1], 1e14) && num(w[2], 9) && num(w[3], 2100) && num(w[4], 200) && num(w[5], 2100) && num(w[6], 1e14) &&
+    num(w[1], 1e14) && num(w[2], 9) && num(w[3], 1e4) && num(w[4], 200) && num(w[5], 1e4) && num(w[6], 1e14) &&
     w[6] < Date.now() + 864e5 && typeof w[7] === 'string' && w[7].length < 100;
   const sess = () => {
       try {

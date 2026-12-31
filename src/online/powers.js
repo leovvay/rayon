@@ -9,7 +9,7 @@ export function makePowers({ boss, net, box, touch, say, api, body }) {
   let seen = 0, busy = false, next = null;
   const good = (w) =>
     Array.isArray(w) && w.length === 7 && num(w[0], 1e14) && num(w[1], 1e14) && Number.isInteger(w[2]) &&
-    num(w[3], 2100) && num(w[4], 300) && num(w[5], 2100) && typeof w[6] === 'string' && w[6].length < 100;
+    num(w[3], 1e4) && num(w[4], 300) && num(w[5], 1e4) && typeof w[6] === 'string' && w[6].length < 100;
   async function read(w) {
     if (!good(w) || w[0] <= seen || boss.on || (w[1] && w[1] !== net.born)) return;
     if (Math.abs(Date.now() - w[0]) > 3e5) return; // старая запись
