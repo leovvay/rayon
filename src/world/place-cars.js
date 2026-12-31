@@ -1,5 +1,5 @@
 // Расставляем машины: у подъезда, на стоянках, у гаражей. Списки машин лежат в core/config.js.
-import { EXTRA } from '../core/config.js';
+import { EXTRA, PLAYER } from '../core/config.js';
 import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { canvas, rng, tex } from '../core/utils.js';
@@ -318,7 +318,15 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
     c.y = 0;
   });
   const fx = makeFx(scene, world),
-    autos = makeAutos({ scene, world, fx, list, thaw: (...a) => G.thaw(...a), near: Q.by(12, 7, 6, 5) }),
+    autos = makeAutos({
+      start: TOWN ? D.town.spawn : PLAYER.start,
+      scene,
+      world,
+      fx,
+      list,
+      thaw: (...a) => G.thaw(...a),
+      near: Q.by(12, 7, 6, 5),
+    }),
     blackCar = autos.cars[0];
   autos.cars.forEach((o) => {
     if (o.tag === 'audi') o.name = 'Audi';

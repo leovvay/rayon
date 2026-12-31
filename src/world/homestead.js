@@ -310,7 +310,7 @@ const PAINT = ['#8a7a5e', '#6f7f6a', '#7f8c94', '#94806a', '#a59a83'];
 
 // houses: частные дома {p, x, z}; free(x, z) пусто; near(x, z) чей это двор; lie высота земли; road рядом проезд
 export function placeFarm({ houses, add, pin, wall, free, lie, mark, road, near, tree }) {
-  const spots = { dig: [], gate: [], hens: [], graze: [], bench: [] };
+  const spots = { dig: [], gate: [], hens: [], graze: [], bench: [], pigs: [] };
   // занятое место помним своими клетками, а не картой города: та на телефоне крупнее, и дворы вышли бы разными
   const taken = new Set(), cell = (x, z) => Math.round(x / 0.8) * 65536 + Math.round(z / 0.8);
   let made = 0;

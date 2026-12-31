@@ -6,6 +6,7 @@ import { box, canvas, merge, paint, rng, rod, tex } from '../core/utils.js';
 import { chunks, reach } from '../render/geometry.js';
 import { distSeg, inside } from './collision.js';
 import { buildLandmarks, ownChurch, ownMemo, quay } from './town-landmarks.js';
+import { frameOf } from './town-street.js';
 
 const line = (q, s = 0) => {
   const o = [];
@@ -28,21 +29,6 @@ export const WALLS = {
   brick: ['#ece6d8', '#e2dccd', '#f0ece2', '#cf9a84', '#c08a74', '#d9b98c', '#e8d7ae', '#cfd2cc'],
 };
 const ROOFS = ['#8d8f8c', '#9a9b97', '#7f827f', '#a09d95', '#8a8c8a', '#6d3a2a', '#4d5a4c', '#7a4a34', '#54616b'];
-// прямоугольник вокруг дома вдоль его длинной стены: центр, направление, половины сторон
-export function frameOf(P) {
-  let b = null;
-  P.forEach((p, i) => {
-    const q = P[(i + 1) % P.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (!b || l > b.l) b = { l, u: [(q[0] - p[0]) / (l || 1), (q[1] - p[1]) / (l || 1)] };
-  });
-  let [ux, uz] = b.u;
-  const A = P.map((p) => p[0] * ux + p[1] * uz), B = P.map((p) => -p[0] * uz + p[1] * ux);
-  const a0 = Math.min(...A), a1 = Math.max(...A), b0 = Math.min(...B), b1 = Math.max(...B);
-  let hu = (a1 - a0) / 2, hv = (b1 - b0) / 2;
-  const cu = (a0 + a1) / 2, cv = (b0 + b1) / 2, c = [cu * ux - cv * uz, cu * uz + cv * ux];
-  if (hv > hu) [hu, hv, ux, uz] = [hv, hu, -uz, ux];
-  return { c, u: [ux, uz], hu, hv, fill: Math.abs(area(P)) / (4 * hu * hv || 1) };
-}
 // Крыша: двускатная со свесами, шифер волной. Если дом сложной формы, скаты сходятся к середине.
 // quad(вершины, нормаль, uv, вид, краска); uv.y больше 0.5 значит «шифер»
 export function houseRoof(P, top, quad, tone, r) {
@@ -278,7 +264,7 @@ function yards({ scene, city, T, lite }) {
   const STEP = lite ? 3.4 : 2.6, used = new Set(), KINDS = [0, 0, 1, 1, 2, 3, 3, 4, 5, 0];
   let made = 0;
   for (const q of city.roads) {
-    if (q.c < 1 || q.c > 2 || q.door || q.p[0][0] < city.area.x0) continue;
+    if (q.c < 1 || q.c > 2 || q.door || q.sand || q.p[0][0] < city.area.x0) continue;
     for (const side of [-1, 1]) {
       const o = (q.w / 2 + 2.6) * side;
       let cur = [], own = null;

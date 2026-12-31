@@ -6,9 +6,14 @@ import { PLACE, PLACES } from './area.js';
 import { inside } from './collision.js';
 import { LAMPS } from './daytime.js';
 import { K, makeSite } from './town-kit.js';
+import { logHouse } from './log-house.js';
+import { AXIS, HOME, inPlot } from './village-plot.js';
+import { riverBend } from './village-river.js';
+import { plotYard } from './village-yard.js';
+import { frameOf, FRONT, HOUSES, inShed, onStreet, SHEDS, spotAt, usedUp, YARDS } from './town-street.js';
 
 const KEY = PLACES[PLACE].of || PLACE;
-// [город, точка внутри контура, высота крыши, цвет обломков, что строим]
+// [город, точка внутри контура, высота стен, цвет обломков, что строим, где крыша, если внутри есть второй уровень]
 const LIST = [
   ['gomel', 6147, -133, 13.2, '#d9b56a', 'palace'],
   ['gomel', 6165, -124, 1.6, '#b7b1a5', 'grotto'],
@@ -25,7 +30,7 @@ const LIST = [
   ['hoiniki', 7571, -1597, 3.4, '#e2dccb', 'bighouse'],
   ['hoiniki', 7614.3, -1579.1, 3.4, '#cfc4ae', 'nextdoor'],
   ['hoiniki', 7564.9, -1555.6, 3.3, '#b9ad97', 'oldlong'],
-  ['buhalovka', 2939, -285, 2.9, '#b59a6e', 'cabin'],
+  ['buhalovka', 2939, -285, 3.4, '#3d444b', 'cabin', 6.1],
 ].filter((q) => q[0] === KEY);
 // где лес и аллеи не сажаем: вид на здание открыт, площадки свободны [x, z, радиус]
 const OPEN = {
@@ -88,15 +93,28 @@ export const PLOTS = {
     ['potato', 7595.2, -1621.8],
     ['greens', 7600.4, -1618.8],
     ['hothouse', 7606.6, -1614.6],
-    ['privy', 7564.2, -1639.8, '#7d8a78'],
+    ['privy', 7577.4, -1625.6, '#7d8a78'],
     ['well', 7556.4, -1604.6],
     ['tub', 7583.8, -1604.4, '#3f5f7f'],
   ],
 }[KEY] || [];
-export const openGround = (x, z) => OPEN.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2]);
+export const openGround = (x, z) =>
+  usedUp(x, z) || inPlot(x, z) || OPEN.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2]);
 export function special(P) {
   const q = LIST.find((q) => inside(q[1], q[2], P));
-  return q ? { top: q[3], tone: q[4], kind: q[5], x: q[1], z: q[2], open: q[5] === 'bighouse' } : null;
+  if (q) {
+    return {
+      top: q[3],
+      tone: q[4],
+      kind: q[5],
+      x: q[1],
+      z: q[2],
+      open: q[5] === 'bighouse' || q[5] === 'cabin',
+      roof: q[6],
+    };
+  }
+  const look = HOUSES.find((q) => inside(q[0], q[1], P)); // дом на улице Новой
+  return look ? { top: 3.2, tone: look[4], kind: 'rowhouse', x: look[0], z: look[1], look, ring: P } : null;
 }
 const near = (x, z, L, d) => L.some((q) => Math.hypot(q[0] - x, q[1] - z) < d);
 // эти церкви и памятник рисуем сами
@@ -1640,32 +1658,393 @@ function oldlong(E) { // длинный одноэтажный дом через
   }
   s.done();
 }
-function cabin(E) {
-  const s = house(E, [2939.4, -285.5], [0.607, 0.795], 3.7, 3.6, {
-    h: 2.9,
-    wall: '#b08a52',
-    kind: K.plank,
-    roof: '#4a4038',
-    sheet: K.seam,
-    k: 0.95,
-    win: 'village',
-    gable: '#8a6a3c',
-  });
-  shed(s, -9, -5.5, 4.4, 3.2, 2.2, '#5f5342', '#6f7371');
-  shed(s, -9.4, 1.6, 3, 2.6, 2, '#7b7f7d', '#6f7371');
-  logs(s, 5.6, -4.4, 2.2);
-  // колодец с двускатной крышкой
-  s.rod([7.5, -0.4, 4], [7.5, 0.8, 4], 0.55, '#9b978d', 0.55, 12);
-  for (const e of [-0.6, 0.6]) s.rod([7.5 + e, 0, 4], [7.5 + e, 1.9, 4], 0.05, '#6f5a3f', 0.05, 5);
-  s.rod([6.8, 1.45, 4], [8.2, 1.45, 4], 0.09, '#8a6f4c', 0.09, 8);
-  for (const e of [-1, 1]) {
-    s.faces([[[6.6, 1.75, 4 + e * 0.7], [8.4, 1.75, 4 + e * 0.7], [8.4, 2.3, 4], [6.6, 2.3, 4]]], '#4a4038', K.plank);
-  }
-  s.post(7.5, 4, 0.6);
-  s.done();
+function cabin(E) { // бревенчатый дом с участком у самого леса
+  riverBend(E);
+  open.push(logHouse(E, HOME, AXIS), plotYard(E));
 }
 
+// ── улица Новая ──
+function rowhouse(E, h) {
+  const [x, z, roof, sheet, wall, kind, win, gable, , , o = {}] = h.own.look, F = frameOf(h.own.ring);
+  const at = onStreet(x, z), Y = YARDS.find((q) => q.x === x && q.z === z), t = spotAt(at.s, 0);
+  // крыльцо смотрит туда, где калитка: разворачиваем дом, если надо
+  let u = F.u;
+  if ((-u[1] * t.ux + u[0] * t.uz) * Y.up < 0) u = [-u[0], -u[1]];
+  const H = 3.2, hu = F.hu, hv = F.hv, wood = kind === 'plank', k = o.barn ? 0.5 : 0.78;
+  const s = house(E, F.c, u, hu, hv, {
+      h: H,
+      wall,
+      kind: K[kind],
+      roof,
+      sheet: K[sheet],
+      k: o.hip ? 0.62 : k,
+      win,
+      gable,
+      hip: !!o.hip,
+      plain: true,
+      plinth: wood ? '#a49c90' : '#8a867d',
+    }),
+    r = s.r,
+    w = 0.1;
+  if (wood) { // углы сруба зашиты белой доской, под окнами пояс
+    const trim = o.left ? '#77705f' : '#e6e2d6';
+    for (const a of [-1, 1]) {
+      for (const b of [-1, 1]) s.box(0.2, H - 0.55, 0.2, a * (hu - 0.04), (H + 0.55) / 2, b * (hv - 0.04), trim);
+    }
+    for (const b of [-1, 1]) s.box(2 * hu, 0.09, w, 0, 1.12, b * (hv + 0.01), trim);
+    for (const a of [-1, 1]) s.box(w, 0.09, 2 * hv, a * (hu + 0.01), 1.12, 0, trim);
+  }
+  if (o.band) {
+    for (const b of [-1, 1]) s.box(2 * hu + 0.04, 0.56, 0.06, 0, 0.84, b * (hv + 0.01), '#6d2f2a', K.plank);
+    for (const a of [-1, 1]) s.box(0.06, 0.56, 2 * hv + 0.04, a * (hu + 0.01), 0.84, 0, '#6d2f2a', K.plank);
+  }
+  if (o.left) { // брошенный дом: окна забиты крест-накрест, листов не хватает
+    for (const [d, a, l] of [[0, hv, hu], [2, -hv, hu], [1, hu, hv], [3, -hu, hv]]) {
+      const n = Math.max(1, Math.round((2 * l) / 3));
+      row(d, a, -l, l, n, (X, Z, i) => {
+        if (d === 0 && i === n >> 1) return;
+        for (const q of [0.62, -0.5, 0.08]) {
+          s.box(
+            d % 2 ? 0.05 : 1.9,
+            0.17,
+            d % 2 ? 1.9 : 0.05,
+            X,
+            2 + q * 0.7,
+            Z,
+            '#8a8172',
+            0,
+            0,
+            d % 2 ? q * 0.4 : 0,
+            d % 2 ? 0 : q * 0.4,
+          );
+        }
+      }, 0.12);
+    }
+    for (let i = 0; i < 7; i++) {
+      const X = (r() - 0.5) * 1.7 * hu, q = 0.15 + r() * 0.6, e = i % 2 ? 1 : -1, y = (v) => H + hv * k * v + 0.03;
+      s.faces([[
+        [X, y(q), e * hv * (1 - q)],
+        [X + 1, y(q), e * hv * (1 - q)],
+        [X + 1, y(q + 0.16), e * hv * (0.84 - q)],
+        [
+          X,
+          y(q + 0.16),
+          e * hv * (0.84 - q),
+        ],
+      ]], '#24211d');
+    }
+  } else if (sheet === 'sheet') { // шифер чинили: светлые и тёмные листы
+    for (let i = 0; i < 5 && !o.hip; i++) {
+      const X = (r() - 0.5) * 1.7 * hu, q = 0.1 + r() * 0.6, e = i % 2 ? 1 : -1, y = (v) => H + hv * k * v + 0.03;
+      const m = 0.55 + r() * 0.5;
+      s.faces(
+        [[[X - m, y(q), e * hv * (1 - q)], [X + m, y(q), e * hv * (1 - q)], [X + m, y(q + 0.24), e * hv * (0.76 - q)], [
+          X - m,
+          y(q + 0.24),
+          e * hv * (0.76 - q),
+        ]]],
+        ['#6b6a64', '#c2bfb2', '#8a877c'][i % 3],
+        K.sheet,
+      );
+    }
+  }
+  if (!o.left) { // антенна на коньке, у половины домов тарелка
+    const t = H + (o.hip ? hv * 0.62 : hv * k), X = -hu * 0.45;
+    s.rod([X, t - 0.2, 0], [X, t + 2.6, 0], 0.022, '#7c8184', 0.018, 5);
+    for (let i = 0; i < 5; i++) {
+      s.rod(
+        [X - 0.5 + i * 0.22, t + 2.45, -0.34 + i * 0.03],
+        [X - 0.5 + i * 0.22, t + 2.45, 0.34 - i * 0.03],
+        0.008,
+        '#9aa0a2',
+        0.008,
+        4,
+      );
+    }
+    s.rod([X - 0.55, t + 2.45, 0], [X + 0.45, t + 2.45, 0], 0.012, '#9aa0a2', 0.012, 4);
+    if (r() < 0.5) s.lathe(hu * 0.7, 2.7, hv + 0.25, [[0.02, 0], [0.2, 0.03], [0.34, 0.11]], '#c9ccca', 0, 12);
+    s.rod([-hu, 2.98, -hv - 0.1], [hu, 2.98, -hv - 0.1], 0.025, '#c9a63a', 0.025, 5); // газ
+    s.rod([hu + 0.02, 0, -hv - 0.1], [hu + 0.02, 2.98, -hv - 0.1], 0.027, '#c9a63a', 0.027, 5);
+  }
+  s.done();
+}
+// заборы, калитки, сараи, столбы. Одна сетка на несколько дворов, и дом можно взорвать, не тронув соседский забор
+function newstreet(E) {
+  const { city } = E, dark = (c, k) => '#' + new THREE.Color(c).multiplyScalar(k).getHexString();
+  const homes = city.B.filter((h) => Math.abs(h.x - 7680) < 180 && Math.abs(h.z + 1745) < 170);
+  const taken = (x, z, m) => inShed(x, z, m) || homes.some((h) => inside(x, z, h.p));
+  const list = [...YARDS].sort((a, b) => a.s - b.s), GROUP = 5;
+  for (let g = 0; g < list.length; g += GROUP) {
+    const part = list.slice(g, g + GROUP), c0 = spotAt(part[part.length >> 1].s, 0);
+    const s = makeSite(E, [c0.x, c0.z], [1, 0], 300), r = s.r;
+    const L = (a, o) => { // метры вдоль улицы и вбок → свои оси
+      const p = spotAt(a, o);
+      return [p.x - c0.x, p.z - c0.z];
+    };
+    const yaw = (p, q) => -Math.atan2(q[1] - p[1], q[0] - p[0]);
+    const beam = (p, q, y, h, d, color, kind = 0) =>
+      s.box(
+        Math.hypot(q[0] - p[0], q[1] - p[1]),
+        h,
+        d,
+        (p[0] + q[0]) / 2,
+        y,
+        (p[1] + q[1]) / 2,
+        color,
+        kind,
+        yaw(p, q),
+      );
+    const post = (p, h, color, w = 0.11) => s.box(w, h + 0.3, w, p[0], h / 2 - 0.15, p[1], color);
+    const mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    // кусок забора от p до q
+    const pane = (p, q, kind, color, k = 1) => {
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]), wood = dark(color, 0.62);
+      post(p, kind === 'mesh' ? 1.25 * k : 1.5 * k, kind === 'iron' ? '#4c4f50' : wood);
+      if (kind === 'iron') {
+        beam(p, q, 0.95 * k, 1.7 * k, 0.03, color, K.sheet);
+        beam(p, q, 1.8 * k, 0.04, 0.07, dark(color, 0.8));
+      } else if (kind === 'plank') {
+        const n = Math.max(1, Math.round(l / 0.54));
+        for (let i = 0; i < n; i++) {
+          const h = (1.58 + r() * 0.12) * k;
+          beam(
+            mix(p, q, i / n),
+            mix(p, q, (i + 1) / n),
+            h / 2 + 0.03,
+            h,
+            0.025,
+            dark(color, 0.88 + r() * 0.24),
+            K.boards,
+          );
+        }
+        for (const y of [0.45, 1.3]) beam(p, q, y * k, 0.07, 0.1, wood);
+      } else if (kind === 'picket') {
+        const n = Math.max(1, Math.round(l / 0.15)), a = yaw(p, q);
+        for (let i = 0; i < n; i++) {
+          const m = mix(p, q, (i + 0.5) / n), h = (1.2 + (i % 2) * 0.05) * k;
+          s.box(0.075, h, 0.02, m[0], h / 2 + 0.08, m[1], dark(color, 0.88 + r() * 0.24), 0, a);
+        }
+        for (const y of [0.35, 0.98]) beam(p, q, y * k, 0.06, 0.07, wood);
+      } else { // жерди
+        for (const y of [0.4, 0.78, 1.14]) {
+          s.rod([p[0], y * k + r() * 0.05, p[1]], [q[0], y * k + r() * 0.05, q[1]], 0.04, '#8b7f6a', 0.032, 5);
+        }
+      }
+    };
+    const line = (P, kind, color, k) => { // ломаная без кусков, где стоит дом, сарай или идёт дорога
+      const wall = (p, q) =>
+        s.wall(p[0], p[1], q[0], q[1], (kind === 'iron' || kind === 'plank' ? 1.7 : 1.2) * k, -1).cam = false;
+      let from = null;
+      for (let i = 1; i < P.length; i++) {
+        const m = mix(P[i - 1], P[i], 0.5), X = m[0] + c0.x, Z = m[1] + c0.z;
+        const ok = !taken(X, Z, 0.2) && city.roadAt(X, Z) < 0.2 && onStreet(X, Z).d > 5.2;
+        if (ok) {
+          pane(P[i - 1], P[i], kind, color, k);
+          from ||= P[i - 1];
+        }
+        if (from && (!ok || i === P.length - 1)) {
+          wall(from, P[ok ? i : i - 1]);
+          from = null;
+        }
+      }
+    };
+    for (const h of part) {
+      const [, , , , , , , , kind, color, o = {}] = h.q, e = h.side, F = FRONT;
+      const run = (a, b, off = F) => {
+        const n = Math.max(1, Math.round((b - a) / 2.4));
+        return b - a < 0.3 ? [] : Array.from({ length: n + 1 }, (_, i) => L(a + ((b - a) * i) / n, off * e));
+      };
+      // спереди: забор, калитка метр шириной, ворота в две створки
+      const D = [h.door - 0.55, h.door + 0.55], G = [h.drive - 1.6, h.drive + 1.6];
+      const holes = h.shut ? [] : [D, G].sort((a, b) => a[0] - b[0]);
+      let a = h.s0;
+      for (const q of [...holes, [h.s1, h.s1]]) {
+        line(run(a, q[0]), kind, color, 1);
+        a = Math.max(a, q[1]);
+      }
+      if (!h.shut) {
+        const top = kind === 'mesh' ? 1.4 : 1.75,
+          paint = o.left ? '#6a6252' : kind === 'mesh' ? '#5b7a8c' : dark(color, 0.92);
+        const leaf = (p, q, turn, w0 = 0) => { // створка: рама, доски, косая
+          const l = Math.hypot(q[0] - p[0], q[1] - p[1]) - w0,
+            A = yaw(p, q) + turn,
+            co = Math.cos(A),
+            si = -Math.sin(A);
+          const at = (t) => [p[0] + co * l * t, p[1] + si * l * t], b = at(1);
+          beam(p, b, top / 2 + 0.04, top - 0.1, 0.03, paint, kind === 'iron' ? K.sheet : K.boards);
+          for (const y of [0.32, top - 0.3]) beam(p, b, y, 0.09, 0.07, dark(paint, 0.72));
+          return b;
+        };
+        const P = [L(D[0], F * e), L(D[1], F * e)], T = [L(G[0], F * e), L(G[1], F * e)], M = mix(T[0], T[1], 0.5);
+        for (const p of [...P, ...T]) {
+          s.box(0.15, top + 0.5, 0.15, p[0], top / 2 + 0.02, p[1], dark(paint, 0.6));
+          s.box(0.2, 0.05, 0.2, p[0], top + 0.29, p[1], dark(paint, 0.85));
+        }
+        leaf(P[0], P[1], e * (1.1 + r() * 0.5) * (o.left ? 1.2 : 1)); // калитка приоткрыта внутрь двора
+        const wide = r() < 0.3 && !o.left;
+        const b0 = leaf(T[0], M, wide ? e * 1.35 : 0, 0.02), b1 = leaf(T[1], M, wide ? -e * 1.35 : 0, 0.02);
+        if (!wide) s.wall(T[0][0], T[0][1], T[1][0], T[1][1], top, -1).cam = false;
+        else for (const [p, b] of [[T[0], b0], [T[1], b1]]) s.wall(p[0], p[1], b[0], b[1], top, -1).cam = false;
+        // почтовый ящик на столбе калитки, лавка у забора
+        if (!o.left) {
+          const m = L(D[0] - 0.02, (F - 0.16) * e), A = yaw(P[0], P[1]);
+          s.box(0.3, 0.36, 0.12, m[0], 1.2, m[1], ['#2f5f9a', '#3f6f58', '#8a3a30'][Math.floor(r() * 3)], 0, A);
+          const B = h.s - h.up * 2.5;
+          if (r() < 0.45) {
+            const q0 = L(B - 0.8, (F - 0.45) * e), q1 = L(B + 0.8, (F - 0.45) * e);
+            beam(q0, q1, 0.48, 0.05, 0.32, '#7d6a50');
+            for (const t of [0.12, 0.88]) {
+              s.box(0.1, 0.48, 0.26, ...[mix(q0, q1, t)].flatMap(([x, z]) => [x, 0.22, z]), '#5f5140', 0, A);
+            }
+          }
+        }
+      }
+      // межа вглубь: у соседей один забор на двоих
+      const deep = (at) => Array.from({ length: 12 }, (_, i) => L(at, (F + i * 2.4) * e));
+      const next = list.some((q) => q !== h && q.side === e && Math.abs(q.s0 - h.s1) < 0.1);
+      line(deep(h.s0), r() < 0.6 ? 'plank' : 'mesh', '#6b6150', 0.8);
+      if (!next) line(deep(h.s1), 'plank', '#6b6150', 0.8);
+    }
+    // сараи этого куска улицы
+    for (const q of SHEDS) {
+      const near = list.reduce((a, b) => Math.hypot(a.x - q.x, a.z - q.z) < Math.hypot(b.x - q.x, b.z - q.z) ? a : b);
+      if (!part.includes(near)) continue;
+      const e = q.side, vx = -q.uz * e, vz = q.ux * e, hw = q.w / 2, hd = q.d / 2, h = q.h; // v смотрит от улицы
+      const at = (a, b) => [q.x - c0.x + q.ux * a + vx * b, q.z - c0.z + q.uz * a + vz * b],
+        p3 = (a, b, y) => put3(at(a, b), y);
+      const A = Math.atan2(-q.uz, q.ux), R = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]], [mx, mz] = at(0, 0);
+      const garage = q.kind === 'garage', face = -hd - 0.03; // ворота и дверь к улице
+      if (q.kind === 'canopy') { // навес на столбах, под ним лавка
+        for (const [a, b] of R) {
+          const p = at(a, b);
+          s.rod([p[0], -0.3, p[1]], [p[0], h + (b > 0 ? 0.3 : 0), p[1]], 0.05, '#9a9a94', 0.05, 6), s.post(...p, 0.1);
+        }
+        for (let i = 0; i < 6; i++) { // полосатый
+          const a = -hw - 0.2 + (i * (q.w + 0.4)) / 6, b = a + (q.w + 0.4) / 6;
+          s.faces(
+            [[p3(a, -hd - 0.3, h), p3(b, -hd - 0.3, h), p3(b, hd + 0.3, h + 0.35), p3(a, hd + 0.3, h + 0.35)]],
+            i % 2 ? '#e6e2d8' : q.roof,
+          );
+        }
+        continue;
+      }
+      s.box(q.w, h + 0.5, q.d, mx, h / 2 - 0.25, mz, q.wall, garage ? K.brick : K.boards, A);
+      if (q.kind === 'lean') {
+        const up = h + 0.55;
+        s.faces(
+          [[
+            p3(-hw - 0.2, -hd - 0.35, up),
+            p3(hw + 0.2, -hd - 0.35, up),
+            p3(hw + 0.2, hd + 0.2, h),
+            p3(-hw - 0.2, hd + 0.2, h),
+          ]],
+          q.roof,
+          K.sheet,
+        );
+        s.faces([[p3(-hw, -hd, h), p3(hw, -hd, h), p3(hw, -hd, up - 0.04), p3(-hw, -hd, up - 0.04)]], q.wall, K.boards);
+        for (const a of [-hw, hw]) s.faces([[p3(a, -hd, h), p3(a, hd, h), p3(a, -hd, up - 0.04)]], q.wall, K.boards);
+      } else {
+        const t = h + hw * 0.62;
+        for (const a of [-1, 1]) {
+          s.faces(
+            [[
+              p3(a * (hw + 0.3), -hd - 0.3, h - 0.16),
+              p3(a * (hw + 0.3), hd + 0.3, h - 0.16),
+              p3(0, hd + 0.3, t),
+              p3(0, -hd - 0.3, t),
+            ]],
+            q.roof,
+            garage ? K.seam : K.sheet,
+          );
+          s.faces(
+            [[p3(-hw, a * hd, h), p3(hw, a * hd, h), p3(0, a * hd, t - 0.05)]],
+            q.wall,
+            garage ? K.brick : K.boards,
+          );
+        }
+      }
+      const gate = garage ? Math.min(2.5, q.w - 0.7) : 1, [gx, gz] = at(garage ? 0 : -hw * 0.35, face);
+      const tone = garage ? '#3f6f9a' : dark(q.wall, 0.7), tall = garage ? 2.1 : 1.85;
+      s.box(gate, tall, 0.05, gx, tall / 2, gz, tone, garage ? K.sheet : K.boards, A);
+      if (garage) s.box(0.03, tall, 0.07, gx, tall / 2, gz, '#22272b', 0, A);
+      for (const y of [0.4, tall - 0.35]) s.box(gate * 0.92, 0.06, 0.08, gx, y, gz, '#34322f', 0, A);
+      if (!garage && q.w > 4) {
+        const [i, j] = at(hw * 0.5, face);
+        s.box(0.7, 0.5, 0.05, i, 1.5, j, '#c9c5b8', 0, A), s.box(0.58, 0.38, 0.07, i, 1.5, j, '#20282d', 0, A);
+      }
+      R.forEach((a, i) => s.wall(...at(...a), ...at(...R[(i + 1) % 4]), h));
+    }
+    s.done();
+  }
+  // ── столбы и провода вдоль улицы, к домам отводы ──
+  const mid = spotAt(230, 0), s = makeSite(E, [mid.x, mid.z], [1, 0], 420), H = 7.6, poles = [];
+  const loc = (p) => [p.x - mid.x, p.z - mid.z];
+  for (let a = 74, i = 0; a < 480; a += 33, i++) {
+    const tries = [0, 3, -3, 6, -6].map((d) => a + d);
+    const at = tries.find((q) => {
+      const p = spotAt(q, -5.1);
+      return YARDS.every((h) => h.side > 0 || (Math.abs(h.drive - q) > 2.1 && Math.abs(h.door - q) > 0.9)) &&
+        onStreet(p.x, p.z).d > 4.6 &&
+        city.roadAt(p.x, p.z) < 0.3;
+    });
+    if (at === undefined) continue;
+    const p = spotAt(at, -5.1), [x, z] = loc(p), n = [-p.uz, p.ux]; // n смотрит на улицу
+    s.rod([x, -0.6, z], [x, H + 0.4, z], 0.13, '#a3a199', 0.085, 7);
+    s.box(1.5, 0.07, 0.07, x, H, z, '#6d6f6c', 0, Math.atan2(-n[1], n[0]));
+    s.post(x, z, 0.15);
+    const pins = [-0.68, -0.28, 0.28, 0.68].map((o) => [x + n[0] * o, H + 0.17, z + n[1] * o]);
+    for (const q of pins) s.rod([q[0], H, q[2]], q, 0.035, '#ddd9cc', 0.03, 5);
+    if (i % 2 === 0) {
+      const q = [x + n[0] * 1.9, H - 0.35, z + n[1] * 1.9];
+      s.rod([x, H - 1.1, z], q, 0.03, '#7b7e7c', 0.03, 5);
+      s.box(0.55, 0.1, 0.2, q[0], q[1], q[2], '#8d908d', 0, Math.atan2(-n[1], n[0]));
+      s.box(0.36, 0.03, 0.15, q[0], q[1] - 0.06, q[2], '#fff3d6', K.glow, Math.atan2(-n[1], n[0]));
+      LAMPS.push([...s.W(q[0], q[2]), q[1] - 0.1, 0]);
+    }
+    poles.push({ pins, x, z, s: at });
+  }
+  const wire = (p, q, sag) => {
+    let a = p;
+    for (let i = 1; i <= 5; i++) {
+      const t = i / 5,
+        b = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t - sag * 4 * t * (1 - t), p[2] + (q[2] - p[2]) * t];
+      s.rod(a, b, 0.012, '#26282a', 0.012, 3);
+      a = b;
+    }
+  };
+  poles.forEach((p, i) => {
+    const q = poles[i + 1];
+    if (q && q.s - p.s < 48) p.pins.forEach((v, k) => wire(v, q.pins[k], 0.45));
+  });
+  for (const h of YARDS) {
+    if (h.q[10]?.left || !poles.length) continue;
+    const p = poles.reduce((a, b) => Math.abs(b.s - h.s) < Math.abs(a.s - h.s) ? b : a);
+    if (Math.abs(p.s - h.s) > 24) continue;
+    const t = spotAt(h.s, h.side * Math.max(8, h.d - 4.6)), [x, z] = loc(t);
+    wire(p.pins[h.side > 0 ? 3 : 0], [x, 3.5, z], 0.35);
+  }
+  // колонка с водой, куча песка, штабель кирпича у забора
+  const thing = (a, o) => loc(spotAt(a, o));
+  {
+    const [x, z] = thing(206, 5);
+    s.rod([x, 0, z], [x, 0.95, z], 0.09, '#2f5f9a', 0.08, 9), s.ball(x, 0.97, z, 0.1, '#2f5f9a');
+    s.rod([x, 0.72, z], [x - 0.3, 0.66, z + 0.08], 0.03, '#2f5f9a', 0.03, 6);
+    s.rod([x, 0.9, z], [x + 0.12, 1.12, z], 0.014, '#7c8184', 0.014, 5);
+    s.box(1.1, 0.1, 1.1, x - 0.2, 0.02, z, '#8f8d86'), s.post(x, z, 0.14);
+  }
+  for (const [a, o, R] of [[252, -5.1, 0.95], [395, 4.9, 1.1]]) {
+    const [x, z] = thing(a, o);
+    s.lathe(x, -0.03, z, [[0.02, R * 0.62], [R * 0.45, R * 0.42], [R, 0.05], [R * 1.12, 0]], '#8d7a55', 0, 14);
+  }
+  {
+    const [x, z] = thing(150, 5.1);
+    s.box(1, 0.66, 0.5, x, 0.33, z, '#c9c2b0', K.brick, 0.6);
+    s.box(0.5, 0.13, 0.5, x + 0.1, 0.72, z, '#c9c2b0', K.brick, 0.6), s.post(x, z, 0.5);
+  }
+  s.done();
+}
 const BUILD = {
+  rowhouse,
   palace,
   grotto,
   riverside,
@@ -1686,4 +2065,5 @@ export function buildLandmarks(E) {
   const has = (k) => E.city.B.some((h) => h.own?.kind === k);
   if (has('palace')) cathedral(E), chapel(E), park(E), embankment(E), bridge(E);
   if (has('hangar')) court(E);
+  if (YARDS.length) newstreet(E);
 }

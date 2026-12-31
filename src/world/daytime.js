@@ -166,7 +166,7 @@ export function buildNight({ scene, world, city, D, road, line, lite }) {
   const home = (x, z) => city.B.some((h) => Math.abs(h.x - x) < 150 && Math.abs(h.z - z) < 150 && inside(x, z, h.p));
   const onRoad = makeRoadway(city.roads.filter((r) => r.c < 3), []); // столб на проезжей части не ставим
   for (const r of [...city.roads, ...own]) {
-    if (r.door) continue;
+    if (r.door || r.sand) continue;
     if (r.c > 2 || (r.c === 2 && r.w < 6)) continue;
     let s = 14, side = 1;
     for (let i = 1; i < r.p.length; i++) {
