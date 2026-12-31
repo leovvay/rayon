@@ -879,6 +879,23 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       size: 0.008,
     });
   };
+  // водяная пыль от колеса: летит вбок от машины и падает
+  const drop = new V3();
+  const spray = (o, u, side, d, v) => {
+    W(o, u, d + 0.05, side, drop);
+    const q = 0.3 + Math.random() * 0.5, out = Math.sign(side) * v * q * 0.5, s = 0.12 + v * 0.016;
+    api.spray?.(
+      drop.x,
+      drop.y,
+      drop.z,
+      o.vx * 0.45 - Math.cos(o.a) * out,
+      0.7 + v * q * 0.32,
+      o.vz * 0.45 + Math.sin(o.a) * out,
+      s,
+      s * 5,
+      0.5 + q * 0.6,
+    );
+  };
   // вода: по ступицу вязнет, глубже глохнет и садится на дно
   const soak = (o, dt) => {
     const d = relief.depth(o.pos.x, o.pos.z), v = Math.hypot(o.vx, o.vz);
@@ -886,16 +903,14 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
       const k = Math.exp(-dt * (0.5 + d * 3.4));
       if (!o.wade && v > 2) {
         api.sound?.('splash', o.pos, Math.min(1.4, v * 0.12));
-        for (const x of [o.S.f, 0]) {
-          for (const z of [-0.8, 0.8]) {
-            fx.burst(W(o, x, 0.3, z), 12, {
-              color: '#a9b8b8',
-              spread: [0.5, 0.1, 0.3],
-              vel: [o.vx * 0.35, 1.6 + v * 0.14, o.vz * 0.35],
-              kick: 1.6,
-              size: 0.04,
-            });
-          }
+        for (const z of [-0.8, 0.8]) for (let i = 0; i < 7; i++) spray(o, o.S.f * (1 - i * 0.12), z, d, v * 1.25);
+      } else if (v > 1.2) { // пока едет: веера из-под колёс и след за кормой
+        o.wet = (o.wet || 0) - dt * Math.min(v, 9);
+        if (o.wet < 0) {
+          o.wet = 0.55;
+          const z = Math.random() < 0.5 ? -0.8 : 0.8;
+          spray(o, o.S.f * 0.75, z, d, v);
+          spray(o, -o.S.f * 0.8, -z * 0.7, d, v * 0.45);
         }
       }
       o.vx *= k;
