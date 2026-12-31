@@ -364,7 +364,7 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     if (o.gun) {
       const i = guns.items.indexOf(o.gun);
       if (i < 0) return false;
-      if (!hands.give2(o.id, o.n)) {
+      if (!hands.give2(o.id, o.n, true)) {
         api.say('патронов и так полно');
         return false;
       }
@@ -565,27 +565,37 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     b.setAttribute('aria-pressed', id === sel && (o?.it || o?.gun) === (selO?.it || selO?.gun));
     return bind(b, id, from, o);
   };
-  // ячейка с цифрой: первые пять широкие, со стволом сбоку
-  const cell = (id, i) => {
-    const b = el('button', i < 5 ? 'gun' : 'cell'), from = 's' + i;
+  // плитка в рюкзаке: длинный ствол занимает три клетки, короткий две, мелочь одну
+  const wide = (id) => (!isW(id) || id < 7 || id > 15 ? 1 : GUN[id].long ? 3 : 2);
+  const tile = (id, copy = 0) => {
+    const w = wide(id), b = el('button', 'tile w' + w), q = hands.slots.indexOf(id);
+    b.type = 'button';
+    b.innerHTML = w > 1 ? side(id) : pic(id);
+    const a = isW(id) && id > 6 && id < 19 ? hands.arms[id] : null,
+      n = copy ? '' : a ? (hands.rich ? '∞' : id > 15 ? a.ammo : `${a.mag}/${a.ammo}`) : count(id);
+    if (w > 1) b.append(el('span', '', name(id)));
+    if (n !== '') b.append(el('b', '', n));
+    if (!copy && !api.touch && q >= 0 && q < 9) b.append(el('u', '', q + 1));
+    b.classList.toggle('held', !copy && isW(id) && id === hands.mode);
+    say1(b, id, n);
+    b.setAttribute('aria-pressed', id === sel && !selO);
+    return bind(b, id, 'bag');
+  };
+  // под цифрами: только на компьютере, там клавиши 1–9
+  const quick = (id, i) => {
+    const b = el('button', 'quick'), from = 's' + i;
     b.type = 'button';
     b.dataset.drop = from;
     b.append(el('u', '', i + 1));
-    if (id === null) {
+    if (id === null || id === undefined) {
       b.classList.add('none');
-      b.setAttribute('aria-label', 'пустая ячейка ' + (i + 1));
+      b.setAttribute('aria-label', 'клавиша ' + (i + 1) + ' свободна');
       return b;
     }
-    b.insertAdjacentHTML('beforeend', i < 5 ? side(id) : pic(id));
-    const a = isW(id) && id > 6 && have(id) ? hands.arms[id] : null,
-      n = el('b', '', a ? (id > 15 ? a.ammo : a.mag) : count(id));
-    if (a) n.append(el('small', '', ' / ' + a.ammo));
-    if (i < 5) b.append(el('span', '', name(id)));
-    b.append(n);
+    b.insertAdjacentHTML('beforeend', pic(id));
     b.classList.toggle('off', !have(id));
     b.classList.toggle('held', isW(id) && id === hands.mode && id > 0);
     say1(b, id, count(id));
-    b.setAttribute('aria-pressed', id === sel && !selO);
     return bind(b, id, from);
   };
   const seg = (L, now, f) => {
@@ -625,11 +635,22 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     const act = el('div', 'act');
     if (selO) {
       const o = selO;
+      act.append(el('strong', '', name(o.id)));
       act.append(btn('поднять', () => move(o.id, 'near', 'bag', o), 'go'));
       return act;
     }
-    if (sel === null) return act;
+    if (sel === null) {
+      act.append(
+        el(
+          'p',
+          '',
+          api.touch ? 'нажми на вещь, дважды: сразу в руку' : 'двойной клик: в руку. Тяни на цифру или наружу',
+        ),
+      );
+      return act;
+    }
     const w = isW(sel);
+    act.append(el('strong', '', name(sel)));
     if (w) {
       if (sel === hands.mode && sel) act.append(btn('убрать', () => move(sel, 'hand', 'bag')));
       else if (sel !== hands.mode && have(sel)) act.append(btn('в руку', () => move(sel, 'bag', 'hand'), 'go'));
@@ -668,18 +689,13 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     if (drag) endDrag();
     const S = hands.slots, L = near();
     seenKey = stamp(L);
-    const arms = [5, 6, CHOP, ...ARMS, 19, 20, 1, 4, 3, 2].filter((m) => !S.includes(m) && have(m)),
-      items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
+    const arms = [...ARMS].filter(have).sort((x, y) => wide(y) - wide(x)),
+      rest = [CHOP, 5, 6, 1, 4, 3, 19, 20, 2].filter(have),
+      items = KEYS.filter((k) => !(k in PUT) && num(k) > 0);
     if (selO && !L.some((o) => (o.it || o.gun) === (selO.it || selO.gun))) selO = null;
     if (!selO && sel !== null && !have(sel)) sel = null;
     const top = box.querySelector('.bag .list')?.scrollTop || 0;
-    // рядом
-    const A = el('section', 'near'), al = el('div', 'list');
-    A.dataset.drop = 'out';
-    A.append(el('h3', '', 'рядом'), al);
-    for (const o of L) al.append(line(o.id, 'near', o.n > 1 ? o.n : '', o));
-    if (!L.length) al.append(el('p', '', 'пусто. Тяни сюда, чтобы выкинуть'));
-    // рюкзак
+    // рюкзак: одна большая сетка, в ней всё, что есть
     const B = el('section', 'bag'), bl = el('div', 'list');
     B.append(
       seg(['рюкзак', 'собрать'], tab, (k) => {
@@ -690,40 +706,55 @@ export function makePack({ box, scene, world, hands, talk, life, audio, boom, ne
     );
     if (tab === 'рюкзак') {
       B.dataset.drop = 'bag';
-      for (const k of [...arms, ...items]) bl.append(line(k, 'bag', count(k)));
-      if (!arms.length && !items.length) bl.append(el('p', '', 'пусто. Поройся в мусорках, загляни в ларёк'));
+      bl.classList.add('grid');
+      for (const k of arms) {
+        bl.append(tile(k));
+        for (let i = hands.arms[k].more | 0; i > 0; i--) bl.append(tile(k, i));
+      }
+      for (const k of [...rest, ...items]) bl.append(tile(k));
       B.append(acts());
+      if (!api.touch) {
+        const Q = el('div', 'quicks');
+        for (let i = 0; i < 9; i++) Q.append(quick(S[i], i));
+        B.append(Q);
+      }
     } else bl.append(crafts());
     // сам
-    const M = el('section', 'me'), foot = el('div', 'foot');
+    const M = el('section', 'me'), foot = el('div', 'foot'), worn = api.sack();
     M.dataset.drop = 'hand';
     const health = api.hp();
     M.append(bar('здоровье', health, health < 35 ? 'low' : ''), bar('броник', api.armor(), 'vest'));
     if (health < 100 && num('bint')) foot.append(btn('перевязаться', () => use('bint'), 'go'));
     foot.append(
       btn('одежда', () => api.wear()),
+      btn('рюкзак', () => {
+        api.sack(!worn);
+        api.say(worn ? 'рюкзак не видно' : 'рюкзак на спине');
+        draw();
+      }, worn ? 'on' : ''),
       btn('отлить', () => {
         hide();
         pee();
       }),
     );
     M.append(foot);
-    // стволы
-    const G = el('section', 'guns'), big = el('div', 'big'), small = el('div', 'small');
-    const sack = el('div', 'small sack');
-    S.forEach((v, i) => (i < 5 ? big : i < 15 ? small : sack).append(cell(v, i)));
-    const cap = el('div', 'sackcap'), pin = el('i'), worn = api.sack();
-    pin.innerHTML = `<img alt="" draggable="false" src="${asset('accessories/b1i.webp')}">`;
-    cap.append(
-      pin,
-      el('span', '', 'рюкзак maharishi'),
-      btn(worn ? 'на спине' : 'не видно', () => {
-        api.sack(!worn);
-        draw();
-      }, worn ? 'go' : ''),
-    );
-    G.append(big, small, cap, sack);
-    box.replaceChildren(A, B, M, G);
+    // рядом
+    const A = el('section', 'near'), al = el('div', 'list');
+    A.dataset.drop = 'out';
+    A.append(el('h3', '', 'на земле'), al);
+    for (const o of L) al.append(line(o.id, 'near', o.n > 1 ? o.n : '', o));
+    if (!L.length) al.append(el('p', '', 'пусто. Тяни сюда, чтобы выкинуть'));
+    box.replaceChildren(B, M, A);
+    // клетка подгоняется, чтобы сетка легла ровно от края до края
+    if (tab === 'рюкзак') {
+      const c0 = parseFloat(window.getComputedStyle(box).getPropertyValue('--c')) || 60,
+        w = bl.clientWidth - 1,
+        n = Math.max(5, Math.round(w / c0));
+      if (w > 0) {
+        bl.style.setProperty('--c', (w / n).toFixed(2) + 'px');
+        bl.style.gridTemplateColumns = `repeat(${n}, var(--c))`;
+      }
+    }
     bl.scrollTop = top;
     const r = M.getBoundingClientRect(),
       a = api.pt({ clientX: r.left, clientY: r.top }),

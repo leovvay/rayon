@@ -446,7 +446,7 @@ export function makeCarver({ scene, facades, shadows }) {
         R = Math.hypot(...[0, 1, 2].map((k) => h.max[k] - h.min[k])) / 2;
       let n = 0;
       for (const s of plain) {
-        if (s.ground !== ground) continue;
+        if (s.ground !== ground && (ground || !s.o.userData.home)) continue; // лепнина особого дома рвётся вместе со стеной
         const { center: c, radius } = s.ball;
         if (Math.hypot(c.x - mid[0], c.y - mid[1], c.z - mid[2]) > radius + R) continue;
         const fresh = lift(s, h, (T) => bite(T, h));

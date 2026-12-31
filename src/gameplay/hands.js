@@ -39,6 +39,7 @@ const bottleGeo = () =>
     ], [0, 0.25]].map((p) => new THREE.Vector2(...p)),
     14,
   );
+const BAZOOKA = 15;
 const COL = ['#3f6b3a', '#6b3d18', '#5d7f86', '#6b3d18'];
 
 export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops, api, places }) {
@@ -65,17 +66,20 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
     shots = 0,
     crimeT = 0,
     hotT = 0;
-  const A = Object.fromEntries(ARMS.map((k) => [k, { own: k === 7, mag: k === 7 ? 8 : 0, ammo: k === 7 ? 48 : 0 }]));
+  const A = Object.fromEntries(
+    ARMS.map((k) => [k, { own: k === 7, mag: k === 7 ? 8 : 0, ammo: k === 7 ? 48 : 0, more: 0 }]),
+  );
   // купленное и подобранное остаётся после перезагрузки
   try {
     const q = JSON.parse(localStorage.getItem('rayon.arms') || 'null') || {};
     for (const k of ARMS) {
-      const [own, mag, ammo] = Array.isArray(q[k]) ? q[k] : [];
+      const [own, mag, ammo, more] = Array.isArray(q[k]) ? q[k] : [];
       if (!Number.isFinite(mag) || !Number.isFinite(ammo)) continue;
       A[k] = {
         own: !!own && (!GUN[k].toss || ammo > 0),
         mag: clamp(mag | 0, 0, GUN[k].mag),
         ammo: clamp(ammo | 0, 0, GUN[k].max),
+        more: clamp(more | 0, 0, 9), // такие же стволы про запас
       };
     }
   } catch { /* хранилища нет */ }
@@ -83,7 +87,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   let all = null; // главный включил «все стволы»: тут лежит то, что у него было на самом деле
   const keepArms = () => {
     if (all) return;
-    const s = JSON.stringify(Object.fromEntries(ARMS.map((k) => [k, [+A[k].own, A[k].mag, A[k].ammo]])));
+    const s = JSON.stringify(Object.fromEntries(ARMS.map((k) => [k, [+A[k].own, A[k].mag, A[k].ammo, A[k].more]])));
     if (s === armsK) return;
     armsK = s;
     try {
@@ -550,7 +554,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
   show();
   const keepSlots = () => {
     try {
-      localStorage.setItem('rayon.slots', JSON.stringify(SLOTS));
+      localStorage.setItem(all ? 'rayon.slots.all' : 'rayon.slots', JSON.stringify(SLOTS));
     } catch { /* хранилища нет */ }
   };
   try {
@@ -1520,25 +1524,29 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (v === !!all) return;
       if (v) {
         all = ARMS.map((k) => [k, { ...A[k] }]);
-        for (const k of ARMS) {
-          const e = SLOTS.indexOf(null, 1);
-          if (!SLOTS.includes(k) && e > 0) hands.setSlot(e, k);
-        }
+        all.slots = SLOTS.slice();
+        // у главного своя раскладка: базука первая, всё стреляющее под рукой. Его прежние карманы ждут выключения
+        const L = [BAZOOKA, 17, 8, 16, 18, 13, 11, 12, 14, 0, 10, 9, 7, CHOP, 5, 4, 6, 19, 20, 2];
+        try {
+          const q = JSON.parse(localStorage.getItem('rayon.slots.all') || 'null');
+          if (Array.isArray(q) && q.length === L.length && q.includes(BAZOOKA)) q.forEach((e, i) => L[i] = e);
+        } catch { /* хранилища нет */ }
+        L.forEach((e, i) => SLOTS[i] = e);
         stuff();
       } else {
-        for (const [k, a] of all) {
-          Object.assign(A[k], a);
-          if (!a.own && SLOTS.includes(k)) hands.clearSlot(SLOTS.indexOf(k));
-        }
+        for (const [k, a] of all) Object.assign(A[k], a);
+        all.slots.forEach((e, i) => SLOTS[i] = e);
         all = null;
         if (mode > 6 && !hands.has(mode)) hands.pick(0);
       }
       loadT = 0;
       show();
     },
-    give2(k, n) {
-      const s = A[k], g = GUN[k], had = s.own;
-      if (had && s.ammo >= g.max) return false;
+    give2(k, n, twin = false) {
+      const s = A[k], g = GUN[k], had = s.own, full = s.ammo >= g.max;
+      // поднял второй такой же: он ложится в рюкзак рядом с первым
+      if (had && twin && !g.toss && s.more < 9) s.more++;
+      else if (had && full) return false;
       if (!had) {
         if (!SLOTS.includes(k)) {
           const e = SLOTS.indexOf(null);
@@ -1551,7 +1559,7 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       s.ammo = Math.min(g.max, s.ammo + n);
       if (k === 8 && had && A[11].own) A[11].ammo = Math.min(GUN[11].max, A[11].ammo + (n >> 1));
       audio.hit('take', api.p);
-      api.say(had ? `патроны: ${g.name}` : `подобрал ${g.name}`);
+      api.say(had ? (twin ? `ещё один: ${g.name}` : `патроны: ${g.name}`) : `подобрал ${g.name}`);
       if (!had && k !== 7 && !(mode > 6 && trig)) hands.pick(k);
       show();
       return true;
@@ -1762,17 +1770,23 @@ export function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio,
       if (m > 6) {
         const s = A[m];
         if (!s.own) return false;
+        const two = s.more > 0, out = two ? Math.min(s.ammo, GUN[m].mag) : s.mag + s.ammo;
         api.dir(dir);
         const l = Math.hypot(dir.x, dir.z) || 1;
         guns.drop(
           { x: api.p.x + (dir.x / l) * 2.4, y: api.p.y, z: api.p.z + (dir.z / l) * 2.4 },
           m,
-          s.mag + s.ammo,
+          out,
           300,
         );
-        s.own = false;
-        s.mag = s.ammo = 0;
-        if (SLOTS.includes(m)) hands.clearSlot(SLOTS.indexOf(m));
+        if (two) {
+          s.more--;
+          s.ammo -= out;
+        } else {
+          s.own = false;
+          s.mag = s.ammo = 0;
+          if (!all && SLOTS.includes(m)) hands.clearSlot(SLOTS.indexOf(m));
+        }
       } else if (m === 1 && ap && bag.apple) bag.apple--;
       else if (m === 1 && n) n--;
       else if (m === 3 && (bag.petard || bag.bomb)) bag[bag.bomb ? 'bomb' : 'petard']--;

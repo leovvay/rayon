@@ -157,6 +157,7 @@ export function makeWreck(
       return s.house = null;
     }
     const x = (s.ax + s.bx) / 2, z = (s.az + s.bz) / 2;
+    if (s.arch) return s.house = near(x, z, 0).find((h) => inside(x, z, h.ring)) || null; // стенка проезда сквозь дом
     return s.house =
       near(x, z, 0.5).find((h) => edge(h, x, z) < 0.4 && edge(h, s.ax, s.az) < 0.5 && edge(h, s.bx, s.bz) < 0.5) ||
       null;
@@ -166,7 +167,9 @@ export function makeWreck(
     const L = Math.hypot(s.bx - s.ax, s.bz - s.az), ux = (s.bx - s.ax) / L, uz = (s.bz - s.az) / L;
     let n = [uz, 0, -ux];
     const x = (s.ax + s.bx) / 2, z = (s.az + s.bz) / 2;
-    if (inside(x + n[0] * 0.35, z + n[2] * 0.35, h.ring)) n = [-n[0], 0, -n[2]];
+    if (
+      s.arch ? (s.arch[0] - x) * n[0] + (s.arch[1] - z) * n[2] < 0 : inside(x + n[0] * 0.35, z + n[2] * 0.35, h.ring)
+    ) n = [-n[0], 0, -n[2]];
     return s.fr = { L, u: [ux, 0, uz], n };
   };
   // сколько метров от стены до противоположной
@@ -301,6 +304,17 @@ export function makeWreck(
     // торцы перекрытий и перегородок
     const g = pn.col(GRAY[(i + j * 3 + 90) % 5], 0.7);
     pn.quad(at(s0, y0 - 0.22, d0), at(s1, y0 - 0.22, d0), at(s1, y0, d0), at(s0, y0, d0), g);
+    if (!j && y0 > 0.5) { // под полом первого этажа фундамент, а не трава насквозь
+      const e = pn.col('#4c473f', 0.7), lo = pn.col('#2e2a25', 0.6);
+      pn.quad(
+        at(s0, -1, d0 - 0.05),
+        at(s1, -1, d0 - 0.05),
+        at(s1, y0 - 0.2, d0 - 0.05),
+        at(s0, y0 - 0.2, d0 - 0.05),
+        lo,
+        e,
+      );
+    }
     pn.quad(at(s0, y1, d0), at(s1, y1, d0), at(s1, y1 + 0.22, d0), at(s0, y1 + 0.22, d0), g);
     pn.quad(at(s0 - 0.07, y0, d0), at(a0, y0, d0), at(a0, y1, d0), at(s0 - 0.07, y1, d0), g);
     pn.quad(at(a1, y0, d0), at(s1 + 0.07, y0, d0), at(s1 + 0.07, y1, d0), at(a1, y1, d0), g);
