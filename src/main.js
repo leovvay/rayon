@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { PEOPLE } from './characters/residents.js';
 import { makeOccupants } from './vehicles/occupants.js';
 import { S, SEASONS } from './core/seasons.js';
-import { EXTRA, NET, PLAYER } from './core/config.js';
+import { EXTRA, HOME, NET, PLAYER } from './core/config.js';
 import { box, canvas, clamp, drain, rng, tex } from './core/utils.js';
 import { buildGround } from './world/ground.js';
 import { together, work } from './core/bits.js';
@@ -66,6 +66,7 @@ import { makeSkate, SPOT } from './vehicles/skateboard.js';
 import { setStyle, TOON } from './render/comic-style.js';
 import { makeBreakable } from './world/breakable.js';
 import { makeSmash } from './world/smashable.js';
+import { makeWreck } from './gameplay/wreck.js';
 import { makeGlass } from './world/glass.js';
 import { makeLamps } from './world/lamps.js';
 import { panes } from './world/building.js';
@@ -1929,8 +1930,9 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
       red,
       zoo: () => zoo,
       birds: () => birds,
-      trees: (c, R) => {
-        breakable.blast(c, R);
+      trees: (c, R, k, mine, set) => {
+        wreck.blast(c, R, k, { mine, set });
+        breakable.blast(c, R, k);
         smash.blast(c, R);
         glass.blast(c, R, guns.cast);
         lamps.blast(c, R);
@@ -2569,6 +2571,10 @@ const warHud = () => {
 };
 hands.link(boom, loose, guns, {
   hit: (...a) => smash.hit(...a) || glass.hit(...a),
+  wall: (h, dmg) => {
+    wreck.shot(h, dmg);
+    if (!h.o) breakable.shot(h.at, h.dir, dmg);
+  },
   shot: (...a) => smash.hit(...a),
   lamp: (...a) => lamps.shot(...a),
 });
@@ -2704,6 +2710,39 @@ const lamps = makeLamps({
   fx: hushFx,
   api: told,
 });
+const wreck = makeWreck({
+  scene,
+  world,
+  G,
+  city,
+  D,
+  facades,
+  visibility,
+  loose,
+  boom,
+  fx,
+  audio,
+  life,
+  lite,
+  home: { ...HOME, rings: homeRings, at: mainAt.o, n: mainAt.n },
+  api: {
+    p,
+    say,
+    cars: () => autos.cars,
+    shadows: () => autos.api.shadows(),
+    shake: (k) => {
+      shake = Math.max(shake, k);
+    },
+    floor: (dx, dz, t) => {
+      knocked(3.6, dx, dz);
+      say(t);
+    },
+    tell: (...a) => broken?.tell(...a),
+    quiet: () => broken?.quiet,
+    wiped: (f) => guns.scars.wipe(f),
+    lawn,
+  },
+});
 broken = makeBroken({
   poke: () => net.poke(),
   crowd: () => (net.online ? net.others.size : 0),
@@ -2714,6 +2753,9 @@ broken = makeBroken({
     4: lamps.takePost,
     5: breakable.take,
     6: (x, z, nx, nz, y) => glass.window(x, z, nx, nz, y, guns.cast),
+    ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [20 + i, wreck.takeHole(i)])),
+    30: wreck.takePit,
+    31: wreck.takeHouse,
   },
 });
 autos.api.plow = (o) => breakable.plow(o) * smash.plow(o) * glass.plow(o) * lamps.plow(o);
@@ -3834,6 +3876,7 @@ function frame(dt) {
   sport.update(dt);
   skaters.update(dt);
   skate.update(dt);
+  wreck.update(dt);
   breakable.update(dt, p);
   smash.update(dt, p);
   glass.update(dt, p);
@@ -4409,6 +4452,7 @@ cv.addEventListener('webglcontextlost', (e) => {
   if (n < 3) setTimeout(() => location.reload(), 1600);
 });
 window.district = {
+  wreck,
   party,
   glass,
   lamps,
