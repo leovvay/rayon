@@ -1,5 +1,6 @@
 // Загрузка: какое у человека устройство, проценты на экране и что делать, если игра упала на старте.
 import { Q } from './quality.js';
+import { PLACE, PLACES, TOWN } from '../world/area.js';
 import * as old from './polyfill.js'; // чего не хватает старым браузерам
 
 // страница ждёт этой отметки: если её нет, браузер не понял сам язык игры, и об этом надо сказать (см. src/index.html)
@@ -48,7 +49,7 @@ for (const k of ['keydown', 'mousedown', 'click', 'wheel', 'pointerdown', 'touch
 }
 let rested = 0;
 export const breath = (n, ms = 90) => {
-  $('go').textContent = `собираю двор: ${n}%`;
+  $('go').textContent = `${TOWN ? 'едем: ' + PLACES[PLACE].title : 'собираю двор'}: ${n}%`;
   boot.tidy?.(); // готовые картинки сразу на видеокарту, пока их холсты не накопились в памяти
   if (!touch) return document.hidden ? null : new Promise((q) => setTimeout(q, 0));
   // только что уступали, работы с тех пор почти не было: ждать кадр ещё раз незачем
