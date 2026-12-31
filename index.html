@@ -14219,6 +14219,7 @@ function farRelief(C, sat, yard, HALF) {
     return (F[k] * (1 - a) + F[k + 1] * a) * (1 - b) + (F[k + W] * (1 - a) + F[k + W + 1] * a) * b;
   };
   carve(now, wall);
+  const wide = [];
   for (const q of C.a.lot || []) {
     const p = unpack(q), X = p.map((v) => v[0]), Z = p.map((v) => v[1]);
     const ax = Math.min(...X), bx = Math.max(...X), az = Math.min(...Z), bz = Math.max(...Z);
@@ -14234,6 +14235,7 @@ function farRelief(C, sat, yard, HALF) {
         L.forEach((k, i) => G[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
         L.forEach((k, i) => F[k] += (G[i] - F[k]) * 0.8 * ss(1.5, 5.5, wall[k]));
       }
+      wide.push(L);
       continue;
     }
     let m = 0, sx = 0, sz = 0, sh = 0, xx = 0, zz = 0, xz = 0, xh = 0, zh = 0;
@@ -14262,6 +14264,27 @@ function farRelief(C, sat, yard, HALF) {
     }
   }
   carve(now, wall);
+
+
+  for (const L of wide) {
+    const MAX = 0.08 * cell, soft = new Map();
+    for (const k of L) soft.set(k, ss(1.5, 5.5, wall[k]));
+    const inn = [...soft.keys()];
+    for (let n = 0; n < 500; n++) {
+      let far = 0;
+      for (let i = 0; i < inn.length; i++) {
+        const k = inn[n % 2 ? i : inn.length - 1 - i], a = soft.get(k);
+        for (const o of [k + 1, k + W]) {
+          const b = soft.get(o), e = F[o] - F[k], over = Math.abs(e) - MAX;
+          if (b === undefined || over <= 0 || a + b < 0.01) continue;
+          const t = (Math.sign(e) * over) / (a + b);
+          F[k] += t * a, F[o] -= t * b;
+          if (over > far) far = over;
+        }
+      }
+      if (far < 0.03) break;
+    }
+  }
 
   const rough = new Set();
   for (const r of C.r) {
@@ -15137,29 +15160,48 @@ const KIT = {
   ],
 };
 
-const deck = () => [
+const blooms = (x, n) => [
+  ...[-0.45, -0.15, 0.15, 0.45].flatMap((d, i) => [
+    paint(
+      new THREE.IcosahedronGeometry(0.19, 0).scale(1, 0.85, 0.8).rotateY(i * 1.7 + n).translate(x + d, 0.62, 1.2),
+      i % 2 ? '#35602f' : '#44753a',
+    ),
+    ...[0, 1, 2].map((k) =>
+      paint(
+        new THREE.OctahedronGeometry(0.045, 0).translate(
+          x + d + Math.cos(k * 2.1 + i) * 0.1,
+          0.76 - (k % 2) * 0.05,
+          1.23 + Math.sin(k * 2.1 + i) * 0.1,
+        ),
+        ['#c2374b', '#e0b13c', '#d7d3e6'][(i + n) % 3],
+      )
+    ),
+  ]),
+];
+
+const pine = (x, n) => [
+  ...Array.from({ length: 11 }, (_, i) => {
+    const a = i * 2.4 + n, h = 0.2 + ((i * 7 + n * 3) % 5) * 0.035, u = x - 0.55 + i * 0.11;
+    return paint(
+      new THREE.ConeGeometry(0.075, h, 5).rotateX(Math.sin(a) * 0.5).rotateZ(Math.cos(a) * 0.5).translate(
+        u,
+        0.54 + h * 0.4,
+        1.2 + Math.sin(a) * 0.05,
+      ),
+      i % 3 ? '#23402b' : '#c9d0d3',
+    );
+  }),
+  box(1.24, 0.03, 0.25, x, 0.545, 1.2, '#cfd5d8'),
+];
+
+const deck = (cold) => [
   box(4.6, 0.7, 2.7, 0, -0.23, 0, '#6b4a2f'),
   ...[-1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2].map((z) => box(4.6, 0.006, 0.03, 0, 0.123, z, '#3c2919')),
   ...[-1.15, 1.15].map((x) => rod([x, 0.1, 0], [x, 2.5, 0], 0.03, '#d9d4c6', 0.03, 7)),
   ...[-1.15, 1.15].map((x) => cyl(0.27, 0.27, 0.08, x, 0.16, 0, '#2c2f31', 10)),
   ...[-1.5, 0, 1.5].flatMap((x, n) => [
     box(1.3, 0.42, 0.3, x, 0.33, 1.2, '#4a3524'),
-    ...[-0.45, -0.15, 0.15, 0.45].flatMap((d, i) => [
-      paint(
-        new THREE.IcosahedronGeometry(0.19, 0).scale(1, 0.85, 0.8).rotateY(i * 1.7 + n).translate(x + d, 0.62, 1.2),
-        i % 2 ? '#35602f' : '#44753a',
-      ),
-      ...[0, 1, 2].map((k) =>
-        paint(
-          new THREE.OctahedronGeometry(0.045, 0).translate(
-            x + d + Math.cos(k * 2.1 + i) * 0.1,
-            0.76 - (k % 2) * 0.05,
-            1.23 + Math.sin(k * 2.1 + i) * 0.1,
-          ),
-          ['#c2374b', '#e0b13c', '#d7d3e6'][(i + n) % 3],
-        )
-      ),
-    ]),
+    ...(cold ? pine(x, n) : blooms(x, n)),
   ]),
 ];
 KIT.terrace = () => [
@@ -15190,7 +15232,7 @@ KIT.terrace = () => [
   ]),
 ];
 KIT.terracew = () => [
-  ...deck(),
+  ...deck(true),
   ...[-1.15, 1.15].map((x) => cyl(0.17, 0.05, 1.35, x, 1.86, 0, '#ffffff', 8)),
 ];
 
@@ -15859,6 +15901,69 @@ function makeRoadway(roads, lots) {
 }
 
 return { makeRoadway: makeRoadway };})();
+$m["src/render/haze.js"] = (() => {
+
+const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { MOOD: MOOD } = $m["src/core/config.js"];
+const { Q: Q } = $m["src/core/quality.js"];
+const { eachShader: eachShader } = $m["src/world/terrain.js"];
+
+const low = { value: new THREE.Vector4(-1, 0, 0, 1) };
+const setHaze = (west, dusk, night) => {
+  const l = Math.hypot(west.x, west.z) || 1;
+  low.value.set(west.x / l, dusk * (1 - night), west.z / l, dusk * (1 - 0.6 * night));
+};
+
+const HAZE = `uniform vec4 uLow;
+vec3 hazeC(vec3 c, float w, float e) {
+  float a = max(1. - .8 * abs(e), 0.), k = a * a;
+  if (w < 0.) return c * (1. + vec3(.34, .19, .02) * (w * uLow.y * k));
+  float g = w * w, r = g * g;
+  return c * (1. + vec3(.02, -.34, -.67) * (g * k * uLow.y)) + vec3(1., .40, .10) * (uLow.w * k * k * k * g * (.22 + .75 * r * r));
+}
+`;
+const C = THREE.ShaderChunk;
+C.fog_pars_vertex = `#ifdef USE_FOG
+  varying float vFogDepth; varying vec2 vHz; uniform vec4 uLow;
+#endif`;
+
+C.fog_vertex = `#ifdef USE_FOG
+  vec3 fogV = mvPosition.xyz * mat3(viewMatrix); float fogY = cameraPosition.y + fogV.y - rS;
+  vFogDepth = length(mvPosition.xyz) * (1.0 + ${MOOD.lowCloud.toFixed(3)} * smoothstep(8.0, 34.0, fogY));
+  vHz = vec2(dot(fogV.xz, uLow.xz), fogV.y);
+#endif`;
+C.fog_pars_fragment = `#ifdef USE_FOG
+  uniform vec3 fogColor; varying float vFogDepth; varying vec2 vHz; ${HAZE}
+  #ifdef FOG_EXP2
+    uniform float fogDensity;
+  #else
+    uniform float fogNear; uniform float fogFar;
+  #endif
+#endif`;
+C.fog_fragment = `#ifdef USE_FOG
+  vec3 fogC = fogColor;
+  #ifdef FOG_EXP2
+    float fogD = fogDensity * vFogDepth; fogD *= fogD;
+
+    if (uLow.w > .01 && fogD > .004) { vec2 hz = vHz / vFogDepth; fogC = hazeC(fogC, hz.x, hz.y); if (hz.x > 0.) fogD += fogD * .9 * uLow.w * hz.x * hz.x * hz.x; }
+    float fogFactor = 1. - exp(-fogD);
+  #else
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  #ifdef FOG_LATE
+    fogC = CustomToneMapping(fogC);
+  #endif
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, fogFactor);
+#endif`;
+
+eachShader.push((s, m) => {
+  if (!/fog_pars_fragment/.test(s.fragmentShader)) return;
+  s.uniforms.uLow = low;
+
+  if (Q.direct && !m.isShaderMaterial && m.toneMapped) s.fragmentShader = '#define FOG_LATE\n' + s.fragmentShader;
+});
+
+return { low: low, setHaze: setHaze, HAZE: HAZE };})();
 $m["src/world/daytime.js"] = (() => {const { makeRoadway: makeRoadway } = $m["src/world/roadway.js"];
 const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { Q: Q } = $m["src/core/quality.js"];
@@ -15867,6 +15972,7 @@ const { box: box, clamp: clamp, merge: merge, rod: rod, thin: thin } = $m["src/c
 const { AREA: AREA } = $m["src/world/area.js"];
 const { distSeg: distSeg, inside: inside } = $m["src/world/collision.js"];
 const { relief: relief } = $m["src/world/terrain.js"];
+const { setHaze: setHaze } = $m["src/render/haze.js"];
 
 
 const DAY = 144 * 60;
@@ -15964,6 +16070,7 @@ function tellTime(q, k, ins = 0) {
     ? 0.62 * ss(b - 0.9, b + 0.8, h) * (1 - 0.62 * ss(22.6, 24, h))
     : 0.24 - 0.2 * ss(0, 2, h) + 0.42 * ss(5, 7, h) * (1 - ss(a, a + 1.4, h));
   N.west.value.set(h > 12 ? -1 : 1, 0.05, h > 12 ? 0.25 : -0.3).normalize();
+  setHaze(N.west.value, d, n);
   const dk = d * (1 - n) * 0.62, w = q.win;
   const far = w ? DARK.snow : DARK.fog;
   air.fog.set(q.fog).lerp(DUSK.fog, dk).lerp(far, n);
@@ -19122,7 +19229,8 @@ else if (k == 6. || k == 9.) {
         `if (gW > .01) {
         vec3 V = normalize(vViewPosition), R = inverseTransformDirection(reflect(-V, normal), viewMatrix); float el = abs(R.y), az = atan(R.x, R.z);
         float th = .05 + .10 * textureLod(tN, vec2(az * .9, .37), 2.).r + .05 * textureLod(tN, vec2(az * 3.1, .71), 2.).g, F = .03 + .97 * pow(1. - clamp(dot(normal, V), 0., 1.), 4.);
-        vec3 air = mix(fogColor, fogColor * uZen, smoothstep(.02, .55, el)), wood = fogColor * mix(vec3(.13, .12, .10), vec3(.050, .078, .030), uGreen);
+        vec3 air = mix(fogColor, fogColor * uZen, smoothstep(.02, .55, el)); if (uLow.w > .01) air = hazeC(air, dot(normalize(R.xz + 1e-4), uLow.xz), el);
+        vec3 wood = fogColor * mix(vec3(.13, .12, .10), vec3(.050, .078, .030), uGreen);
         vec3 re = mix(air, mix(wood, fogColor, .07), smoothstep(th + .07, th - .09, el + gRip));
         outgoingLight = mix(outgoingLight, outgoingLight - reflectedLight.indirectSpecular + mix(-reflectedLight.indirectDiffuse * .4, re, F), gW); }
       #include <opaque_fragment>`,
@@ -48571,6 +48679,120 @@ function makeBeam(scene, rigid) {
 }
 
 return { makeNav: makeNav, makeBeam: makeBeam };})();
+$m["src/characters/backpack.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
+const { box: box, merge: merge, paint: paint, rod: rod } = $m["src/core/utils.js"];
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const pillow = (w, h, d, x, y, z, c, e = 0.42, sag = 0) => {
+  const g = new THREE.SphereGeometry(1, 22, 16), P = g.attributes.position, f = (v) => Math.sign(v) * Math.abs(v) ** e;
+  for (let i = 0; i < P.count; i++) {
+    const a = P.getX(i), b = P.getY(i), q = P.getZ(i), r = Math.hypot(a, q) || 1, k = r ** e;
+    const Y = f(b), fat = 1 - sag * Y;
+    P.setXYZ(i, f(a / r) * k * w * 0.5 * (1 - sag * 0.4 * Y), Y * h * 0.5, f(q / r) * k * d * 0.5 * fat);
+  }
+  g.computeVertexNormals();
+  return paint(g.translate(x, y, z), c);
+};
+
+const strap = (pts, w, t, c, n = 22) => {
+  const path = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), P = [], I = [];
+  for (let i = 0; i <= n; i++) {
+    const p = path.getPoint(i / n), d = path.getTangent(i / n);
+    const o = V(p.x * 0.4, Math.max(0, p.y - 0.4) * 6, p.z).normalize(), s = o.clone().cross(d).normalize();
+    o.crossVectors(d, s).normalize();
+    for (const [a, b] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
+      const q = p.clone().addScaledVector(s, a * w * 0.5).addScaledVector(o, b * t);
+      P.push(q.x, q.y, q.z);
+    }
+    if (i) {
+      for (let k = 0; k < 4; k++) {
+        const a = i * 4 + k, b = i * 4 + ((k + 1) % 4);
+        I.push(a - 4, b - 4, a, b - 4, b, a);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setIndex(I);
+  const flat = g.toNonIndexed();
+  flat.computeVertexNormals();
+  return paint(flat, c);
+};
+const tint = (c, k) => '#' + new THREE.Color(c).multiplyScalar(k).getHexString();
+const zip = (L, w, h, x, y, z, c) => {
+  const P = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * (i / 10);
+    P.push([x - Math.cos(a) * w * 0.5, y + Math.sin(a) ** 0.6 * h, z]);
+  }
+  for (let i = 1; i < P.length; i++) L.push(rod(P[i - 1], P[i], 0.0035, c, 0.0035, 5));
+  L.push(box(0.008, 0.03, 0.005, x + w * 0.5, y - 0.012, z - 0.005, '#b9bcc0'));
+};
+let mat = null;
+function backpack(color, school = false) {
+  const L = [], dark = tint(color, 0.55), trim = '#1b1c1f', B = -0.205;
+  if (school) {
+    L.push(pillow(0.28, 0.35, 0.15, 0, 0.24, B, color, 0.24));
+    L.push(pillow(0.285, 0.13, 0.165, 0, 0.36, B - 0.002, dark, 0.26));
+    L.push(pillow(0.21, 0.15, 0.06, 0, 0.15, B - 0.085, color, 0.26));
+    L.push(
+      box(0.2, 0.014, 0.004, 0, 0.195, B - 0.1155, '#d9dcd2'),
+      box(0.24, 0.014, 0.004, 0, 0.312, B - 0.0835, '#d9dcd2'),
+    );
+    for (const s of [-1, 1]) L.push(box(0.026, 0.04, 0.012, s * 0.07, 0.29, B - 0.083, trim));
+  } else {
+    L.push(pillow(0.3, 0.43, 0.16, 0, 0.245, B, color, 0.4, 0.16));
+    L.push(pillow(0.225, 0.2, 0.075, 0, 0.145, B - 0.085, color, 0.38, 0.14));
+    L.push(pillow(0.17, 0.085, 0.04, 0, 0.335, B - 0.072, color, 0.4));
+    for (const s of [-1, 1]) L.push(pillow(0.05, 0.16, 0.1, s * 0.148, 0.12, B, dark, 0.45, 0.1));
+    L.push(pillow(0.28, 0.05, 0.15, 0, 0.045, B, dark, 0.4));
+    zip(L, 0.19, 0.035, 0, 0.205, B - 0.112, trim);
+    zip(L, 0.13, 0.012, 0, 0.345, B - 0.093, trim);
+    L.push(box(0.045, 0.03, 0.004, 0, 0.115, B - 0.1235, '#c9c6bb'));
+  }
+  L.push(
+    strap(
+      [V(-0.035, 0.435, B + 0.05), V(-0.03, 0.478, B + 0.045), V(0.03, 0.478, B + 0.045), V(0.035, 0.435, B + 0.05)],
+      0.02,
+      0.006,
+      trim,
+      12,
+    ),
+  );
+  for (const s of [-1, 1]) {
+    L.push(strap(
+      [
+        V(s * 0.07, 0.4, -0.13),
+        V(s * 0.09, 0.468, -0.07),
+        V(s * 0.1, 0.48, 0),
+        V(s * 0.105, 0.44, 0.085),
+        V(s * 0.108, 0.35, 0.13),
+        V(s * 0.118, 0.24, 0.135),
+      ],
+      0.048,
+      0.01,
+      dark,
+    ));
+    L.push(strap(
+      [
+        V(s * 0.118, 0.245, 0.137),
+        V(s * 0.145, 0.16, 0.105),
+        V(s * 0.17, 0.1, 0.01),
+        V(s * 0.13, 0.07, -0.13),
+      ],
+      0.02,
+      0.005,
+      trim,
+      14,
+    ));
+    L.push(box(0.034, 0.022, 0.012, s * 0.118, 0.243, 0.143, trim));
+  }
+  mat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
+  return new THREE.Mesh(merge(L), mat);
+}
+
+return { backpack: backpack };})();
 $m["src/npc/wardrobe.js"] = (() => {const THREE = $m["node_modules/three/build/three.module.min.js"];
 const { box: box, merge: merge, rod: rod } = $m["src/core/utils.js"];
 const { S: S } = $m["src/core/seasons.js"];
@@ -48580,21 +48802,12 @@ const { need: need } = $m["src/render/paging.js"];
 const { Q: Q } = $m["src/core/quality.js"];
 const { makeHero: makeHero, warmHero: warmHero } = $m["src/characters/hero.js"];
 const { makePerson: makePerson, personSteps: personSteps } = $m["src/characters/figure.js"];
+const { backpack: backpack } = $m["src/characters/backpack.js"];
 
 function dressed(look) {
   const h = makeHero(null, look), { rig } = h;
   return { g: h.obj, l: rig.l, arms: rig.arms, kn: rig.kn, el: rig.el, head: rig.head, body: rig.body, hold3: h.hold3 };
 }
-const satchel = (o) => {
-  const g = merge([
-    box(0.26, 0.32, 0.14, 0, 0.24, -0.2, o.pack),
-    box(0.2, 0.15, 0.05, 0, 0.17, -0.29, o.pack),
-    box(0.04, 0.3, 0.02, -0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.04, 0.3, 0.02, 0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.27, 0.02, 0.15, 0, 0.34, -0.2, '#d9d6cc'),
-  ]);
-  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
-};
 
 async function prepareWardrobe(all, lite, progress, cam, where) {
 
@@ -48615,7 +48828,7 @@ async function prepareWardrobe(all, lite, progress, cam, where) {
     let q = f.suits[key];
     if (!q) {
       q = f.suits[key] = ready ?? (f.o.look ? dressed(f.o.look) : makePerson(f.o, { light, sit: f.sit, lite }));
-      if (f.o.pack) q.body?.add(satchel(f.o));
+      if (f.o.pack) q.body?.add(backpack(f.o.pack, !!f.o.safe));
       if (things[f.job]) {
         const m = new THREE.Mesh(things[f.job](), thingM);
         m.position.set(0, -0.345, 0.04);
@@ -54365,6 +54578,7 @@ const { Q: Q } = $m["src/core/quality.js"];
 const { S: S } = $m["src/core/seasons.js"];
 const { MOOD: MOOD } = $m["src/core/config.js"];
 const { N: dusk } = $m["src/world/daytime.js"];
+const { HAZE: HAZE, low: low } = $m["src/render/haze.js"];
 const { lerp: lerp, merge: merge, paint: paint, rng: rng } = $m["src/core/utils.js"];
 
 function buildSky(scene, T) {
@@ -54380,17 +54594,18 @@ function buildSky(scene, T) {
       uCl: { value: 1 },
       uNi: dusk.n,
       uDu: dusk.dusk,
-      uWe: dusk.west,
+      uLow: low,
     },
     vertexShader:
       'varying vec3 d; void main() { d = normalize(position); vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 d; uniform sampler2D tN; uniform vec3 uF, uTop, uWe; uniform float uT, uCl, uNi, uDu;
+    fragmentShader:
+      `${HAZE}varying vec3 d; uniform sampler2D tN; uniform vec3 uF, uTop; uniform float uT, uCl, uNi, uDu;
       void main() { vec3 v = normalize(d); vec2 p = v.xz / (max(v.y, 0.) + .28);
         float n = texture2D(tN, p * .11 + uT * .0011).r * .6 + texture2D(tN, p * .23 - uT * .0008).g * .4;
         float h = smoothstep(.02, .55, v.y);
         vec3 grey = uF * mix(1., mix(.80, 1.14, smoothstep(.25, .75, n)), h), blue = mix(mix(uF, uTop * mix(1.05, .72, v.y), h), mix(vec3(.80, .81, .82), vec3(1., .62, .46), uDu * .8) * mix(.86, 1.05, n) * (1. - .965 * uNi), smoothstep(.62 - uCl * .3, .82 - uCl * .22, n) * h);
         vec3 c = mix(blue, grey, step(.99, uCl));
-        if (uDu > .01) { float w = max(dot(normalize(vec3(v.x, 0., v.z) + 1e-4), normalize(vec3(uWe.x, 0., uWe.z))), 0.); c += vec3(1., .36, .12) * uDu * pow(w, 3.) * exp(-abs(v.y) * 5.) * .55 * (1. - .6 * uNi); }
+        if (uLow.w > .01) c = hazeC(c, dot(normalize(v.xz + 1e-4), uLow.xz), v.y);
         if (uNi > .01) {
           float cl = smoothstep(.62 - uCl * .3, .82 - uCl * .22, n) * h; c += vec3(.20, .115, .05) * uNi * exp(-max(v.y, 0.) * 7.) * .22;
           vec3 g = v * 190., i = floor(g), q = fract(g) - .5; vec3 e = fract(sin(vec3(dot(i, vec3(127.1, 311.7, 74.7)), dot(i, vec3(269.5, 183.3, 246.1)), dot(i, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
@@ -68163,22 +68378,37 @@ function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     });
   };
 
+  const drop = new V3();
+  const spray = (o, u, side, d, v) => {
+    W(o, u, d + 0.05, side, drop);
+    const q = 0.3 + Math.random() * 0.5, out = Math.sign(side) * v * q * 0.5, s = 0.12 + v * 0.016;
+    api.spray?.(
+      drop.x,
+      drop.y,
+      drop.z,
+      o.vx * 0.45 - Math.cos(o.a) * out,
+      0.7 + v * q * 0.32,
+      o.vz * 0.45 + Math.sin(o.a) * out,
+      s,
+      s * 5,
+      0.5 + q * 0.6,
+    );
+  };
+
   const soak = (o, dt) => {
     const d = relief.depth(o.pos.x, o.pos.z), v = Math.hypot(o.vx, o.vz);
     if (d > 0.12) {
       const k = Math.exp(-dt * (0.5 + d * 3.4));
       if (!o.wade && v > 2) {
         api.sound?.('splash', o.pos, Math.min(1.4, v * 0.12));
-        for (const x of [o.S.f, 0]) {
-          for (const z of [-0.8, 0.8]) {
-            fx.burst(W(o, x, 0.3, z), 12, {
-              color: '#a9b8b8',
-              spread: [0.5, 0.1, 0.3],
-              vel: [o.vx * 0.35, 1.6 + v * 0.14, o.vz * 0.35],
-              kick: 1.6,
-              size: 0.04,
-            });
-          }
+        for (const z of [-0.8, 0.8]) for (let i = 0; i < 7; i++) spray(o, o.S.f * (1 - i * 0.12), z, d, v * 1.25);
+      } else if (v > 1.2) {
+        o.wet = (o.wet || 0) - dt * Math.min(v, 9);
+        if (o.wet < 0) {
+          o.wet = 0.55;
+          const z = Math.random() < 0.5 ? -0.8 : 0.8;
+          spray(o, o.S.f * 0.75, z, d, v);
+          spray(o, -o.S.f * 0.8, -z * 0.7, d, v * 0.45);
         }
       }
       o.vx *= k;
@@ -71839,12 +72069,6 @@ const { N: N } = $m["src/world/daytime.js"];
 const { FLAT: FLAT } = $m["src/render/flat-shading.js"];
 const { flavor: flavor } = $m["src/world/terrain.js"];
 
-THREE.ShaderChunk.fog_vertex = `
-#ifdef USE_FOG
-  float fogY = cameraPosition.y + (mvPosition.xyz * mat3(viewMatrix)).y - rS;
-  vFogDepth = length(mvPosition.xyz) * (1.0 + ${MOOD.lowCloud.toFixed(3)} * smoothstep(8.0, 34.0, fogY));
-#endif`;
-
 const VHEAD = `varying vec3 vW; varying vec3 vWN;\n`;
 const VTAIL = `
   vW = cameraPosition + mvPosition.xyz * mat3(viewMatrix); vW.y -= rS;
@@ -74167,6 +74391,7 @@ Object.assign(autos.api, {
   range: () => (cfg.auto ? Math.max(0.5, LK[tier]) : cfg.draw / 100),
   mine: () => (life?.ride?.car && !life.seat ? life.ride : null),
   sound: (k, at, v) => audio.hit(k, at, v),
+  spray: (x, y, z, vx, vy, vz, s0, s1, t) => boom.puff(boom.kinds.STEAM, x, y, z, vx, vy, vz, s0, s1, t, 6),
   drown: (o) => {
     if (life?.ride === o) say('заглохла. вода в моторе, вылезай');
   },
@@ -76204,6 +76429,7 @@ function spook(dt, t, indoor) {
   sky.uniforms.uCl.value = S.q.cloud + (1 - S.q.cloud) * k;
   sun.color.copy(glow.sun);
   sun.intensity = glow.sunI * (1 - 0.72 * k);
+  sun.shadow.intensity = 1 - 0.45 * N.dusk.value * (1 - n);
   skyPower(glow.env * (1 - 0.4 * k));
   autos.dim = 1 - 0.8 * n;
   for (const g of [M.glass, M.glassFar]) g.uniforms.uSky.value.copy(gloomed);
