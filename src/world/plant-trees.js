@@ -231,8 +231,16 @@ export async function plantTrees(
   G.walkAt = (x, z) => Math.max(walk0(x, z), G.trodAt(x, z)); // на протоптанном трава не растёт
   await breath(38);
   const forest = buildTrees(scene, T, trees, lite, shade);
+  world.pads = [];
+  const own = scene.children.length;
+  for (const b of later) buildCustom(scene, b, M, world, G);
+  for (const o of scene.children.slice(own)) if (o.isMesh) o.userData.wreck = 'house';
   // у стен отмостка, у подъездов плиты: там трава не растёт
   const slab = (x, z) =>
+    world.pads.some(([a, b, ux, uz, half, n]) => {
+      const dx = x - a, dz = z - b, q = dz * ux - dx * uz;
+      return q > -0.2 && q < n && Math.abs(dx * ux + dz * uz) < half;
+    }) ||
     (Math.abs(x - SPOT.x) < SPOT.hu + 0.1 && Math.abs(z - SPOT.z) < SPOT.hv + 0.1) ||
     world.platformsAt(x, z).some((p) => {
       const dx = x - p.x, dz = z - p.z;
@@ -246,9 +254,6 @@ export async function plantTrees(
   buildTrails(scene, detail, G, D, M, trees, (x, z) => near(x, z, 0.8) < 0.8, lite);
   const plants = detail.build(scene);
   G.walkAt = walk0;
-  const own = scene.children.length;
-  for (const b of later) buildCustom(scene, b, M, world, G);
-  for (const o of scene.children.slice(own)) if (o.isMesh) o.userData.wreck = 'house';
   // город вокруг двора
   await breath(42);
   const city = buildCity({ scene, D, T, world, trees: forest, lite });

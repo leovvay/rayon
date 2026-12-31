@@ -4,6 +4,7 @@ import { box, canvas, lighter, merge, paint, rng, rod, tex } from '../core/utils
 import { inside } from './collision.js';
 import { roof } from './building.js';
 import { cornerShop } from './corner-shop.js';
+import { backWalls } from './back-walls.js';
 
 // Приметные здания района, перерисованные по виду с улицы: торговый центр с волнистой крышей, почта, круглый дом, мастерские.
 export const CUSTOM = new Set([118, 131, 128, 119, 105]);
@@ -571,7 +572,10 @@ export function buildCustom(scene, b, M, world, G) {
       put(F, 0.05, h, 0.06, s - w / 2 + (w * k) / Math.round(w / 0.9), y, n + 0.03, '#c9c9c4');
     }
   };
+  const edges = [];
+  let high = 0;
   const body = (H, color, skip = () => false) => {
+    high = H;
     P.forEach((p, i) => {
       const q = P[(i + 1) % P.length], F = frame(p, q, P);
       if (F.l < 0.3) return;
@@ -581,6 +585,8 @@ export function buildCustom(scene, b, M, world, G) {
         box(F.l + 0.12, 0.55, 0.34, F.l / 2, 0.27, -0.1, '#6f6c66').applyMatrix4(F.m),
       );
       world.seg(p, q, -5, H - 0.3);
+      F.tone = new THREE.Color(c);
+      edges.push(F);
     });
     world.surf(P, H - 0.12);
     roof(P, H, M, scene, { vents: 3, r, edge: '#7d7f80' });
@@ -859,6 +865,18 @@ export function buildCustom(scene, b, M, world, G) {
       y0 += h;
       roof(Q, y0, M, scene, { vents: k < 0.6 ? 0 : 1, r, edge: '#9da19f' });
     }
+  }
+  if (edges.length) {
+    backWalls({
+      edges,
+      H: high,
+      solid,
+      panes,
+      glass,
+      world,
+      G,
+      seed: b.id,
+    });
   }
   flush();
 }

@@ -309,6 +309,13 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
   alongYards(9091, 170, east);
   // остальной город: запад, юг и середина. Тоже в хвосте списка, чтобы номера не сдвинулись
   alongYards(9173, 260, (x, z) => !east(x, z) && Math.max(Math.abs(x), Math.abs(z)) > 340 && z > -640);
+  // на крутом склоне никто не паркуется. Из списка не выкидываем, а ставим за карту: номера машин не сдвигаются
+  list.forEach((c, i) => {
+    if (c.tag || c.open || Math.hypot(...world.grad(c.x, c.z, 1.2)) < 0.165) return;
+    c.x = 5000 + (i % 40) * 8;
+    c.z = 5060 + Math.floor(i / 40) * 8;
+    c.y = 0;
+  });
   const fx = makeFx(scene, world),
     autos = makeAutos({ scene, world, fx, list, thaw: (...a) => G.thaw(...a), near: Q.by(12, 7, 6, 5) }),
     blackCar = autos.cars[0];

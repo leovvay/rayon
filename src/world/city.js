@@ -1334,6 +1334,73 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       (x, z) => (near.get(key(x, z)) || []).some((s) => distSeg(x, z, s[0], s[1]) < s[2]),
     );
   })();
+  // ── от каждого подъезда дорожка до ближайшего асфальта или тропинки ──
+  {
+    const feet = makeRoadway(roads.filter((q) => q.c > 2).map((q) => ({ p: q.p, w: q.w + 0.3 })), []),
+      wet = (x, z) =>
+        A.water.some((p) => inside(x, z, p)) ||
+        canal.some((p) => p.some((v, i) => i && distSeg(x, z, p[i - 1], v) < 6)),
+      sand = [...A.pitch, ...A.yard],
+      made = [],
+      own = new Map();
+    for (const o of doors) {
+      if (o[4]) continue;
+      const [x, z, nx, nz, , h] = o;
+      let d = 0;
+      for (let v = 2; v < 34; v += 0.5) {
+        const X = x + nx * v, Z = z + nz * v;
+        if (paved(X, Z) || feet(X, Z)) {
+          d = v;
+          break;
+        }
+        // своя отмостка кончается в пяти метрах, дальше это уже чужой дом
+        if ((v > 5.5 && at(m1, X, Z, 0) > 60) || sand.some((p) => inside(X, Z, p)) || (v % 2 === 0 && wet(X, Z))) break;
+      }
+      (own.get(h) || own.set(h, []).get(h)).push({ x, z, nx, nz, d });
+    }
+    for (const [h, L] of own) {
+      const flag = Math.abs(Math.round(h.p[0][0] * 3 + h.p[0][1] * 5)) % 3 === 0 ? 2 : 0; // где плиты, где старый асфальт
+      const add = (p, w) => {
+        ribbon(2, p, w, flag);
+        made.push({ c: 3, w, ln: 0, p, door: true });
+      };
+      for (const e of L) {
+        if (e.d > 3) {
+          add([[e.x + e.nx * 0.5, e.z + e.nz * 0.5], [e.x + e.nx * (e.d + 0.4), e.z + e.nz * (e.d + 0.4)]], 1.7);
+        }
+        if (e.d) continue;
+        // прямо не пройти: вдоль дома к соседнему подъезду
+        const q = L.filter((q) =>
+          q !== e && q.nx * e.nx + q.nz * e.nz > 0.8 && q.d > 6
+        ).map((q) => ({ q, l: Math.hypot(q.x - e.x, q.z - e.z) }))
+          .sort((a, b) =>
+            a.l - b.l
+          )[0];
+        if (!q || q.l > 60) continue;
+        const out = (o) => [o.x + o.nx * 5.6, o.z + o.nz * 5.6], a = out(e), b = out(q.q), n = Math.ceil(q.l / 2);
+        let ok = true;
+        for (let i = 0; i <= n && ok; i++) {
+          const X = a[0] + ((b[0] - a[0]) * i) / n, Z = a[1] + ((b[1] - a[1]) * i) / n;
+          ok = !inside(X, Z, h.p) && !wet(X, Z) && !sand.some((p) => inside(X, Z, p));
+        }
+        if (ok) add([[e.x + e.nx * 0.5, e.z + e.nz * 0.5], a, b], 1.7);
+      }
+    }
+    for (const q of made) {
+      for (let i = 1; i < q.p.length; i++) {
+        const [a, b] = [q.p[i - 1], q.p[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l);
+        const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+        for (let k = 0; k <= n; k++) {
+          for (const u of [-0.7, 0, 0.7]) {
+            const I = Math.floor((a[0] + (ux * l * k) / n + uz * u - AREA.x0) / GC),
+              J = Math.floor((a[1] + (uz * l * k) / n - ux * u - AREA.z0) / GC);
+            if (I >= 0 && J >= 0 && I < gw && J < gh) m1[(J * gw + I) * 4 + 2] = 255;
+          }
+        }
+      }
+    }
+    roads.push(...made);
+  }
   // ── сборка кусками ──
   const shaded = Q.advanced && !Q.weak; // тени ходят за игроком: render/roaming-shade.js
   const parts = [];
