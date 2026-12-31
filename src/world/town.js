@@ -887,6 +887,7 @@ export function townPlaces(T, city) {
   return [
     { x: T.spawn[0], z: T.spawn[1], kind: 'home' },
     ...T.x.stand.filter((q) => q[0] < 2).map((q) => ({ x: q[1], z: q[2], kind: q[0] ? 'bus' : 'rail' })),
+    ...city.metro.map((L) => ({ x: L[0].x, z: L[0].z, kind: 'metro' })),
     ...far(city.stores.map((q) => ({ x: q.x, z: q.z, kind: 'shop' })), 90),
   ];
 }

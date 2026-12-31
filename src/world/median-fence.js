@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { box, merge } from '../core/utils.js';
 import { streetLines } from '../vehicles/traffic.js';
 import { S } from '../core/seasons.js';
+import { TOWN } from './area.js';
 
 // Низкая оградка на газоне посередине проспекта. Секции ломаются, как оградки во дворе: их знает smashable.js.
 const LONG = 3, CHUNK = 36, BAR = '#8e9391';
 
 export function buildMedianFence({ scene, world, city, smash, from, to, lite }) {
-  const list = [], P = streetLines(city)[1]?.P, ways = [];
+  const list = [], P = !TOWN && streetLines(city)[1]?.P, ways = [];
   if (!P) return { list, update() {} }; // в другом городе такой улицы нет
   for (const r of city.roads) {
     if (r.c > 2) continue;

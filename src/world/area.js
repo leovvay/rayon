@@ -2,7 +2,11 @@
 // Двор стоит в начале координат всегда. Другой город лежит восточнее, за туманом, и грузится своим файлом data/places/<имя>.json.
 export const PLACES = {
   home: { title: 'мой район', area: [-1950, 5600, -700, 2300] },
-  hoiniki: { title: 'Хойники', area: [2000, 8539, -3727, 3727] },
+  hoiniki: {
+    title: 'Хойники',
+    area: [2000, 8539, -3727, 3727],
+    lively: { lines: [[[5380, -602], false], [[4380, 124], false, 1]] }, // откуда начинаются улицы с движением
+  },
   stolbtsy: { title: 'Столбцы', area: [2000, 7901, -3063, 3063] },
   gomel: { title: 'Гомель', area: [2000, 4300, -1150, 1150] },
   brest: { title: 'Брест', area: [2000, 4300, -1150, 1150] },
@@ -67,6 +71,7 @@ const wanted = () => {
 };
 export const PLACE = wanted();
 export const TOWN = PLACE !== 'home';
+export const LIVELY = PLACES[PLACE].lively || null; // в этом городе живут люди и ходят машины
 const [x0, x1, z0, z1] = PLACES[PLACE].area;
 export const AREA = { x0, x1, z0, z1 };
 
@@ -142,7 +147,8 @@ function cut(T) {
   const X = T.x, x = { ...X };
   for (const k of ['rail', 'grave']) x[k] = X[k].filter(line(0));
   for (const k of ['church', 'fence', 'bridge', 'wire']) x[k] = X[k].filter(line(1));
-  for (const k of ['tower', 'pipe', 'memo', 'tree', 'lights']) x[k] = X[k].filter(near(0));
+  for (const k of ['tower', 'pipe', 'memo', 'tree', 'lights', 'cross']) x[k] = (X[k] || []).filter(near(0));
+  x.gate = (X.gate || []).map((g) => g.filter(near(0))).filter((g) => g.length);
   x.stand = X.stand.filter((q) => (q[0] < 2 ? near(1) : line(1))(q));
   return {
     ...T,
@@ -171,7 +177,7 @@ export async function loadPlace(D, C, title) {
     keep[k] = (C.a[k] || []).map((_, i) => i).filter((i) => by(C.a[k][i], 0));
     a[k] = [...keep[k].map((i) => C.a[k][i]), ...(T.a[k] || [])];
   }
-  // высоты: пока для города нет своей карты, он стоит на ровном, вода чуть ниже берега
+  // высоты: если у города нет своей карты, он стоит на ровном, вода чуть ниже берега
   const w = Math.ceil((x1 - x0) / 200) + 6, h = Math.ceil((z1 - z0) / 200) + 6;
   D.relief.far = T.relief || {
     x0: x0 - 500,
@@ -197,6 +203,6 @@ export async function loadPlace(D, C, title) {
     a,
     rows: T.rows,
     stops: T.stops,
-    metro: [],
+    metro: T.x.gate || [],
   };
 }

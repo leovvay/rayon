@@ -5,6 +5,7 @@ import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
 import { cityDetails } from './city-details.js';
 import { placeKits } from './yard-kits.js';
+import { placeFarm } from './homestead.js';
 import { AREA, TOWN } from './area.js';
 import { houseRoof, WALLS } from './town.js';
 import { EXTRA } from '../core/config.js';
@@ -14,7 +15,7 @@ import { makeRoadway } from './roadway.js';
 import { onPlan, parkPlan } from './parking.js';
 import { distSeg, inside } from './collision.js';
 import { findArches, underArch } from './arches.js';
-import { buildReeds, canalRuns, ring, shoreLines } from './shore.js';
+import { buildReeds, canalRuns, pondRing, ring, shoreLines } from './shore.js';
 import { buildSigns, CAFE, markHuts, shopSpots } from './city-shops.js';
 
 // Большая карта вокруг двора: дома, улицы, вода, зелень. Двор внутри квадрата ±300 построен отдельно и подробно.
@@ -308,7 +309,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   let press = null, sag = () => 0; // sag: насколько нарисованная земля ниже (минус) настоящей
   const tri = (kind, a, b, c, q) => {
       if (kind && press) {
-        const h = [a, b, c].map((p) => relief.at(p[0], p[1]));
+        const h = [a, b, c].map((p) => relief.at(p[0], p[1]) - (kind === 9 ? p[6] || 0 : 0));
         for (
           const [i, j, k] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.33, .33, .34]]
         ) {
@@ -487,12 +488,21 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       const h = (w / 2) * k,
         g = Y ? H[i] : ln,
         E = [[p[0] - nx * h, p[1] - nz * h, -w / 2, s, w / 2, g], [p[0] + nx * h, p[1] + nz * h, w / 2, s, w / 2, g]];
+      if (kind === 9) E[0][6] = 0.14, E[1][6] = 0;
       if (dip && (i ? i === end && dip[1] : dip[0])) E[0][6] = E[1][6] = 0.16; // конец уходит под асфальт
       if (L && (out(E[0], kind) || out(L[0], kind))) {
         const inn = [...E, ...L].filter((v) => Math.max(Math.abs(v[0]), Math.abs(v[1])) < 300).length;
         // на границе двора кладём оба: крупный кусок закрывает щель между мелкой и крупной нарезкой
         for (const put of [inn && fine, inn < 4 && tri]) {
           if (!put) continue;
+          if (kind === 9) { // сухой край берега опущен под дорожки, сама кромка воды на месте
+            const m = (F) => F[0].map((v, k) => k === 6 ? 0 : v + (F[1][k] - v) * 0.3), a = m(L), b = m(E);
+            put(kind, L[0], E[0], b);
+            put(kind, L[0], b, a);
+            put(kind, a, b, E[1]);
+            put(kind, a, E[1], L[1]);
+            continue;
+          }
           put(kind, L[0], E[0], E[1]);
           put(kind, L[0], E[1], L[1]);
         }
@@ -666,7 +676,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
   for (const p of A.yard) poly(7, p);
   for (const p of A.pitch) ribbon(10, ring(p), 1.7, 5); // неровный край: трава наползает на песок
   for (const p of A.yard) ribbon(10, ring(p), 1.7, 7);
-  for (const p of A.water) poly(6, p, relief.level(p));
+  for (const p of A.water) poly(6, pondRing(p), relief.level(p));
   for (const q of canalRuns(A.water, canal)) ribbon(6, q.p, 8.2, q.y);
   const shore = shoreLines(A.water, canal);
   for (const q of shore) ribbon(9, q.p, 6, q.level);
@@ -716,6 +726,40 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         }
       }
     }
+    // в остальном городе переходы и светофоры стоят там, где они есть на карте
+    if (TOWN) {
+      const grid = new Map(), C0 = 40;
+      for (const q of roads) {
+        if (q.c > 2 || q.w < 5.4) continue;
+        for (let i = 1; i < q.p.length; i++) {
+          const a = q.p[i - 1], b = q.p[i];
+          for (let u = Math.floor((Math.min(a[0], b[0]) - 4) / C0); u <= (Math.max(a[0], b[0]) + 4) / C0; u++) {
+            for (let v = Math.floor((Math.min(a[1], b[1]) - 4) / C0); v <= (Math.max(a[1], b[1]) + 4) / C0; v++) {
+              const k = u * 4096 + v;
+              (grid.get(k) || grid.set(k, []).get(k)).push([a, b, q]);
+            }
+          }
+        }
+      }
+      const real = [];
+      for (const [x, z, sig] of D.town.x.cross || []) {
+        let e = null;
+        for (const [a, b, q] of grid.get(Math.floor(x / C0) * 4096 + Math.floor(z / C0)) || []) {
+          const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+          const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (l * l), 0, 1);
+          const X = a[0] + dx * t, Z = a[1] + dz * t, d = Math.hypot(x - X, z - Z);
+          if (d < 3 && (!e || d < e.d - 0.2)) e = { d, x: X, z: Z, ux: dx / l, uz: dz / l, q };
+        }
+        if (!e || relief.depth(x, z) > 0 || !(x > AREA.x0)) continue;
+        if (real.some((o) => Math.hypot(o.x - e.x, o.z - e.z) < 5 && Math.abs(o.ux * e.ux + o.uz * e.uz) > 0.7)) {
+          continue;
+        }
+        real.push({ x: e.x, z: e.z, ux: e.ux, uz: e.uz, w: halfW(e.q), c: 1, sig, twin: !!e.q.twin });
+      }
+      const kept = zebras.filter((o) => real.every((e) => Math.hypot(o.x - e.x, o.z - e.z) > 40));
+      zebras.length = 0;
+      zebras.push(...real, ...kept);
+    }
     for (const [x, z] of EXTRA.wideZebras) {
       const e = beside(x, z, 0);
       zebras.push({ x: e.x, z: e.z, ux: e.ux, uz: e.uz, w: e.w, c: 0 });
@@ -727,7 +771,15 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         const x = o.x + o.ux * d, z = o.z + o.uz * d;
         ribbon(8, [[x + o.uz * (h - m), z - o.ux * (h - m)], [x - o.uz * h, z + o.ux * h]], w, c);
       };
-      band(0, o.c ? 4 : 5, o.c);
+      band(0, o.c ? 4 : 5, o.sig ? -1 : o.c);
+      if (o.sig) { // стоп-линия: на односторонней половине во всю ширину, на обычной улице по своей полосе
+        for (const s of o.twin ? [-1] : [-1, 1]) {
+          const x = o.x + o.ux * s * 3.6, z = o.z + o.uz * s * 3.6, k = o.twin ? h : 0.15;
+          // правая сторона по ходу движения
+          const at = (v) => [x + o.uz * v * s, z - o.ux * v * s];
+          ribbon(8, [at(h), at(-k + (o.twin ? 0 : 0.3))], 0.4, -3);
+        }
+      }
       if (o.c) continue;
       for (const s of [-1, 1]) { // перед широким переходом жёлтый пунктир и белые шашечки
         band(s * 3.5, 0.6, 2);
@@ -736,7 +788,53 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       }
     }
   }
-  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6, 1.3, 3.05, 1.9];
+  // ── перекрёстки: полосы и линия края через пересечение не идут ──
+  if (TOWN) {
+    const at = new Map(), key = (p) => Math.round(p[0] * 5) * 1e6 + Math.round(p[1] * 5);
+    for (const q of roads) {
+      if (q.c > 2 || q.w < 4.5) continue;
+      q.p.forEach((p, i) => {
+        const k = key(p), a = q.p[Math.max(0, i - 1)], b = q.p[Math.min(q.p.length - 1, i + 1)];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        (at.get(k) || at.set(k, []).get(k)).push({
+          q,
+          p,
+          ux: (b[0] - a[0]) / l,
+          uz: (b[1] - a[1]) / l,
+          end: i === 0 ? 1 : i === q.p.length - 1 ? -1 : 0, // куда от узла уходит дорога
+        });
+      });
+    }
+    for (const L of at.values()) {
+      if (L.length < 2) continue;
+      const m = L.reduce((a, b) => (b.q.c - a.q.c || a.q.w - b.q.w) < 0 ? b : a);
+      if (m.q.c > 1 || !(m.p[0] > AREA.x0)) continue;
+      const side = [0, 0], w = halfW(m.q); // насколько широко раскрыта каждая сторона
+      for (const o of L) {
+        const sin = m.ux * o.uz - m.uz * o.ux;
+        if (o === m || Math.abs(sin) < 0.5) continue;
+        const h = halfW(o.q) / 2 / Math.abs(sin) + 0.4;
+        for (const s of o.end ? [Math.sign(sin * o.end)] : [-1, 1]) {
+          side[s > 0 ? 1 : 0] = Math.max(side[s > 0 ? 1 : 0], h);
+        }
+      }
+      const [x, z] = m.p,
+        put = (h, u0, u1) => { // u: поперёк улицы, плюс в сторону (-uz, ux)
+          const c = (u0 + u1) / 2, X = x - m.uz * c, Z = z + m.ux * c;
+          ribbon(12, [[X - m.ux * h, Z - m.uz * h], [X + m.ux * h, Z + m.uz * h]], u1 - u0, 1);
+        };
+      const both = Math.min(side[0], side[1]);
+      if (both) put(both, -w / 2, w / 2);
+      // боковой проезд: открываем только край, а с улицы пошире и половину до осевой
+      side.forEach((h, i) => {
+        if (h <= both + 0.5) return;
+        const k = h > 3.2 && !m.q.twin ? 0.35 : w / 2 - 0.9;
+        if (i) put(h, k, w / 2);
+        else put(h, -w / 2, -k);
+      });
+    }
+  }
+  const LAY = [0, 1, 2, 3, 4, 3, 0.7, 1.5, 4.6, 1.3, 3.05, 1.9, 4.25];
   const flow = { value: 0 },
     zenith = { value: new THREE.Vector3(1, 1, 1) },
     gm = new THREE.MeshStandardMaterial({ roughness: 1 });
@@ -788,7 +886,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       vec2 pq = vQ.xy / 2.4, pdx = dFdx(pq), pdy = dFdy(pq); float px2 = fwidth(vQ.y), pxx = max(fwidth(vQ.x), 1e-4); float bare = mix(1., smoothstep(.0, .10, n0 * .3 + n1 * .5 + n2 * .28 + n3 * .10 - .72), uWin); vec3 land = mix(mix(snow, gr, bare), leafC, lea * (1. - uWin));
       vec3 as = mix(texture2D(tAs, w / 2.4).rgb, texture2D(tAs, ro * w / 2.9).rgb, smoothstep(.4, .6, n2)), dm = texture2D(tD, mat2(.93, .37, -.37, .93) * w / 22.).rgb;
       vec3 rd = mix(vec3(.098, .093, .087), as, .4) * mix(1.02, 1.3, step(vQ.w, .5)) * mix(.88, 1.1, n0) * mix(.93, 1.05, n1); rd *= 1. - .6 * smoothstep(.12, .6, dm.r) * mix(1., .4, step(.5, vQ.w)); rd = mix(rd, rd * vec3(.72, .74, .78), smoothstep(.1, .3, dm.g) * .6);
-      float edge = vQ.z > 0. ? smoothstep(vQ.z, vQ.z - 1.1, abs(vQ.x)) : 1.; vec3 slush = mix(snow * vec3(.55, .52, .48), rd * .8, smoothstep(.35, .6, n1 * .5 + n2 * .3 + edge * .2)); vec3 c = land; gR = .95; float k = floor(vK + .5), soft = 1.; if (k == 11.) k = 2.;
+      float edge = vQ.z > 0. ? smoothstep(vQ.z, vQ.z - 1.1, abs(vQ.x)) : 1.; vec3 slush = mix(snow * vec3(.55, .52, .48), rd * .8, smoothstep(.35, .6, n1 * .5 + n2 * .3 + edge * .2)); vec3 c = land; gR = .95; float k = floor(vK + .5), soft = 1.; if (k == 11.) k = 2.; if (k == 12.) k = 3.;
       if (k == 10.) { k = floor(vQ.w + .5); soft = smoothstep(-.12, .16, vQ.x + (n2 - .5) * 1.1 + (n3 - .5) * .6); if (vQ.x < 0. && soft < .4) discard; }
       if (k == 1.) { c = mix(vec3(.21, .205, .195) * mix(.7, 1.1, n2), snow * .8, uWin * .7); }
       else if (k == 2.) { float e = vQ.z - .15 - abs(vQ.x), ty = floor(vQ.w + .5), gap = 0.; vec3 dust = vec3(.170, .150, .120) * mix(.75, 1.1, n3), pth; // e: сколько до края дорожки
@@ -801,7 +899,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         float gone = ty == 1. ? 0. : 1. - smoothstep(-.06, .10, e + (n2 - .5) * .34 + (n3 - .5) * .26); c = mix(c, mix(dust, land, smoothstep(.35, .8, gone)), max(gone, gap * .8 * smoothstep(.35, .6, n1 + n3 * .3)) * mix(1., .5, uWin)); c *= 1. - gap * .35 * (1. - uWin); gR = .9; }
       else if (k == 7.) { c = mix(mix(vec3(.21, .17, .12), vec3(.27, .23, .17), n2) * mix(.8, 1.1, n1), snow * .82, uWin); c = mix(c, land, vQ.z > 0. && vK < 9.5 ? smoothstep(.25, .75, n2 * .7 + n3 * .3) * .55 : .12); }
       else if (k == 3. || k == 4. || k == 8.) { c = mix(rd, slush, uWin); gR = .8;
-        if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
+        if (k == 8.) { float px = fwidth(vQ.y), f = abs(fract(vQ.y / .95) - .5) * .95, on = vQ.w < -2.5 ? 1. : 1. - smoothstep(.24 - px * .5, .24 + px * .5, f), ye = vQ.w > 1.5 ? 1. : vQ.w < -.5 ? 0. : mod(floor(vQ.y / .95), 2.);
           c = mix(c, mix(vec3(.50), vec3(.50, .36, .08), ye), mix(on, .5, smoothstep(.4, .9, px)) * mix(.9, .25, uWin) * smoothstep(.16, .42, n2 + .2)); }
         else if (k == 3. && vQ.w < -.5) { // стоянка: полосы мест, см. world/parking.js
           float M = -vQ.w - 10., t = vQ.y, md = M > 0. ? mod(t, M) : t, dep = M > 0. ? min(md, M - md) : t, way = floor(.5 - vQ.w);
@@ -810,14 +908,14 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
           if (M > 0.) ln = max(ln, (1. - smoothstep(.05, .05 + px, dep)) * step(2., t));
           ln *= min(1., .2 / max(px, .001)); float oil = (1. - smoothstep(.2, .75, length(vec2((fract(x / stp) - .5) * stp, (dep - 3.1) * .8)))) * smoothstep(.45, .62, n1 * .6 + n2 * .4) * step(way, 2.);
           c = mix(c * (1. - .35 * oil * (1. - uWin)), vec3(.36), ln * mix(.75, .15, uWin) * smoothstep(.3, .56, n2 * .7 + n1 * .3 + .08)); }
-        else if (vQ.w > .5) { float NL = floor(vQ.w + .1), W = vQ.z * 2., lw2 = W / NL, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, NL - .5), cen = NL > 3.5 && vQ.w - NL < .1 ? step(abs(id - floor(NL * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
+        else if (vQ.w > .5 && vK < 11.5) { float NL = floor(vQ.w + .1), W = vQ.z * 2., lw2 = W / NL, x = vQ.x + vQ.z, li = abs(fract(x / lw2 + .5) - .5) * lw2, id = floor(x / lw2 + .5), side = step(.5, id) * step(id, NL - .5), cen = NL > 3.5 && vQ.w - NL < .1 ? step(abs(id - floor(NL * .5 + .5)), .1) : 0., px = fwidth(x); float dash = mix(step(fract(vQ.y / 9.), .36), 1., cen); li = mix(li, abs(li - .15), cen); float ln = (1. - smoothstep(.055, .055 + px, li)) * side * dash; if (vQ.w > 2.5) ln = max(ln, 1. - smoothstep(.05, .05 + px, abs(abs(vQ.x) - vQ.z + .45))); ln *= min(1., .22 / max(px, .001)); c = mix(c, vec3(.42), ln * mix(.85, .2, uWin) * smoothstep(.2, .45, n2 + .2)); } }
       else if (k == 5.) { float bald = smoothstep(.40, .62, n0 * .35 + n1 * .4 + n2 * .25); c = mix(land * vec3(.94, .98, .86), mix(vec3(.23, .185, .125), vec3(.29, .245, .18), n2) * mix(.8, 1.1, n1), bald * .85 * (1. - uWin)); }
 else if (k == 6. || k == 9.) { // вода: глубина, муть у берега, тина и мокрая полоса. Насыпь через воду остаётся землёй
         float dp = vE - vQ.w, wob = (n1 - .5) * 2.4 + (n2 - .5) * 1.5 + (n3 - .5) * .5, sh = 6.; // sh: сколько метров от кромки
         if (k == 9.) sh = mix(vQ.x + wob, 6., smoothstep(1.6, 3., vQ.x)) - smoothstep(-1.8, -3., vQ.x);
         else if (vQ.z > 0.) sh = (vQ.z - .9 - abs(vQ.x)) * 1.6 + wob * .4;
         sh = min(sh, (.35 + (n2 - .5) * .24 - dp) * 9.);
-        float alg = smoothstep(.6, .72, n0 * .5 + n1 * .5) * uGreen, wet = smoothstep(-.03, .05, sh);
+        float alg = smoothstep(.6, .72, n0 * .5 + texture2D(tN, ro * w * .0173 + n0 * .3).g * .5) * uGreen, wet = smoothstep(-.03, .05, sh);
         vec3 wt = mix(vec3(.012, .021, .020) * mix(.8, 1.2, n1), vec3(.036, .050, .018) * mix(.7, 1.2, n3), alg * .6);
         wt = mix(mix(vec3(.105, .088, .056) * mix(.75, 1.15, n2), vec3(.034, .036, .022), smoothstep(0., .8, sh)), wt, smoothstep(.5, 2.4, sh));
         vec3 mud = mix(vec3(.085, .066, .044), vec3(.15, .125, .09), smoothstep(-.1, -.9, sh)) * mix(.75, 1.15, n3);
@@ -837,9 +935,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
       if (gW > .01) { vec2 q = vP.xz; float far = 1. / (1. + length(vViewPosition) * .012);
-        vec2 a = texture2D(tN, q * .21 + uT * vec2(.021, .013)).rg - .5, b = texture2D(tN, ro * q * .57 - uT * vec2(.017, .033)).gb - .5, e = texture2D(tN, ro * ro * q * 1.83 + uT * vec2(-.05, .06)).ba - .5;
+        vec2 a = mix(texture2D(tN, q * .21 + uT * vec2(.021, .013)).rg, texture2D(tN, ro * q * .0437 + uT * vec2(.006, .004)).gr, smoothstep(18., 70., length(vViewPosition)) * .8) - .5, b = texture2D(tN, ro * q * .57 - uT * vec2(.017, .033)).gb - .5, e = texture2D(tN, ro * ro * q * 1.83 + uT * vec2(-.05, .06)).ba - .5;
         vec2 g = (a * .10 + b * .09 + e * .05) * far * mix(.35, 1.2, smoothstep(.35, .65, texture2D(tN, q * .013 + uT * .002).r)) * mix(1., .45 + texture2D(tN, ro * q * .037).b, smoothstep(40., 140., length(vViewPosition))); // полосы ветра
-        gRip = (a.x + b.y * .8 + e.x * .5) * mix(.11, .035, smoothstep(30., 130., length(vViewPosition))) + (texture2D(tN, ro * q * .031).g - .5) * .07;
+        gRip = (a.x + b.y * .8 + e.x * .5) * mix(.11, .022, smoothstep(25., 110., length(vViewPosition))) + (texture2D(tN, ro * q * .031).g - .5) * .07;
         normal = normalize(mix(normal, normalize((viewMatrix * vec4(g.x, 1., g.y, 0.)).xyz), gW)); }`,
       ).replace(
         '#include <opaque_fragment>',
@@ -916,8 +1014,8 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       const paint = ['#5b7a68', '#7c6a4e', '#566f86', '#8a5a48'][(m + h.p.length) % 4];
       extra.add('porch', x, 0, z, nx, nz, 1, paint);
       // лавка стоит на своей земле, а не на проезде: дом бывает вплотную к асфальту
-      const sx = x + nz * 1.8 + nx * 2.9, sz = z - nx * 1.8 + nz * 2.9, k = 0.35;
-      const seat = ![[0, 0], [k, 0.9], [k, -0.9], [-k, 0.9], [-k, -0.9]].some(([u, v]) =>
+      const sx = x + nz * 1.8 + nx * 2.9, sz = z - nx * 1.8 + nz * 2.9, k = 0.9;
+      const seat = ![[0, 0], [k, 0.35], [k, -0.35], [-k, 0.35], [-k, -0.35]].some(([u, v]) =>
         paved(sx + nz * u + nx * v, sz - nx * u + nz * v)
       );
       if (seat) seats.push([sx, sz, nx, nz, paint]);
@@ -1539,10 +1637,19 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
     }
     if (shop) continue; // у магазина лавки и столбиков нет
-    if (seat) { for (const s of [2.5, 3.3]) pin(x + nz * 1.8 + nx * s, z - nx * 1.8 + nz * s, 0.35); }
+    if (seat) { for (const s of [1.4, 2.2]) pin(x + nz * s + nx * 2.9, z - nx * s + nz * 2.9, 0.35); }
     for (const s of [-1.3, 1.3]) pin(x + nz * s + nx * 1.72, z - nx * s + nz * 1.72, 0.06);
   }
   for (const o of zebras) {
+    if (o.sig) { // светофор справа по ходу, у стоп-линии
+      for (const s of o.twin ? [1] : [1, -1]) {
+        const e = o.w / 2 + 0.8, x = o.x - o.uz * e * s - o.ux * s * 2.7, z = o.z + o.ux * e * s - o.uz * s * 2.7;
+        if (paved(x, z)) continue;
+        extra.add('signal', x, 0, z, -o.ux * s, -o.uz * s, 1, '#ffffff');
+        pin(x, z, 0.1);
+      }
+      continue;
+    }
     for (const s of [1, -1]) {
       const e = s * (o.w / 2 + 0.9), x = o.x - o.uz * e - o.ux * s * 2.6, z = o.z + o.ux * e - o.uz * s * 2.6;
       extra.add('sign', x, 0, z, -o.ux * s, -o.uz * s, 1, '#ffffff');
@@ -1660,6 +1767,57 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     },
     road: paved,
   });
+  // частные дома в других городах: за каждым огород, сарай, теплица
+  const orchard = [];
+  const farm = TOWN
+    ? (() => {
+      const own = B.filter((h) => h.st === 4 && h.x > AREA.x0), C1 = 30, grid = new Map();
+      for (const h of B) {
+        if (h.x < AREA.x0 - 60) continue;
+        const k = Math.floor(h.x / C1) * 4096 + Math.floor(h.z / C1);
+        (grid.get(k) || grid.set(k, []).get(k)).push(h);
+      }
+      const near = (x, z) => {
+        const a = Math.floor(x / C1), b = Math.floor(z / C1);
+        let best = null, d = 1e9;
+        for (let i = a - 1; i <= a + 1; i++) {
+          for (let j = b - 1; j <= b + 1; j++) {
+            for (const h of grid.get(i * 4096 + j) || []) {
+              const e = (h.x - x) ** 2 + (h.z - z) ** 2;
+              if (e < d) [d, best] = [e, h];
+            }
+          }
+        }
+        return best;
+      };
+      return placeFarm({
+        houses: own,
+        near,
+        add: (kind, x, z, nx, nz, w, c) => extra.add(kind, x, Math.min(0.1, sag(x, z)), z, nx, nz, w, c),
+        pin,
+        wall: (ax, az, bx, bz, y1) =>
+          hard.push({
+            ax,
+            az,
+            bx,
+            bz,
+            y0: -5,
+            y1,
+            x: (ax + bx) / 2,
+            z: (az + bz) / 2,
+            l: Math.hypot(bx - ax, bz - az),
+          }),
+        free: (x, z) => !busy(x, z) && relief.depth(x, z) < 0.05,
+        lie: (x, z) => relief.at(x, z),
+        mark: (x, z) => {
+          const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC);
+          if (i >= 0 && j >= 0 && i < gw && j < gh) m1[(j * gw + i) * 4 + 2] = 255;
+        },
+        road: paved,
+        tree: (x, z, s) => orchard.push([x, z, s]),
+      });
+    })()
+    : null;
   // Карты леса и дворов нужны только для расстановки. После неё оставляем
   // в памяти карту дорог, координаты для столкновений и готовые матрицы.
   {
@@ -1763,6 +1921,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         }
       }
     }
+    for (const [x, z, s] of orchard) if (free(x, z)) put(x, z, 'apple', s);
     // аллеи вдоль улиц: ряд лип или клёнов с каждой стороны, местами второй
     const zeb = new Map(), zk = (x, z) => Math.floor(x / 20) * 4096 + Math.floor(z / 20);
     for (const o of zebras) {
@@ -1917,6 +2076,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     stops: C.stops,
     made,
     yards,
+    farm,
+    seats, // лавки у подъездов: [x, z, куда лицом, цвет]
+    doors,
     trees: treeCount,
     extra,
     parts,

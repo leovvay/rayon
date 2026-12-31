@@ -209,6 +209,10 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
   function knock(e, dx, dz, v) {
     const l = Math.hypot(dx, dz) || 1, g = details.geo(e.kind).clone(), m = new THREE.Mesh(g, dirM), M = 0.8;
     details.turn(e, null);
+    if (e.kind === 'signal') { // сбитый светофор погас
+      const a = g.attributes.color;
+      for (let i = 0; i < a.count; i++) if (Math.max(a.getX(i), a.getY(i)) > 5) a.setXYZ(i, 0.05, 0.05, 0.05);
+    }
     g.translate(0, -1.5, 0);
     m.position.set(e.at[0], e.at[1] + 1.52, e.at[2]);
     m.rotation.y = Math.atan2(e.n[0], e.n[1]);
@@ -231,7 +235,7 @@ export function makeGlass({ scene, world, details, panes, loose, fx, lite, api }
     e.age = 0;
     lost.push(e);
   }
-  const post = (e) => e.kind === 'sign' || e.kind === 'pole';
+  const post = (e) => e.kind === 'sign' || e.kind === 'pole' || e.kind === 'signal';
   return {
     // сломал другой игрок: остановка, витрина, метро или знак
     take(x, z, dx, dz, v) {

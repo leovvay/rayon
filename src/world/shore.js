@@ -12,11 +12,9 @@ import { relief } from './terrain.js';
 // углы контура срезаем: на карте берег нарисован ломаной
 const round = (P) =>
   P.flatMap((a, i) => {
-    const b = P[(i + 1) % P.length];
-    return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [
-      a[0] * 0.25 + b[0] * 0.75,
-      a[1] * 0.25 + b[1] * 0.75,
-    ]];
+    const b = P[(i + 1) % P.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const k = Math.min(0.25, 2.5 / l), n = 1 - k; // у длинного прямого берега срезаем только сам угол
+    return [[a[0] * n + b[0] * k, a[1] * n + b[1] * k], [a[0] * k + b[0] * n, a[1] * k + b[1] * n]];
   });
 
 // замкнутый контур с шагом 3 м, внутренность по левую руку
@@ -29,16 +27,21 @@ export function ring(p) {
   return [...P, P[0]];
 }
 
+// контур пруда со скруглёнными углами: по нему и вода, и берег
+export function pondRing(w) {
+  let P = w;
+  if (P.length > 3 && Math.hypot(P[0][0] - P.at(-1)[0], P[0][1] - P.at(-1)[1]) < 0.2) P = P.slice(0, -1);
+  if (P.reduce((s, a, i) => s + a[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * a[1], 0) < 0) {
+    P = [...P].reverse();
+  }
+  return round(P);
+}
+
 // Куски берега: вода всегда по левую руку. Где в пруд входит канал или прудов два рядом, берега нет.
 export function shoreLines(water, canal) {
   const out = [];
   for (const w of water) {
-    let P = w;
-    if (P.length > 3 && Math.hypot(P[0][0] - P.at(-1)[0], P[0][1] - P.at(-1)[1]) < 0.2) P = P.slice(0, -1);
-    if (P.reduce((s, a, i) => s + a[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * a[1], 0) < 0) {
-      P = [...P].reverse();
-    }
-    P = round(P);
+    const P = pondRing(w);
     const pts = [];
     P.forEach((a, i) => {
       const b = P[(i + 1) % P.length], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
@@ -50,7 +53,15 @@ export function shoreLines(water, canal) {
     );
     const from = dry.indexOf(false), n = pts.length;
     if (from < 0) {
-      out.push({ p: [...pts, pts[0]], level: relief.level(w) });
+      // кольцо замыкаем на прямом участке: на углу между концами оставалась дырка
+      let k = 0, best = -2;
+      pts.forEach((b, i) => {
+        const a = pts[(i + n - 1) % n], c = pts[(i + 1) % n];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - b[0], c[1] - b[1]) || 1;
+        const q = ((b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])) / l;
+        if (q > best + 1e-6) best = q, k = i;
+      });
+      out.push({ p: [...pts.slice(k), ...pts.slice(0, k + 1)], level: relief.level(w) });
       continue;
     }
     let run = [];

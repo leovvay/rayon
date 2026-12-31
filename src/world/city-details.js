@@ -4,6 +4,7 @@ import { indexed } from '../render/geometry.js';
 import { Q } from '../core/quality.js';
 import { S } from '../core/seasons.js';
 import { KIT } from './yard-kits.js';
+import { FARM, FARM_COLD, FARM_NEAR } from './homestead.js';
 
 // Объёмные мелочи на домах вокруг двора: балконы, лоджии, козырьки, лавки. Вдали хватает рисунка на стене,
 // поэтому показываем только то, что рядом: один меш на вид, при ходьбе перекладываем матрицы.
@@ -71,12 +72,6 @@ const G = {
     rod([0, 0.515, 0], [0, 0.525, 0], 0.16, '#1c1d1c', 0.16, far ? 6 : 10),
   ],
   slab: () => [box(1.98, 0.16, 1.31, 0, -0.04, 0, '#64625c')], // плита дорожки, каждая лежит на своей земле
-  seat: () => [
-    box(0.42, 0.05, 1.5, -0.05, 0.46, 0, '#ffffff'),
-    box(0.05, 0.34, 1.5, 0.18, 0.76, 0, '#ffffff'),
-    box(0.4, 0.74, 0.07, -0.05, 0.07, -0.55, '#6b6c69'),
-    box(0.4, 0.74, 0.07, -0.05, 0.07, 0.55, '#6b6c69'),
-  ],
   sign: () => [
     box(0.06, 2.9, 0.06, 0, 1.45, 0, '#8b8f90'),
     box(0.8, 0.8, 0.02, 0, 2.62, 0.02, '#7d8183'),
@@ -126,6 +121,22 @@ G.shop = () => [
 ];
 // пилястра двухэтажного торгового центра
 G.rib = () => [box(0.42, 6.9, 0.34, 0, 3.42, 0.15, '#d8d5cc')];
+// светофор: три секции с козырьками и пешеходный сбоку. Цвет ярче пяти значит лампа, её зажигает шейдер
+G.signal = () => {
+  const lamp = (y, z, r, c) => {
+    const g = rod([0, y, z], [0, y, z + 0.03], r, '#ffffff', r, 10), a = g.attributes.color;
+    for (let i = 0; i < a.count; i++) a.setXYZ(i, ...c);
+    return g;
+  };
+  return [
+    box(0.12, 3.5, 0.12, 0, 1.75, 0, '#7f8486'),
+    box(0.34, 0.96, 0.2, 0, 3.05, 0.13, '#17191a'),
+    ...[3.36, 3.05, 2.74].map((y) => box(0.28, 0.03, 0.2, 0, y + 0.13, 0.31, '#101112')),
+    lamp(3.36, 0.22, 0.105, [8, 0.2, 0.12]),
+    lamp(3.05, 0.22, 0.105, [8, 3.4, 0.3]),
+    lamp(2.74, 0.22, 0.105, [0.3, 8, 3]),
+  ];
+};
 const METRO_GLASS = 17;
 // вход в метро: гранитные стенки, стеклянная крыша, ступени вниз, красная буква на столбе. Лицом (+z) к людям
 G.metro = () => [
@@ -190,7 +201,7 @@ G.shopx = () => [
   ...teeth(-2.7, 1.25, 0.42, 2.38, 0.13),
 ];
 
-Object.assign(G, KIT);
+Object.assign(G, KIT, FARM);
 // зимой по верху вывески висит гирлянда: лампочки ярче единицы, по этому шейдер их и узнаёт
 G.shopw = () => [
   ...G.shop(),
@@ -203,7 +214,7 @@ G.shopw = () => [
     return g;
   }),
 ];
-const COLD = { shop: 'shopw', terrace: 'terracew', bed: 'bedw', bed2: 'bed2w', tyres: 'tyresw' }; // зимний вид
+const COLD = { shop: 'shopw', terrace: 'terracew', bed: 'bedw', bed2: 'bed2w', tyres: 'tyresw', ...FARM_COLD }; // зимний вид
 
 export function cityDetails(scene, lite) {
   const R = {
@@ -214,23 +225,29 @@ export function cityDetails(scene, lite) {
       slab: lite ? 80 : 130,
       urn: lite ? 60 : 90,
       sign: lite ? 80 : 130,
+      signal: lite ? 95 : 190,
     },
     FAR = lite ? 110 : 190, // остановки и лежачие: их единицы, видно дальше
     KINDS = Object.keys(G),
     cells = new Map(),
     pools = {},
     shapes = {},
-    HITS = new Set(['sign', 'pole', 'stop', 'shop', 'metro']);
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+    HITS = new Set(['sign', 'pole', 'signal', 'stop', 'shop', 'metro']);
+  const tick = { value: 0 }, mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   mat.onBeforeCompile = (s) => {
     s.uniforms.uWin = S.win;
+    s.uniforms.uTick = tick;
     // красим только белые части, бетон и рамы остаются своими
-    s.vertexShader = 'varying vec4 vRib; varying float vNy; varying vec3 vGr;\n' + s.vertexShader.replace(
-      '#include <color_vertex>',
-      `float wht = step(.97, min(color.r, min(color.g, color.b))); vNy = step(1.5, max(color.r, max(color.g, color.b))) * (1. + fract(position.x * 1.7)); vColor = wht > .5 ? instanceColor.rgb * .74 : color.rgb / max(1., vNy > 0. ? 4. : 1.);
+    s.vertexShader = 'uniform float uTick; varying vec4 vRib; varying float vNy; varying vec3 vGr;\n' +
+      s.vertexShader.replace(
+        '#include <color_vertex>',
+        `float wht = step(.97, min(color.r, min(color.g, color.b))); vNy = step(1.5, max(color.r, max(color.g, color.b))) * (1. + fract(position.x * 1.7)); vColor = wht > .5 ? instanceColor.rgb * .74 : color.rgb / max(1., vNy > 0. ? 4. : 1.);
+      float lit = max(color.r, color.g); if (lit > 5.) { // лампа светофора: улицы поперёк друг друга горят по очереди
+        float ph = fract(uTick / 26. + .5 * step(abs(instanceMatrix[2].x), abs(instanceMatrix[2].z)) + floor(dot(instanceMatrix[3].xz, vec2(.004, .007))) * .17);
+        float on = color.r < 1. ? step(ph, .42) : color.g > 1. ? step(.42, ph) * step(ph, .5) + step(.95, ph) : step(.5, ph); vNy = on * 1.05; vColor = color.rgb / 8. * mix(.05, 1.6, on); }
       vRib = vec4(abs(normal.x) > .5 ? position.z : position.x * length(instanceMatrix[0].xyz), position.y, length(instanceMatrix[0].xyz), wht * step(abs(normal.y), .5) * (color.b < .99 ? 2. : 1.));
       vGr = vec3((abs(normal.y) > .5 ? position.xz : vRib.xy) + fract(instanceMatrix[3].xz * .37) * 9., vNy > 0. ? 0. : 1.);`,
-    );
+      );
     s.fragmentShader = `uniform float uWin; varying vec4 vRib; varying float vNy; varying vec3 vGr;
 float gH(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
 float gN(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(gH(i), gH(i + vec2(1., 0.)), f.x), mix(gH(i + vec2(0., 1.)), gH(i + 1.), f.x), f.y); }
@@ -244,6 +261,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return 
   };
   for (const k in KIT) R[k] = k === 'goal' || k === 'board' ? FAR : Q.by(130, 90, 70, 50);
   for (const k of ['bed', 'bed2', 'tyres', 'bedw', 'bed2w', 'tyresw']) R[k] = Q.by(80, 60, 45, 35);
+  for (const k in FARM) R[k] = FARM_NEAR.has(k) ? Q.by(80, 60, 45, 32) : Q.by(150, 110, 80, 55);
   const M = new THREE.Matrix4(), C = new THREE.Color();
   let count = 0, ax = 1e9, az = 1e9, cold = false;
   return {
@@ -291,6 +309,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return 
     },
     geo: (kind) => (shapes[kind] ||= indexed(merge(G[kind](lite)))),
     update(p) {
+      tick.value = (performance.now() / 1000) % 26;
       const win = S.win.value > 0.5;
       if (Math.hypot(p.x - ax, p.z - az) < 12 && win === cold) return;
       cold = win;
