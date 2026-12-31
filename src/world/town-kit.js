@@ -20,6 +20,7 @@ export const K = {
   glow: 9,
   brick: 10,
   jet: 11,
+  road: 3.3, // та же плитка, но наезженная: снег лежит пятнами
   boards: 12,
 };
 
@@ -527,7 +528,7 @@ function solidMaterial(noise) {
         else if (k == 12.) { float b = w.x / .135, t = fract(sin(floor(b) * 41.3) * 9631.7), a = 1. - smoothstep(.04, .12, px); c *= mix(1., mix(.74, 1.14, t) * (1. - .62 * step(fract(b), .1)) * mix(.75, 1.12, texture2D(tN, vec2(h * 5., vW.y * .3)).r) * mix(.72, 1., smoothstep(-.1, .45, vW.y)), a); }
         else if (k == 9.) gGlow = uDark;
         if (k == 11. && uWin > .4) discard; // зимой фонтан молчит
-        if (k != 9.) c = mix(c, vec3(.78, .80, .83) * mix(.88, 1.04, n1), uWin * smoothstep(.45, .8, n.y) * smoothstep(.12, .4, n2 + .2));
+        if (k != 9.) c = mix(c, vec3(.78, .80, .83) * mix(.88, 1.04, n1), uWin * smoothstep(.45, .8, n.y) * smoothstep(.12, .4, n2 + .2) * (abs(vK - 3.3) < .1 ? smoothstep(.5, .66, n0 * .7 + n2 * .3) : 1.));
         diffuseColor.rgb = c; }`,
       ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gR;')
         .replace(

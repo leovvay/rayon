@@ -10,6 +10,7 @@ import { logHouse } from './log-house.js';
 import { AXIS, HOME, inPlot } from './village-plot.js';
 import { riverBend } from './village-river.js';
 import { plotYard } from './village-yard.js';
+import { OLD, OLD_BUILD, OLD_OPEN, OLD_TREES, oldStreet } from './town-old.js';
 import { frameOf, FRONT, HOUSES, inShed, onStreet, SHEDS, spotAt, usedUp, YARDS } from './town-street.js';
 
 const KEY = PLACES[PLACE].of || PLACE;
@@ -25,6 +26,7 @@ const LIST = [
   ['gomel', 3740, 2022, 27.4, '#8b8a86', 'panels'],
   ['gomel', 3702.7, 1983.7, 27.4, '#8b8a86', 'panels'],
   ['gomel', 3777, 2062, 27.4, '#8b8a86', 'panels'],
+  ...OLD.map((q) => ['gomel', ...q]),
   ['hoiniki', 6339, -949, 10.2, '#d9d2c2', 'lowrise'],
   ['hoiniki', 7755, -1769, 3.1, '#a9a69c', 'greyhouse'],
   ['hoiniki', 7571, -1597, 3.4, '#e2dccb', 'bighouse'],
@@ -49,6 +51,7 @@ const OPEN = {
     [6338, -502, 7],
     [6303, -2300, 11],
     [6292, -2281, 11],
+    ...OLD_OPEN,
   ],
   hoiniki: [
     [7571, -1597, 15],
@@ -69,6 +72,7 @@ const OPEN = {
 }[KEY] || [];
 // посажено руками: садик между домами и старые деревья через улицу [x, z, порода, размер]
 export const GROVE = {
+  gomel: OLD_TREES,
   hoiniki: [
     [7587.6, -1595.4, 'apple', 0.95],
     [7592.4, -1592.6, 'apple', 1.1],
@@ -98,6 +102,8 @@ export const PLOTS = {
     ['tub', 7583.8, -1604.4, '#3f5f7f'],
   ],
 }[KEY] || [];
+// тут своя плитка: трава сквозь неё не растёт [x, z, радиус]
+export const TILED = { gomel: OLD_OPEN }[KEY] || [];
 export const openGround = (x, z) =>
   usedUp(x, z) || inPlot(x, z) || OPEN.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2]);
 export function special(P) {
@@ -111,6 +117,7 @@ export function special(P) {
       z: q[2],
       open: q[5] === 'bighouse' || q[5] === 'cabin',
       roof: q[6],
+      bare: Object.hasOwn(OLD_BUILD, q[5]), // фасад по снимкам: киоски на него не лепим
     };
   }
   const look = HOUSES.find((q) => inside(q[0], q[1], P)); // дом на улице Новой
@@ -2044,6 +2051,7 @@ function newstreet(E) {
   s.done();
 }
 const BUILD = {
+  ...OLD_BUILD,
   rowhouse,
   palace,
   grotto,
@@ -2065,5 +2073,6 @@ export function buildLandmarks(E) {
   const has = (k) => E.city.B.some((h) => h.own?.kind === k);
   if (has('palace')) cathedral(E), chapel(E), park(E), embankment(E), bridge(E);
   if (has('hangar')) court(E);
+  if (has('merchant')) oldStreet(E);
   if (YARDS.length) newstreet(E);
 }

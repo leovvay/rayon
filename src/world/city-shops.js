@@ -39,7 +39,7 @@ export function shopSpots(B, doors, hit, shut) { // shut: перед дверь�
     return false;
   };
   B.forEach((h) => {
-    if (!h.surf) return;
+    if (!h.surf || h.own?.bare) return;
     const store = h.st === 3 && h.lv < 5, house = h.st < 2 && h.lv > 4 && r() < 0.34;
     const hut = !!h.hut;
     if (!store && !house && !hut) return;

@@ -7,7 +7,7 @@ import { cityDetails } from './city-details.js';
 import { placeKits } from './yard-kits.js';
 import { placeFarm } from './homestead.js';
 import { AREA, PLACE, PLACES, TOWN } from './area.js';
-import { GROVE, openGround, PLOTS, special } from './town-landmarks.js';
+import { GROVE, openGround, PLOTS, special, TILED } from './town-landmarks.js';
 import { houseRoof, WALLS } from './town.js';
 import { LANES, planted, ROWS, sandy, SOIL, WOODS } from './town-street.js';
 import { BLUFF, HERE as BYRIVER, LIFE, PLOT_LANES, PLOT_TREES, SANDS } from './village-plot.js';
@@ -1845,6 +1845,14 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       }
     }
   }
+  for (const [cx, cz, R] of TOWN ? TILED : []) {
+    for (let x = cx - R; x < cx + R; x += GC) {
+      for (let z = cz - R; z < cz + R; z += GC) {
+        const i = Math.floor((x - AREA.x0) / GC), j = Math.floor((z - AREA.z0) / GC), k = (j * gw + i) * 4 + 2;
+        if (i >= 0 && j >= 0 && i < gw && j < gh && m1[k] < 60 && Math.hypot(x - cx, z - cz) < R) m1[k] = 60;
+      }
+    }
+  }
   const fests = [];
   const yards = placeKits({
     fests,
@@ -1971,9 +1979,9 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       }
       return false;
     };
-    const put = (x0, z0, want, s = 1) => {
+    const put = (x0, z0, want, s = 1, firm = false) => { // firm: место проверено, у самого бордюра
       let x = x0, z = z0;
-      for (let i = 0; tight(x, z); i++) {
+      for (let i = 0; !firm && tight(x, z); i++) {
         if (i === 16) return;
         const a = (i % 8) * 0.785, q = i < 8 ? 1.4 : 2.6;
         x = x0 + Math.cos(a) * q;
@@ -2041,7 +2049,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       }
     }
     for (const [x, z, s] of orchard) if (free(x, z)) put(x, z, 'apple', s);
-    if (TOWN) { for (const [x, z, kind, s] of [...GROVE, ...WOODS, ...PLOT_TREES]) put(x, z, kind, s); }
+    if (TOWN) { for (const [x, z, kind, s, firm] of [...GROVE, ...WOODS, ...PLOT_TREES]) put(x, z, kind, s, firm); }
     // аллеи вдоль улиц: ряд лип или клёнов с каждой стороны, местами второй
     const zeb = new Map(), zk = (x, z) => Math.floor(x / 20) * 4096 + Math.floor(z / 20);
     for (const o of zebras) {
