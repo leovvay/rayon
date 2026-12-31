@@ -32,7 +32,7 @@ const ready = (g) => {
 // клетка упрощения каждого набора и до скольких метров (в квадрате) он годится
 const SIGHT = Q.by(700, 700, 450, 320); // с какого расстояния машину видно вообще
 const STEP = Q.by([30, 85, 170], [22, 60, 120], [14, 40, 80], [9, 25, 55]).map((d) => d * d);
-export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
+export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12, start: START }) {
   const FAR = NEAR + 6,
     shadeM = (() => {
       const [c, g] = canvas(128, 64), q = g.createRadialGradient(32, 32, 8, 32, 32, 32);
@@ -342,10 +342,10 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
   }
   // В фоне: по одной модели за раз, сначала тех машин, что ближе к игроку. Пока человек на стартовом экране,
   // лепим подряд, кадр за кадром: рывков там не видно. В игре не чаще раза в секунду, чтобы не дёргало.
-  // На слабом устройстве заранее лепим только то, что стоит рядом: модель занимает пару мегабайт,
+  // Заранее лепим только то, что стоит рядом: модель занимает от двух до десяти мегабайт,
   // а патруль и армия до погони стоят за картой и могут не понадобиться вовсе. Подъедут: слепятся по ходу.
   let late = false, spare = 0;
-  const AHEAD = Q.by(Infinity, Infinity, 260, 170) ** 2;
+  const AHEAD = Q.by(260, 260, 220, 170) ** 2;
   const prebuild = (dt, eye) => {
     if ((spare -= dt) > 0) return;
     spare = api.idle() ? 0 : 1;
@@ -367,9 +367,13 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
     }
     build(best);
   };
-  // На обычном устройстве весь парк заказываем потокам сразу: к первому кадру модели готовы, и в игре
-  // ни одна машина не лепится на глазах. Слабому столько памяти жалко: там по мере надобности.
-  if (!Q.weak) { for (const t in batch) order(t); }
+  // На обычном устройстве всё, что стоит рядом с началом, заказываем потокам сразу: к первому кадру модели готовы.
+  // Остальной парк лепится, когда к нему подъехали: сотня мегабайт на машины за три квартала никому не нужна.
+  if (!Q.weak) {
+    for (const [t, b] of Object.entries(batch)) {
+      if (b.mine.some((o) => (o.pos.x - START[0]) ** 2 + (o.pos.z - START[1]) ** 2 < AHEAD)) order(t);
+    }
+  }
   cull(null);
   function place(o, hide) {
     {
@@ -1246,10 +1250,9 @@ export function makeAutos({ scene, world, fx, list, thaw, near: NEAR = 12 }) {
         if (b.sets) continue;
         let d = Infinity;
         for (const o of b.mine) d = Math.min(d, Math.hypot(o.pos.x - eye.x, o.pos.z - eye.z));
-        // тяжёлую модель на обычном устройстве лепим заранее, где бы она ни стояла: это десятая секунды простоя,
-        // и лучше при загрузке, чем посреди погони. Слабому хватает тех, что рядом: остальных он может и не увидеть
+        // дальние подождут: когда машина покажется, её модель посчитает фоновый поток, кадр от этого не замирает
         const heavy = /uaz|buh|tigr/.test(SPECS[b.t].face || '');
-        if (d > 130 && (Q.weak || !heavy)) continue;
+        if (d > 130) continue;
         const k = (heavy ? 1e5 : 0) - d;
         if (k > top) [top, best] = [k, b];
       }
