@@ -405,6 +405,19 @@ const topTex = sheetOf(
             rect(a, x, y, R * 0.7, R * 0.7, 'rgba(60,44,24,.8)');
           }
         }
+        if (k === 'rib') { // полосатый вязаный верх и юбка с узором
+          for (let y = 0.97; y < 1.6; y += 0.017) rect(a, 0, y, 1.3, 0.0075, 'rgba(24,24,28,.92)');
+          rect(a, 0, 0.955, 1.3, 0.03, '#1b1b1f');
+          for (let y = 0.45, n = 0; y < 0.94; y += 0.062, n++) {
+            for (let x = -0.62 + (n % 2) * 0.03; x < 0.62; x += 0.06) {
+              a.fillStyle = 'rgba(26,26,30,.9)';
+              a.beginPath();
+              if (n % 3 === 2) a.rect(x - 0.026, y - 0.004, 0.052, 0.008);
+              else for (const [u, v] of [[0, 0.02], [0.02, 0], [0, -0.02], [-0.02, 0]]) a.lineTo(x + u, y + v);
+              a.fill();
+            }
+          }
+        }
         if (k === 'camo') {
           for (let i = 0; i < 900; i++) {
             a.fillStyle = r.pick(['#2c3022', '#5e5c3e', '#1b1d17', '#6f6a4c', '#3f4430']);

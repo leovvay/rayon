@@ -2526,6 +2526,19 @@ export function headGeometry(face, y, { hat = 'none', locks = 0, lite = false, n
   if (locks === 4) { // волосы собраны в пучок на макушке
     L.push(UV(new THREE.SphereGeometry(0.043, 18, 12).scale(1, 0.9, 1).translate(0, y + 0.222, -0.062), REG.hair));
   }
+  if (locks === 6) { // коса до лопаток
+    for (let i = 0; i < 9; i++) {
+      const t = i / 8, e = (i % 2 ? 1 : -1) * 0.009 * (1 - t * 0.4), k = 1 - t * 0.45;
+      L.push(UV(
+        new THREE.SphereGeometry(0.026, 12, 9).scale(k, 1.1, k * 0.85).rotateZ(e * 45)
+          .translate(e + 0.006, y + 0.045 - i * 0.031, -0.098 - 0.016 * Math.sin(t * 2.6)),
+        REG.hair,
+      ));
+    }
+    L.push(
+      UV(new THREE.SphereGeometry(0.016, 8, 6).scale(0.8, 1.9, 0.7).translate(0.006, y - 0.255, -0.106), REG.hair),
+    );
+  }
   if (locks === 3) { // лохматый: до плеч, рвано
     const q = UV(
       loft(
@@ -3044,6 +3057,22 @@ export function makePerson(o, { light = false, sit = false, lite = false } = {})
     { ...FACES[2], nose: 1.15, hair: '#a7a299', skin: '#b17d66', flush: 0.9, seed: 63 },
     { ...FACES[8], beard: 1.4, hair: '#4a3626', skin: '#b67f65', flush: 0.7, seed: 64 },
     { ...FACES[7], hair: '#6b4a30', skin: '#c99a82', flush: 0.6, seed: 65 },
+    {
+      ...FACES[3],
+      wide: 0.96,
+      jaw: 0.94,
+      nose: 0.96,
+      brow: 0.7,
+      lips: 1,
+      eye: 1,
+      hair: '#2a1b14',
+      iris: '#6a5138',
+      skin: '#d0a287',
+      mood: 0.6,
+      flush: 0.55,
+      spots: 0,
+      seed: 66,
+    },
   );
   const at = PEOPLE.length, V = { rural: 1, job: '', shoe: '#1c211c' };
   const BABA = { ...PEOPLE[1], ...V, bag: 0 }, DED = { ...PEOPLE[2], ...V, bag: 0, k: 'wool' };
@@ -3100,6 +3129,24 @@ export function makePerson(o, { light = false, sit = false, lite = false } = {})
       h: 1.02,
     },
   );
+  // хозяйка дома у леса: коса, полосатый верх, юбка с узором
+  VILLAGE.host = PEOPLE.push({
+    ...V,
+    host: 1,
+    face: n + 5,
+    k: 'wool',
+    coat: '#46505a',
+    hat: 'none',
+    hc: '#46505a',
+    leg: '#2a2b30',
+    shoe: '#2b2422',
+    sk: 'rib',
+    top: '#d9d7d0',
+    dress: 1,
+    locks: 6,
+    w: 0.92,
+    h: 0.96,
+  }) - 1;
   // кто гуляет, кто в огороде, кто у калитки, кто на лавке, кто у магазина
   const [baba, baba2, ded, ded2, man, camo, woman, woman2, guy] = Array.from({ length: 9 }, (_, i) => at + i);
   Object.assign(VILLAGE, {
