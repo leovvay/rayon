@@ -1,4 +1,4 @@
-import { AREA, TOWN } from '../world/area.js';
+import { AREA, LIVELY, TOWN } from '../world/area.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ВСЁ, ЧТО ПОДГОНЯЕТСЯ ПОД ФОТО, ЛЕЖИТ ЗДЕСЬ. Метры. Правишь, обновляешь страницу.
@@ -356,7 +356,7 @@ export const EXTRA = {
 
 // в другом городе всё, что за двором, берётся из его карты: свои улицы с потоком и переходы не нужны
 if (TOWN) {
-  Object.assign(EXTRA, { lines: [], paint: [], shelters: [], humps: [], wideZebras: [] });
+  Object.assign(EXTRA, { lines: LIVELY?.lines || [], paint: [], shelters: [], humps: [], wideZebras: [] });
   EXTRA.hubs = [[(AREA.x0 + AREA.x1) / 2, (AREA.z0 + AREA.z1) / 2, 6000]];
 }
 
