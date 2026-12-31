@@ -566,7 +566,7 @@ html:not(.gun) #cross::before {
   white-space: nowrap;
   pointer-events: none;
 }
-#map button {
+#map > button {
   position: absolute;
   right: calc(18px + env(safe-area-inset-right));
   top: calc(18px + env(safe-area-inset-top));
@@ -578,6 +578,56 @@ html:not(.gun) #cross::before {
   color: #111;
   font: inherit;
   cursor: pointer;
+}
+#trip {
+  position: absolute;
+  left: calc(16px + env(safe-area-inset-left));
+  right: calc(16px + env(safe-area-inset-right));
+  top: calc(74px + env(safe-area-inset-top));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#trip span {
+  padding: 0 4px;
+  font-size: 14px;
+  text-shadow: 0 1px 4px #000;
+}
+#trip button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(10,11,12,.82);
+  color: #f4f4ef;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#trip button[aria-pressed='true'] {
+  background: #f4f4ef;
+  color: #111;
+  cursor: default;
+}
+#plan {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 4px;
+  max-width: 760px;
+  pointer-events: auto;
+}
+#plan[hidden] {
+  display: none;
+}
+#trip #plan button {
+  padding: 8px 4px;
+  font-size: clamp(11px, 1.6vw, 14px);
+  line-height: 1.15;
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 #radar {
   position: fixed;
@@ -1324,8 +1374,11 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 .hub #map {
   top: var(--hb);
 }
-.hub #map button {
+.hub #map > button {
   display: none;
+}
+.hub #trip {
+  top: 14px;
 }
 .hub #setup {
   top: var(--hb);

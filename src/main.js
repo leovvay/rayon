@@ -71,6 +71,7 @@ import { makeGlass } from './world/glass.js';
 import { makeLamps } from './world/lamps.js';
 import { panes } from './world/building.js';
 import { inside } from './world/collision.js';
+import { ARRIVE, beyond, GRID, loadPlace, PLACE, PLACES, TOWN, travel } from './world/area.js';
 import { makeOrchard } from './world/orchard.js';
 import { buildSteps, loadRelief, relief, rigid } from './world/terrain.js';
 import { buildHouses } from './world/build-houses.js';
@@ -79,6 +80,7 @@ import { newYear } from './world/new-year.js';
 import { plantTrees } from './world/plant-trees.js';
 import { placeSmall } from './world/place-small.js';
 import { buildHotel } from './world/hotel.js';
+import { buildTown, townPlaces } from './world/town.js';
 import { besideStreet, findShortcuts } from './world/shortcuts.js';
 import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
@@ -129,6 +131,7 @@ const D = globalThis.DISTRICT || await (await fetch('./data/district.json')).jso
 D.relief ||= await (await fetch('./data/relief.json')).json();
 D.city ||= await (await fetch('./data/city.json')).json();
 D.streets ??= await fetch('./data/streets.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+if (TOWN) D.city = await loadPlace(D, D.city, PLACES[PLACE].title);
 await new Promise((r) => setTimeout(r, 30));
 loadRelief(D);
 D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17, 220]] }); // плитка к банку
@@ -469,9 +472,35 @@ addEventListener('resize', () => {
 });
 
 // ── управление ──
-const p = new THREE.Vector3(PLAYER.start[0], 0, PLAYER.start[1]);
+if (TOWN) buildTown({ scene, city, D, lite });
+// где появляемся: у себя дома у подъезда, в другом городе на обочине в самом центре
+const START = PLAYER.start.slice(), LOOK = PLAYER.look.slice();
+if (TOWN || ARRIVE) kerb(ARRIVE?.at || D.town.spawn, START, LOOK);
+function kerb([cx, cz], START, LOOK) { // ближайшая обочина
+  let b = 1e9;
+  for (const q of city.roads) {
+    if (q.c < 1 || q.c > 2 || q.door) continue;
+    for (let i = 1; i < q.p.length; i++) {
+      const [ax, az] = q.p[i - 1], [bx, bz] = q.p[i], l = Math.hypot(bx - ax, bz - az), o = q.w / 2 - 0.7;
+      const x = (ax + bx) / 2 - ((bz - az) / l) * o,
+        z = (az + bz) / 2 + ((bx - ax) / l) * o,
+        d = Math.hypot(x - cx, z - cz);
+      if (l < 25 || d > b || beyond(x, z) || autos.cars.some((c) => Math.hypot(c.pos.x - x, c.pos.z - z) < 4)) continue;
+      b = d;
+      START[0] = x, START[1] = z;
+      LOOK[0] = x + bx - ax, LOOK[1] = z + bz - az;
+    }
+  }
+}
+const p = new THREE.Vector3(START[0], 0, START[1]);
+if (ARRIVE) { // пришёл пешком из соседнего куска: стоишь там же, если это не внутри дома. Возвращаться потом в центр
+  const [x, z] = ARRIVE.at;
+  if (!city.B.some((h) => Math.abs(h.x - x) < 150 && Math.abs(h.z - z) < 150 && inside(x, z, h.p))) p.set(x, 0, z);
+  START.splice(0, 2, ...PLAYER.start), LOOK.splice(0, 2, ...PLAYER.look);
+  if (TOWN) kerb(D.town.spawn, START, LOOK);
+}
 p.y = world.height(p.x, p.z, 0);
-let yaw = Math.atan2(-(PLAYER.look[0] - p.x), -(PLAYER.look[1] - p.z)),
+let yaw = ARRIVE ? ARRIVE.yaw : Math.atan2(-(LOOK[0] - p.x), -(LOOK[1] - p.z)),
   pitch = 0.1,
   playing = false,
   third = touch,
@@ -544,9 +573,27 @@ const lock = async () => {
     await cv.requestPointerLock();
   } catch { /* без захвата мыши: смотрим, зажав кнопку */ }
 };
+const rideOn = (c) => { // пересаживаем в такую же машину: свою список ведёт под тем же номером у всех, чужие берём ближайшие
+  const far = (o) =>
+    Math.hypot(o.pos.x - p.x, o.pos.z - p.z) + (o.type === c.type ? 0 : 1e5) + (o.color === c.color ? 0 : 1e4);
+  const free = autos.cars.filter((o) =>
+    !o.by && !o.wreck && !o.flow && !o.used && !o.big && (!o.tag || o.type === c.type)
+  );
+  const o = free.sort((a, b) => far(a) - far(b))[0];
+  if (!o) return;
+  o.pos.set(p.x, world.height(p.x, p.z, p.y + 0.4), p.z);
+  o.a = c.a;
+  life.wheel(o);
+  autos.rest(o);
+};
 const enter = () => {
   if (!ready) return;
   playing = true;
+  if (ARRIVE?.car) {
+    const c = ARRIVE.car;
+    ARRIVE.car = null;
+    if (typeof c.a === 'number' && Number.isFinite(c.a)) rideOn(c);
+  }
   soundBack();
   net.wake();
   setTimeout(micAuto, 1200);
@@ -1091,7 +1138,7 @@ function move(dt) {
   }
   city.clamp(p);
 }
-let dip = 0;
+let dip = 0, leaving = false;
 const land = (v) => {
   if (grab.flung > 0) {
     grab.flung = 0;
@@ -1266,8 +1313,8 @@ const home = () => {
   if (fly) flyB(false);
   fly = false;
   third = touch;
-  pose(PLAYER.start[0], world.height(PLAYER.start[0], PLAYER.start[1], 0), PLAYER.start[1], yaw0, 0.1, false);
-  say('снова у подъезда');
+  pose(START[0], world.height(START[0], START[1], 0), START[1], yaw0, 0.1, false);
+  say(TOWN ? 'снова в центре' : 'снова у подъезда');
 };
 const tmp2 = new THREE.Vector3();
 const V0 = (run) => (run ? 22 : 8);
@@ -1306,7 +1353,7 @@ const WALK = lite
     ? [0, 29, 2, 22, 9, 31, 10, 45, 39, 40].slice(0, Q.by(10, 10, 8, 5))
     : [0, 29, 2, 9, 22, 10, 8, 31, 11, 32, 12, 30, 13, 23, 45, 48, 38, 39, 40, 41, 42, 43, 44],
   KIDS = (lite ? [34, 35] : [34, 35, 36, 37]).map((k) => ({ x: 49, z: -36, r: 5, k }));
-{ // школьники во дворе ближайшей школы
+if (!TOWN) { // школьники во дворе ближайшей школы
   const mid = (b) => [0, 1].map((i) => b.p.reduce((a, q) => a + q[i], 0) / b.p.length);
   const school = city.B.filter((b) => b.st === 2 && b.lv > 2).map(mid)
     .sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0];
@@ -1586,7 +1633,9 @@ life = await makeLife({
   flat2,
   hero,
   paths: routes,
-  wide: city.roads.filter((q) => q.c > 2 && !q.door && q.p.every((v) => Math.hypot(v[0] + 30, v[1] - 60) >= 320)).map((
+  wide: city.roads.filter((q) =>
+    !TOWN && q.c > 2 && !q.door && q.p.every((v) => Math.hypot(v[0] + 30, v[1] - 60) >= 320)
+  ).map((
     q,
   ) => q.p),
   lite,
@@ -2045,7 +2094,7 @@ const nav = makeNav({
     city,
     streets,
     homes: new Set(),
-    places: [
+    places: TOWN ? townPlaces(D.town, city) : [
       { x: mainAt.o.x, z: mainAt.o.z, kind: 'home' },
       ...(shops.portals[0] ? [{ x: shops.portals[0].a[0], z: shops.portals[0].a[2], kind: 'shop' }] : []),
       { x: SPOT.x, z: SPOT.z, kind: 'skate' },
@@ -2070,7 +2119,7 @@ law = makeLaw({
   say,
   api: {
     p,
-    mode: () => (boss.on ? cfg.cops : Math.max(1, cfg.cops)),
+    mode: () => (TOWN ? 0 : boss.on ? cfg.cops : Math.max(1, cfg.cops)),
     live: () => playing && !fly,
     hidden: () =>
       life.locked || pack.hidden(p) || !!flat?.inside(p.x, p.z, p.y) ||
@@ -3407,6 +3456,44 @@ const padEdit = makePadEditor({
     health: () => health,
     playing: () => playing && !hub.on && !padEdit.on,
   });
+{ // быстрое перемещение: ряд кнопок над большой картой
+  const o = document.createElement('nav'), t = document.createElement('span');
+  o.id = 'trip';
+  o.setAttribute('aria-label', 'Быстрое перемещение');
+  t.textContent = 'поехать';
+  o.append(t);
+  const go = (k, q) => {
+    if (k === PLACE) return;
+    fade.textContent = k === 'home' ? 'едем домой' : 'едем: ' + q.title;
+    fade.classList.add('on');
+    setTimeout(() => travel(k), 500);
+  };
+  const plan = document.createElement('div'), all = document.createElement('button');
+  plan.id = 'plan';
+  plan.hidden = true;
+  plan.style.setProperty('--n', GRID.nx);
+  all.type = 'button';
+  all.textContent = 'весь город';
+  all.setAttribute('aria-expanded', 'false');
+  all.setAttribute('aria-controls', 'plan');
+  all.onclick = () => {
+    plan.hidden = !plan.hidden;
+    all.setAttribute('aria-expanded', !plan.hidden);
+  };
+  for (const [k, q] of Object.entries(PLACES)) {
+    if (q.file && !q.main) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = q.file ? q.title.replace(/^(улица|проспект) | (улица|проспект|тракт)$/, '') : q.title;
+    b.setAttribute('aria-label', q.title);
+    b.setAttribute('aria-pressed', k === PLACE || (!!q.file && q.file === PLACES[PLACE].file));
+    b.onclick = () => go(k, q);
+    (q.file ? plan : o).append(b);
+    if (k === 'home') o.append(all);
+  }
+  o.append(plan);
+  $('map').append(o);
+}
 // закрыли меню: вернуть мышь в игру
 const back = (go) => {
   document.activeElement?.blur?.();
@@ -3565,7 +3652,7 @@ const hub = makeHub({
               hub.close(false);
               toEdit(true);
             }],
-            ['вернуться к подъезду', () => {
+            [TOWN ? 'вернуться в центр' : 'вернуться к подъезду', () => {
               hub.close();
               home();
             }],
@@ -3940,6 +4027,16 @@ function frame(dt) {
   nav.guide(t, p, !!life.ride?.car);
   if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density, cam);
+  if (playing && !leaving && !globalThis.STAY && !life.inside(p.x, p.z, p.y)) { // дошёл до края: дальше следующий кусок города
+    const q = beyond(p.x, p.z);
+    if (q) {
+      leaving = true;
+      fade.textContent = 'дальше: ' + PLACES[q.k].title;
+      fade.classList.add('on');
+      const o = life.ride?.car && !life.seat ? life.ride : null; // машина едет дальше вместе с тобой
+      setTimeout(() => travel(q.k, q.at, yaw, o && { type: o.type, color: o.color, a: o.a }), 500);
+    }
+  }
   if (Q.advanced && !Q.weak) roamShade.update(p);
   signs.update(cam.position);
   median.update(cam.position);
@@ -4444,7 +4541,7 @@ if (touch) {
     } catch { /* хранилища нет */ }
   }, 6000);
 }
-$('go').textContent = touch ? 'нажми, чтобы войти' : 'кликни, чтобы войти';
+$('go').textContent = (TOWN ? PLACES[PLACE].title + ': ' : '') + (touch ? 'нажми, чтобы войти' : 'кликни, чтобы войти');
 requestAnimationFrame(loop);
 // видеокарта отвалилась (на телефонах от нехватки памяти): не висим, а перезагружаемся полегче
 cv.addEventListener('webglcontextlost', (e) => {
