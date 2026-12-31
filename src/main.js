@@ -2064,7 +2064,7 @@ guns = makeGuns({
       if (f.o.gear) law.add(0.55);
     },
     rider: (o, from, dir) => crews.ray(o, from, dir),
-    take: (k, n) => !life.ride && !fly && playing && hands.give2(k, n),
+    take: (k, n) => !life.ride && !fly && playing && hands.give2(k, n, true),
     armed: () => (hands.mode > 6 && hands.mode < 19) || hands.mode === CHOP || armT > 0 || law.stars > 2,
     shot,
     target: () => {
@@ -3207,9 +3207,22 @@ net.live = () => playing;
 let setBack = false;
 const both = (k, d) => k + (d ? '|' + d : ''); // приказ о погоде: время года и, если выбрано, время суток
 const riches = () => { // всё оружие, патроны и деньги: только у главного
+  const had = hands.rich;
   hands.allArms(boss.on && !!cfg.arsenal);
+  if (hands.rich && !had) hands.pick(15); // чтобы сразу было видно: базука уже в руках
   talk.allMoney(boss.on && !!cfg.money);
+  $('king').hidden = !boss.on;
 };
+let kingK = -1;
+for (const b of $('king').children) {
+  const k = +b.dataset.g;
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!hands.rich) menu.set('arsenal', 1);
+    hands.pick(hands.mode === k ? 0 : k);
+  });
+}
 const order = (kind) => boss.say(both(S.k, dayPart.now), kind, [p.x, p.y, p.z]);
 const boss = makeBoss({
   seasons: PARTS.flatMap((d) => Object.keys(SEASONS).map((k) => both(k, d))),
@@ -4121,6 +4134,10 @@ function frame(dt) {
   if ((hpT -= dt) <= 0 && health < 100) health = Math.min(100, health + dt * 11);
   warHud();
   if (gunBar) gunBar();
+  if (boss.on && kingK !== hands.mode) {
+    kingK = hands.mode;
+    for (const b of $('king').children) b.setAttribute('aria-pressed', +b.dataset.g === kingK);
+  }
   nav.guide(t, p, !!life.ride?.car);
   if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density, cam);
