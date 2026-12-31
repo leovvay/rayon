@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EXTRA } from '../core/config.js';
+import { TOWN } from '../world/area.js';
 import { clamp } from '../core/utils.js';
 import { adaptive, interval, tick } from '../npc/cadence.js';
 import { BUS, makeBus } from './bus.js';
@@ -96,7 +97,7 @@ export function streetLines(city) {
   let L = memo.get(city);
   if (!L) {
     L = [{ P: mainRoad(city), wire: true }];
-    for (const [near, wire] of EXTRA.lines) L.push({ P: halves(mainRoad(city, near, 0, 120), city), wire });
+    for (const [near, wire, top = 0] of EXTRA.lines) L.push({ P: halves(mainRoad(city, near, top, 120), city), wire });
     memo.set(city, L);
   }
   return L;
@@ -213,7 +214,9 @@ export function makeTraffic({ scene, world, city, autos, life, nav, audio, say, 
       st: 0,
     });
   });
-  const FLEET = [['bus', '35', -1], ['trolley', '1', 1], ['bus', '37', 1], ['trolley', '2', -1]];
+  const FLEET = TOWN
+    ? [['bus', '1', -1], ['bus', '2', 1]] // в маленьком городе троллейбусов нет
+    : [['bus', '35', -1], ['trolley', '1', 1], ['bus', '37', 1], ['trolley', '2', -1]];
   FLEET.slice(0, lite ? 2 : 4).forEach(([kind, route, dir], i) => {
     const b = makeBus(kind, route), home = halts.filter((h) => h.dir === dir);
     const near = home.reduce((m, h) => (Math.hypot(h.x, h.z) < Math.hypot(m.x, m.z) ? h : m), home[0] || halts[0]);
