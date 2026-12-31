@@ -201,6 +201,54 @@ dd {
   display: none;
 }
 
+/* кнопки, которые видит только главный */
+#king {
+  position: fixed;
+  left: clamp(24px, 6vw, 84px);
+  top: 70px;
+  display: flex;
+  gap: 8px;
+  z-index: 3;
+}
+/* на телефоне наверху посередине, мимо остальных кнопок */
+.touch #king {
+  left: calc(var(--sl) + 25%);
+  top: calc(var(--st) + 56px);
+  gap: 5px;
+}
+.touch #king button {
+  min-height: 36px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+#king[hidden],
+#start:not(.off) ~ #king,
+:is(.hub, .setup, .edit) #king {
+  display: none;
+}
+#king button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  background: rgba(14, 16, 18, 0.62);
+  color: #f2f3f1;
+  font: 600 14px/1 "Helvetica Neue", Arial, sans-serif;
+  touch-action: manipulation;
+}
+body:not(.touch) #king button::before {
+  content: counter(king) " ";
+  counter-increment: king;
+  opacity: 0.6;
+}
+#king {
+  counter-reset: king;
+}
+#king button[aria-pressed="true"] {
+  background: #e9e9e4;
+  color: #15171a;
+}
+
 #hurt {
   position: fixed;
   inset: 0;
@@ -3255,7 +3303,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   display: flex !important;
 }
 
-/* ── инвентарь как в PUBG: рядом, рюкзак, сам, стволы ── */
+/* ── инвентарь: большая сетка со всем добром, сам, что лежит на земле ── */
 #pack {
   position: fixed;
   left: 0;
@@ -3265,7 +3313,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   z-index: 5;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(180px, 230px) minmax(230px, 310px) minmax(180px, 1fr) minmax(300px, 400px);
+  grid-template-columns: minmax(440px, 1.5fr) minmax(200px, 1fr) minmax(180px, 250px);
   gap: 3px;
   padding: 3px calc(var(--sr) + clamp(16px, 5vw, 72px)) calc(var(--sb) + 16px) calc(var(--sl) + clamp(16px, 5vw, 72px));
   background: linear-gradient(90deg, rgba(10,11,12,.72), rgba(10,11,12,.3) 45%, rgba(10,11,12,.3) 65%,
@@ -3282,7 +3330,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
   flex-direction: column;
   box-sizing: border-box;
 }
-#pack :is(.near, .bag, .guns) {
+#pack :is(.near, .bag) {
   background: rgba(12,13,14,.72);
   padding: 12px;
 }
@@ -3454,70 +3502,86 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 #pack .foot button {
   background: rgba(12,13,14,.72);
 }
+#pack .foot button.on {
+  box-shadow: inset 0 -3px #e0b45c;
+}
 #pack .foot button.go {
   background: #e0b45c;
 }
-#pack .guns {
-  overflow-y: auto;
-  gap: 10px;
+#pack {
+  --c: 68px;
 }
-#pack .big {
-  flex: 1 1 0;
-  min-height: 288px;
+#pack .grid::-webkit-scrollbar {
+  display: none;
+}
+#pack .grid {
   display: grid;
-  grid-template-rows: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  max-height: 560px;
+  grid-template-columns: repeat(auto-fill, var(--c));
+  grid-auto-rows: var(--c);
+  grid-auto-flow: dense;
+  align-content: start;
+  background-color: rgba(0,0,0,.28);
+  background-image: linear-gradient(rgba(255,255,255,.1) 1px, transparent 1px), linear-gradient(90deg,
+    rgba(255,255,255,.1) 1px, transparent 1px);
+  background-size: var(--c) var(--c);
+  background-attachment: local;
+  scrollbar-width: none;
 }
-#pack .small {
-  flex: none;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-}
-#pack :is(.gun, .cell) {
+#pack .tile {
   position: relative;
   min-width: 0;
   min-height: 0;
   padding: 5px;
-  background: rgba(255,255,255,.07);
-  border: 1px solid rgba(255,255,255,.12);
+  background: rgba(10,11,12,.82);
+  border: 1px solid rgba(255,255,255,.17);
   box-sizing: border-box;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: grab;
 }
-#pack .sackcap {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
+.turn #pack .tile {
+  touch-action: pan-x;
 }
-#pack .sackcap i {
-  flex: none;
-  width: 30px;
-  height: 34px;
+#pack .w2 {
+  grid-column: span 2;
 }
-#pack .sackcap span {
-  flex: 1;
-  min-width: 0;
+#pack .w3 {
+  grid-column: span 3;
 }
-#pack .cell {
-  aspect-ratio: 1.15;
+#pack :is(.w2, .w3) {
+  padding: 13px 5px 9px;
 }
-#pack .gun {
-  padding: 22px 80px 8px 34px;
+#pack :is(.tile, .quick) b {
+  position: absolute;
+  right: 5px;
+  bottom: 2px;
+  font-size: 14px;
+  text-shadow: 0 1px 3px #000;
 }
-#pack :is(.gun, .cell).none {
-  background: rgba(0,0,0,.2);
-  cursor: default;
+#pack .tile span {
+  position: absolute;
+  left: 6px;
+  top: 3px;
+  font-size: 12px;
+  color: #c9cdcd;
+}
+#pack .tile u {
+  position: absolute;
+  left: 5px;
+  bottom: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  color: #e0b45c;
+}
+#pack .tile:hover {
+  background: rgba(38,41,43,.9);
+}
+#pack .tile[aria-pressed=true] {
+  background: rgba(255,255,255,.26);
 }
 #pack .held {
   border-color: #e0b45c;
-  background: rgba(224,180,92,.14);
-}
-#pack :is(.gun, .cell)[aria-pressed=true] {
-  background: rgba(255,255,255,.24);
+  background: rgba(98,78,38,.7);
 }
 #pack .off > :is(img, svg) {
   opacity: .22;
@@ -3525,57 +3589,68 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 #pack .long {
   filter: drop-shadow(0 0 1px rgba(255,255,255,.75)) brightness(1.35);
 }
-#pack u {
+#pack .tile .long {
+  transform: scale(1.3);
+}
+#pack .tile span,
+#pack .tile b {
+  z-index: 1;
+}
+#pack .act {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+#pack .act button {
+  flex: none;
+  padding-inline: 16px;
+}
+#pack .act strong,
+#pack .act p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#pack .quicks {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 3px;
+  margin-top: 8px;
+}
+#pack .quick {
+  position: relative;
+  min-width: 0;
+  height: 58px;
+  padding: 6px;
+  border: 1px solid rgba(255,255,255,.12);
+  touch-action: none;
+  cursor: grab;
+}
+#pack .quick.none {
+  background: rgba(0,0,0,.2);
+  cursor: default;
+}
+#pack .quick u {
   position: absolute;
-  left: 8px;
-  top: 4px;
-  font-size: 13px;
-  font-weight: 600;
+  left: 5px;
+  top: 2px;
+  font-size: 12px;
   text-decoration: none;
   color: #b9bebf;
-}
-#pack .gun span {
-  position: absolute;
-  left: 34px;
-  top: 4px;
-  font-size: 13px;
-}
-#pack .gun b {
-  position: absolute;
-  right: 12px;
-  bottom: 6px;
-  font-size: 19px;
-}
-#pack .gun small {
-  font-size: 13px;
-  font-weight: 500;
-  color: #b9bebf;
-}
-#pack .cell b {
-  position: absolute;
-  right: 6px;
-  bottom: 2px;
-  font-size: 13px;
-  text-shadow: 0 1px 3px #000;
-}
-#pack .cell small {
-  display: none;
 }
 #pack .over {
   outline: 2px solid #e0b45c;
   outline-offset: -2px;
 }
 
-.h640 #pack .gun {
-  padding-top: 6px;
+.h640 #pack {
+  --c: 58px;
 }
 
-.h640 #pack .gun span {
-  top: auto;
-  bottom: 4px;
-  left: 8px;
-  font-size: 11px;
-  text-shadow: 0 1px 3px #000;
+.h520 #pack {
+  --c: 50px;
 }
 
 /* телефон боком: шапка меню в одну строку, всё влезает под пальцы */
@@ -3624,11 +3699,11 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 }
 
 .h520 #pack {
-  grid-template-columns: minmax(104px, 150px) minmax(156px, 220px) minmax(120px, 1fr) minmax(206px, 270px);
+  grid-template-columns: minmax(330px, 1.7fr) minmax(130px, 1fr) minmax(104px, 150px);
   padding: 3px calc(var(--sr) + 10px) calc(var(--sb) + 6px) calc(var(--sl) + 10px);
 }
 
-.h520 #pack :is(.near, .bag, .guns) {
+.h520 #pack :is(.near, .bag) {
   padding: 6px;
 }
 
@@ -3763,25 +3838,13 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 
 .tall #pack {
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1.4fr);
   padding-inline: 8px;
 }
 
-.tall #pack .me {
-  order: -2;
-}
-
-.tall #pack .guns {
-  order: -1;
-}
-
-.tall #pack .gun {
-  padding: 5px 58px 16px 22px;
-}
-
-.tall #pack .gun b {
-  font-size: 14px;
-  right: 6px;
+.tall #pack .bag {
+  order: 3;
+  grid-column: 1 / -1;
 }
 
 /* раскладка кнопок: пустую подсказку тоже видно */
@@ -4011,6 +4074,7 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 <aside id="legend" aria-label="Кнопки"></aside>
 <section id="talk" aria-live="polite"><h2></h2><p></p><div></div></section>
 <div id="pad" class="t"><button id="tMenu" type="button" aria-label="меню"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button><button id="tHome" type="button" aria-label="домой"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></svg></button><button id="tRot" type="button" aria-label="поворот экрана" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="12" rx="1.5"/><path d="M4 13a8.500 8.500 0 0 0 8 7.500M12 20.500l-2.500-2M12 20.500l-2.200 2.200"/></svg></button><button id="tPhone" type="button" aria-label="телефон"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10.500 18h3M7 15.500h10"/></svg></button><button id="tPack" type="button" aria-label="карманы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14v11H5zM8.500 9V7a3.500 3.500 0 0 1 7 0v2M9 13.500h6"/></svg></button><button id="tBeam" type="button" aria-label="мигалки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17v-5a5 5 0 0 1 10 0v5M5 20h14v-3H5zM12 3v1.500M4.500 6l1.200 1M19.500 6l-1.200 1"/></svg></button><button id="tNos" type="button" aria-label="нитро"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0C7 11 8.500 10 9 8c1.200.800 1.800 1.800 2 3 1-2 1.500-5 1-8z"/></svg></button><button id="tSpit" type="button" aria-label="харкнуть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2.500 0 4 1.200 4 3s-1.500 3-4 3M12 12h2.500M17.500 9.500h.010M18.500 13.500h.010M21 11.500h.010"/></svg></button><button id="tGive" type="button" aria-label="сбросить звёзды"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4h12l-3 4 3 4H6"/></svg></button><button id="tForce" type="button" aria-label="сила"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6" r="2"/><path d="M12 9v5M9 11l3-1 3 1M10.500 18l1.500-4 1.500 4M5 21c4-2 10-2 14 0"/></svg></button><button id="tSwear" type="button" aria-label="обматерить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-4 4v-4H4zM9 8.500v3.500M9 14h.010M12 8.500v3.500M12 14h.010M15 8.500v3.500M15 14h.010"/></svg></button><button id="tHit" type="button" aria-label="ударить, кинуть или стрелять"><svg class="shot" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h8v-7.500c0-4-1.800-7-4-9-2.200 2-4 5-4 9zM8 16.500h8M8 12.500h8"/></svg><svg class="fist" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V8.500a1.500 1.500 0 0 1 3 0V7.500a1.500 1.500 0 0 1 3 0v0a1.500 1.500 0 0 1 3 0v1a1.500 1.500 0 0 1 3 0V14a6 6 0 0 1-6 6h-.500A5.500 5.500 0 0 1 6 14.500ZM6 11h6a2 2 0 0 1 0 4H9.500M9 8.500V11M12 7.500V11M15 8.500V11"/></svg></button><button id="tHit2" type="button" aria-label="стрелять левой"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h8v-7.500c0-4-1.800-7-4-9-2.200 2-4 5-4 9zM8 16.500h8M8 12.500h8"/></svg></button><button id="tLoad" type="button" aria-label="перезарядить"><svg class="load" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.200-5.100M19.500 3.500v4h-4M10 9v6M14 9v6"/></svg><svg class="drop" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500c3.500 4.500 5.500 7.300 5.500 10.200a5.500 5.500 0 0 1-11 0c0-2.900 2-5.700 5.500-10.200zM9.500 14a2.600 2.600 0 0 0 2.500 2.700"/></svg><svg class="bang" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3 6 13.5h5L10 21l8-11h-5.500z"/></svg></button><button id="tAim" type="button" aria-label="прицелиться" aria-pressed="false"><svg class="cap" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20v-8h8v8zM10 12V8h4v4M14 9.500l5-2.500M14 10l5.500 0M14 10.500l5 2.500"/></svg><svg class="ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2.500v6M12 15.500v6M2.500 12h6M15.500 12h6"/></svg></button><button id="tView" type="button" aria-label="сменить вид"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 6 12 6s9.500 6 9.500 6-3.500 6-9.500 6-9.500-6-9.500-6Z"/><circle cx="12" cy="12" r="2.800"/></svg></button><button id="tFly" type="button" aria-label="полёт" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6M5 20h14"/></svg></button><button id="tJump" type="button" aria-label="прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.500" r="2"/><path d="M13 8.500 10 13l4 2.500-1 5M10 13l-4 3M13 8.500l4 2.500M13 8.500 8.500 8"/></svg></button><button id="tLow" type="button" aria-label="присесть" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="7" r="2"/><path d="M10 11v4h6v5M10 15l-3 5M10 12l5 1"/></svg></button><button id="tSkate" type="button" aria-label="скейт"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 9.500c1.500 2 3 2.500 5 2.500h9c2 0 3.500-.500 5-2.500"/><circle cx="8" cy="15.500" r="1.800"/><circle cx="16" cy="15.500" r="1.800"/></svg></button><button id="tLeft" type="button" aria-label="руль влево"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 4.500 7 12l8.500 7.500"/></svg></button><button id="tRight" type="button" aria-label="руль вправо"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 4.500 17 12l-8.500 7.500"/></svg></button><button id="tGas" type="button" aria-label="газ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.500h6l1 17H8zM9.500 8h5M9.300 12h5.400M9 16h6"/></svg></button><button id="tBack" type="button" aria-label="тормоз и назад"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h16v9H4zM8 7.500v9M12 7.500v9M16 7.500v9"/></svg></button><button id="tBrake" type="button" aria-label="ручник"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 9v3.500M12 15v.1M4 6a10 10 0 0 0 0 12M20 6a10 10 0 0 1 0 12"/></svg></button></div>
+<div id="king" role="group" aria-label="кнопки главного" hidden><button type="button" data-g="15">базука</button><button type="button" data-g="17">C4</button><button type="button" data-g="8">автомат</button></div>
 <div id="gunbar" aria-label="оружие"></div>
 <button id="snd" type="button">звук выключен</button>
 <button id="mic" type="button" aria-pressed="false" hidden>микрофон выключен</button>
@@ -30487,6 +30551,7 @@ else if (k == 6. || k == 9.) {
           x: (a[0] + e[0]) / 2,
           z: (a[1] + e[1]) / 2,
           l,
+          arch: [(g[0][0] + g[1][0] + f[0][0] + f[1][0]) / 4, (g[0][1] + g[1][1] + f[0][1] + f[1][1]) / 4],
         });
       };
       side(g[1], f[0]);
@@ -36608,7 +36673,7 @@ function makePack({ box, scene, world, hands, talk, life, audio, boom, net, guns
     if (o.gun) {
       const i = guns.items.indexOf(o.gun);
       if (i < 0) return false;
-      if (!hands.give2(o.id, o.n)) {
+      if (!hands.give2(o.id, o.n, true)) {
         api.say('патронов и так полно');
         return false;
       }
@@ -36810,26 +36875,36 @@ function makePack({ box, scene, world, hands, talk, life, audio, boom, net, guns
     return bind(b, id, from, o);
   };
 
-  const cell = (id, i) => {
-    const b = el('button', i < 5 ? 'gun' : 'cell'), from = 's' + i;
+  const wide = (id) => (!isW(id) || id < 7 || id > 15 ? 1 : GUN[id].long ? 3 : 2);
+  const tile = (id, copy = 0) => {
+    const w = wide(id), b = el('button', 'tile w' + w), q = hands.slots.indexOf(id);
+    b.type = 'button';
+    b.innerHTML = w > 1 ? side(id) : pic(id);
+    const a = isW(id) && id > 6 && id < 19 ? hands.arms[id] : null,
+      n = copy ? '' : a ? (hands.rich ? '∞' : id > 15 ? a.ammo : `${a.mag}/${a.ammo}`) : count(id);
+    if (w > 1) b.append(el('span', '', name(id)));
+    if (n !== '') b.append(el('b', '', n));
+    if (!copy && !api.touch && q >= 0 && q < 9) b.append(el('u', '', q + 1));
+    b.classList.toggle('held', !copy && isW(id) && id === hands.mode);
+    say1(b, id, n);
+    b.setAttribute('aria-pressed', id === sel && !selO);
+    return bind(b, id, 'bag');
+  };
+
+  const quick = (id, i) => {
+    const b = el('button', 'quick'), from = 's' + i;
     b.type = 'button';
     b.dataset.drop = from;
     b.append(el('u', '', i + 1));
-    if (id === null) {
+    if (id === null || id === undefined) {
       b.classList.add('none');
-      b.setAttribute('aria-label', 'пустая ячейка ' + (i + 1));
+      b.setAttribute('aria-label', 'клавиша ' + (i + 1) + ' свободна');
       return b;
     }
-    b.insertAdjacentHTML('beforeend', i < 5 ? side(id) : pic(id));
-    const a = isW(id) && id > 6 && have(id) ? hands.arms[id] : null,
-      n = el('b', '', a ? (id > 15 ? a.ammo : a.mag) : count(id));
-    if (a) n.append(el('small', '', ' / ' + a.ammo));
-    if (i < 5) b.append(el('span', '', name(id)));
-    b.append(n);
+    b.insertAdjacentHTML('beforeend', pic(id));
     b.classList.toggle('off', !have(id));
     b.classList.toggle('held', isW(id) && id === hands.mode && id > 0);
     say1(b, id, count(id));
-    b.setAttribute('aria-pressed', id === sel && !selO);
     return bind(b, id, from);
   };
   const seg = (L, now, f) => {
@@ -36869,11 +36944,22 @@ function makePack({ box, scene, world, hands, talk, life, audio, boom, net, guns
     const act = el('div', 'act');
     if (selO) {
       const o = selO;
+      act.append(el('strong', '', name(o.id)));
       act.append(btn('поднять', () => move(o.id, 'near', 'bag', o), 'go'));
       return act;
     }
-    if (sel === null) return act;
+    if (sel === null) {
+      act.append(
+        el(
+          'p',
+          '',
+          api.touch ? 'нажми на вещь, дважды: сразу в руку' : 'двойной клик: в руку. Тяни на цифру или наружу',
+        ),
+      );
+      return act;
+    }
     const w = isW(sel);
+    act.append(el('strong', '', name(sel)));
     if (w) {
       if (sel === hands.mode && sel) act.append(btn('убрать', () => move(sel, 'hand', 'bag')));
       else if (sel !== hands.mode && have(sel)) act.append(btn('в руку', () => move(sel, 'bag', 'hand'), 'go'));
@@ -36912,17 +36998,12 @@ function makePack({ box, scene, world, hands, talk, life, audio, boom, net, guns
     if (drag) endDrag();
     const S = hands.slots, L = near();
     seenKey = stamp(L);
-    const arms = [5, 6, CHOP, ...ARMS, 19, 20, 1, 4, 3, 2].filter((m) => !S.includes(m) && have(m)),
-      items = KEYS.filter((k) => !(k in PUT) && num(k) > 0 && !S.includes(k));
+    const arms = [...ARMS].filter(have).sort((x, y) => wide(y) - wide(x)),
+      rest = [CHOP, 5, 6, 1, 4, 3, 19, 20, 2].filter(have),
+      items = KEYS.filter((k) => !(k in PUT) && num(k) > 0);
     if (selO && !L.some((o) => (o.it || o.gun) === (selO.it || selO.gun))) selO = null;
     if (!selO && sel !== null && !have(sel)) sel = null;
     const top = box.querySelector('.bag .list')?.scrollTop || 0;
-
-    const A = el('section', 'near'), al = el('div', 'list');
-    A.dataset.drop = 'out';
-    A.append(el('h3', '', 'рядом'), al);
-    for (const o of L) al.append(line(o.id, 'near', o.n > 1 ? o.n : '', o));
-    if (!L.length) al.append(el('p', '', 'пусто. Тяни сюда, чтобы выкинуть'));
 
     const B = el('section', 'bag'), bl = el('div', 'list');
     B.append(
@@ -36934,18 +37015,32 @@ function makePack({ box, scene, world, hands, talk, life, audio, boom, net, guns
     );
     if (tab === 'рюкзак') {
       B.dataset.drop = 'bag';
-      for (const k of [...arms, ...items]) bl.append(line(k, 'bag', count(k)));
-      if (!arms.length && !items.length) bl.append(el('p', '', 'пусто. Поройся в мусорках, загляни в ларёк'));
+      bl.classList.add('grid');
+      for (const k of arms) {
+        bl.append(tile(k));
+        for (let i = hands.arms[k].more | 0; i > 0; i--) bl.append(tile(k, i));
+      }
+      for (const k of [...rest, ...items]) bl.append(tile(k));
       B.append(acts());
+      if (!api.touch) {
+        const Q = el('div', 'quicks');
+        for (let i = 0; i < 9; i++) Q.append(quick(S[i], i));
+        B.append(Q);
+      }
     } else bl.append(crafts());
 
-    const M = el('section', 'me'), foot = el('div', 'foot');
+    const M = el('section', 'me'), foot = el('div', 'foot'), worn = api.sack();
     M.dataset.drop = 'hand';
     const health = api.hp();
     M.append(bar('здоровье', health, health < 35 ? 'low' : ''), bar('броник', api.armor(), 'vest'));
     if (health < 100 && num('bint')) foot.append(btn('перевязаться', () => use('bint'), 'go'));
     foot.append(
       btn('одежда', () => api.wear()),
+      btn('рюкзак', () => {
+        api.sack(!worn);
+        api.say(worn ? 'рюкзак не видно' : 'рюкзак на спине');
+        draw();
+      }, worn ? 'on' : ''),
       btn('отлить', () => {
         hide();
         pee();
@@ -36953,21 +37048,22 @@ function makePack({ box, scene, world, hands, talk, life, audio, boom, net, guns
     );
     M.append(foot);
 
-    const G = el('section', 'guns'), big = el('div', 'big'), small = el('div', 'small');
-    const sack = el('div', 'small sack');
-    S.forEach((v, i) => (i < 5 ? big : i < 15 ? small : sack).append(cell(v, i)));
-    const cap = el('div', 'sackcap'), pin = el('i'), worn = api.sack();
-    pin.innerHTML = `<img alt="" draggable="false" src="${asset('accessories/b1i.webp')}">`;
-    cap.append(
-      pin,
-      el('span', '', 'рюкзак maharishi'),
-      btn(worn ? 'на спине' : 'не видно', () => {
-        api.sack(!worn);
-        draw();
-      }, worn ? 'go' : ''),
-    );
-    G.append(big, small, cap, sack);
-    box.replaceChildren(A, B, M, G);
+    const A = el('section', 'near'), al = el('div', 'list');
+    A.dataset.drop = 'out';
+    A.append(el('h3', '', 'на земле'), al);
+    for (const o of L) al.append(line(o.id, 'near', o.n > 1 ? o.n : '', o));
+    if (!L.length) al.append(el('p', '', 'пусто. Тяни сюда, чтобы выкинуть'));
+    box.replaceChildren(B, M, A);
+
+    if (tab === 'рюкзак') {
+      const c0 = parseFloat(window.getComputedStyle(box).getPropertyValue('--c')) || 60,
+        w = bl.clientWidth - 1,
+        n = Math.max(5, Math.round(w / c0));
+      if (w > 0) {
+        bl.style.setProperty('--c', (w / n).toFixed(2) + 'px');
+        bl.style.gridTemplateColumns = `repeat(${n}, var(--c))`;
+      }
+    }
     bl.scrollTop = top;
     const r = M.getBoundingClientRect(),
       a = api.pt({ clientX: r.left, clientY: r.top }),
@@ -54889,6 +54985,7 @@ const bottleGeo = () =>
     ], [0, 0.25]].map((p) => new THREE.Vector2(...p)),
     14,
   );
+const BAZOOKA = 15;
 const COL = ['#3f6b3a', '#6b3d18', '#5d7f86', '#6b3d18'];
 
 function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops, api, places }) {
@@ -54915,17 +55012,20 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
     shots = 0,
     crimeT = 0,
     hotT = 0;
-  const A = Object.fromEntries(ARMS.map((k) => [k, { own: k === 7, mag: k === 7 ? 8 : 0, ammo: k === 7 ? 48 : 0 }]));
+  const A = Object.fromEntries(
+    ARMS.map((k) => [k, { own: k === 7, mag: k === 7 ? 8 : 0, ammo: k === 7 ? 48 : 0, more: 0 }]),
+  );
 
   try {
     const q = JSON.parse(localStorage.getItem('rayon.arms') || 'null') || {};
     for (const k of ARMS) {
-      const [own, mag, ammo] = Array.isArray(q[k]) ? q[k] : [];
+      const [own, mag, ammo, more] = Array.isArray(q[k]) ? q[k] : [];
       if (!Number.isFinite(mag) || !Number.isFinite(ammo)) continue;
       A[k] = {
         own: !!own && (!GUN[k].toss || ammo > 0),
         mag: clamp(mag | 0, 0, GUN[k].mag),
         ammo: clamp(ammo | 0, 0, GUN[k].max),
+        more: clamp(more | 0, 0, 9),
       };
     }
   } catch {  }
@@ -54933,7 +55033,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
   let all = null;
   const keepArms = () => {
     if (all) return;
-    const s = JSON.stringify(Object.fromEntries(ARMS.map((k) => [k, [+A[k].own, A[k].mag, A[k].ammo]])));
+    const s = JSON.stringify(Object.fromEntries(ARMS.map((k) => [k, [+A[k].own, A[k].mag, A[k].ammo, A[k].more]])));
     if (s === armsK) return;
     armsK = s;
     try {
@@ -55398,7 +55498,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
   show();
   const keepSlots = () => {
     try {
-      localStorage.setItem('rayon.slots', JSON.stringify(SLOTS));
+      localStorage.setItem(all ? 'rayon.slots.all' : 'rayon.slots', JSON.stringify(SLOTS));
     } catch {  }
   };
   try {
@@ -56367,25 +56467,29 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       if (v === !!all) return;
       if (v) {
         all = ARMS.map((k) => [k, { ...A[k] }]);
-        for (const k of ARMS) {
-          const e = SLOTS.indexOf(null, 1);
-          if (!SLOTS.includes(k) && e > 0) hands.setSlot(e, k);
-        }
+        all.slots = SLOTS.slice();
+
+        const L = [BAZOOKA, 17, 8, 16, 18, 13, 11, 12, 14, 0, 10, 9, 7, CHOP, 5, 4, 6, 19, 20, 2];
+        try {
+          const q = JSON.parse(localStorage.getItem('rayon.slots.all') || 'null');
+          if (Array.isArray(q) && q.length === L.length && q.includes(BAZOOKA)) q.forEach((e, i) => L[i] = e);
+        } catch {  }
+        L.forEach((e, i) => SLOTS[i] = e);
         stuff();
       } else {
-        for (const [k, a] of all) {
-          Object.assign(A[k], a);
-          if (!a.own && SLOTS.includes(k)) hands.clearSlot(SLOTS.indexOf(k));
-        }
+        for (const [k, a] of all) Object.assign(A[k], a);
+        all.slots.forEach((e, i) => SLOTS[i] = e);
         all = null;
         if (mode > 6 && !hands.has(mode)) hands.pick(0);
       }
       loadT = 0;
       show();
     },
-    give2(k, n) {
-      const s = A[k], g = GUN[k], had = s.own;
-      if (had && s.ammo >= g.max) return false;
+    give2(k, n, twin = false) {
+      const s = A[k], g = GUN[k], had = s.own, full = s.ammo >= g.max;
+
+      if (had && twin && !g.toss && s.more < 9) s.more++;
+      else if (had && full) return false;
       if (!had) {
         if (!SLOTS.includes(k)) {
           const e = SLOTS.indexOf(null);
@@ -56398,7 +56502,7 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       s.ammo = Math.min(g.max, s.ammo + n);
       if (k === 8 && had && A[11].own) A[11].ammo = Math.min(GUN[11].max, A[11].ammo + (n >> 1));
       audio.hit('take', api.p);
-      api.say(had ? `патроны: ${g.name}` : `подобрал ${g.name}`);
+      api.say(had ? (twin ? `ещё один: ${g.name}` : `патроны: ${g.name}`) : `подобрал ${g.name}`);
       if (!had && k !== 7 && !(mode > 6 && trig)) hands.pick(k);
       show();
       return true;
@@ -56609,17 +56713,23 @@ function makeHands({ scene, cam, world, G, stair, autos, fx, life, audio, shops,
       if (m > 6) {
         const s = A[m];
         if (!s.own) return false;
+        const two = s.more > 0, out = two ? Math.min(s.ammo, GUN[m].mag) : s.mag + s.ammo;
         api.dir(dir);
         const l = Math.hypot(dir.x, dir.z) || 1;
         guns.drop(
           { x: api.p.x + (dir.x / l) * 2.4, y: api.p.y, z: api.p.z + (dir.z / l) * 2.4 },
           m,
-          s.mag + s.ammo,
+          out,
           300,
         );
-        s.own = false;
-        s.mag = s.ammo = 0;
-        if (SLOTS.includes(m)) hands.clearSlot(SLOTS.indexOf(m));
+        if (two) {
+          s.more--;
+          s.ammo -= out;
+        } else {
+          s.own = false;
+          s.mag = s.ammo = 0;
+          if (!all && SLOTS.includes(m)) hands.clearSlot(SLOTS.indexOf(m));
+        }
       } else if (m === 1 && ap && bag.apple) bag.apple--;
       else if (m === 1 && n) n--;
       else if (m === 3 && (bag.petard || bag.bomb)) bag[bag.bomb ? 'bomb' : 'petard']--;
@@ -57727,7 +57837,7 @@ function makeCarver({ scene, facades, shadows }) {
         R = Math.hypot(...[0, 1, 2].map((k) => h.max[k] - h.min[k])) / 2;
       let n = 0;
       for (const s of plain) {
-        if (s.ground !== ground) continue;
+        if (s.ground !== ground && (ground || !s.o.userData.home)) continue;
         const { center: c, radius } = s.ball;
         if (Math.hypot(c.x - mid[0], c.y - mid[1], c.z - mid[2]) > radius + R) continue;
         const fresh = lift(s, h, (T) => bite(T, h));
@@ -58187,6 +58297,7 @@ function makeWreck(
       return s.house = null;
     }
     const x = (s.ax + s.bx) / 2, z = (s.az + s.bz) / 2;
+    if (s.arch) return s.house = near(x, z, 0).find((h) => inside(x, z, h.ring)) || null;
     return s.house =
       near(x, z, 0.5).find((h) => edge(h, x, z) < 0.4 && edge(h, s.ax, s.az) < 0.5 && edge(h, s.bx, s.bz) < 0.5) ||
       null;
@@ -58196,7 +58307,9 @@ function makeWreck(
     const L = Math.hypot(s.bx - s.ax, s.bz - s.az), ux = (s.bx - s.ax) / L, uz = (s.bz - s.az) / L;
     let n = [uz, 0, -ux];
     const x = (s.ax + s.bx) / 2, z = (s.az + s.bz) / 2;
-    if (inside(x + n[0] * 0.35, z + n[2] * 0.35, h.ring)) n = [-n[0], 0, -n[2]];
+    if (
+      s.arch ? (s.arch[0] - x) * n[0] + (s.arch[1] - z) * n[2] < 0 : inside(x + n[0] * 0.35, z + n[2] * 0.35, h.ring)
+    ) n = [-n[0], 0, -n[2]];
     return s.fr = { L, u: [ux, 0, uz], n };
   };
 
@@ -58329,6 +58442,17 @@ function makeWreck(
 
     const g = pn.col(GRAY[(i + j * 3 + 90) % 5], 0.7);
     pn.quad(at(s0, y0 - 0.22, d0), at(s1, y0 - 0.22, d0), at(s1, y0, d0), at(s0, y0, d0), g);
+    if (!j && y0 > 0.5) {
+      const e = pn.col('#4c473f', 0.7), lo = pn.col('#2e2a25', 0.6);
+      pn.quad(
+        at(s0, -1, d0 - 0.05),
+        at(s1, -1, d0 - 0.05),
+        at(s1, y0 - 0.2, d0 - 0.05),
+        at(s0, y0 - 0.2, d0 - 0.05),
+        lo,
+        e,
+      );
+    }
     pn.quad(at(s0, y1, d0), at(s1, y1, d0), at(s1, y1 + 0.22, d0), at(s0, y1 + 0.22, d0), g);
     pn.quad(at(s0 - 0.07, y0, d0), at(a0, y0, d0), at(a0, y1, d0), at(s0 - 0.07, y1, d0), g);
     pn.quad(at(a1, y0, d0), at(s1 + 0.07, y0, d0), at(s1 + 0.07, y1, d0), at(a1, y1, d0), g);
@@ -79390,7 +79514,7 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
     }
     const L = [],
       h = 2 * LOOK.floorH + 0.05,
-      side = (a, b, col) => {
+      side = (a, b, col, mid) => {
         const l = len(a, b);
         L.push(
           box(l, h, 0.12, 0, h / 2, 0, col || '#8d877c').rotateY(-Math.atan2(b[1] - a[1], b[0] - a[0])).translate(
@@ -79400,12 +79524,14 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
           ),
         );
         world.seg(a, b, -5, h);
+        world.segs.at(-1).arch = mid;
       };
     for (const e of seen.values()) {
       if (e.length < 2) continue;
       const [[a, b, col], [c, d]] = e;
-      side(a, d, col);
-      side(b, c, col);
+      const mid = [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4];
+      side(a, d, col, mid);
+      side(b, c, col, mid);
       const g = new THREE.BufferGeometry(), P = [a, d, c, a, c, b];
       g.setAttribute(
         'position',
@@ -79417,6 +79543,7 @@ async function buildHouses({ D, M, T, breath, scene, world }) {
     if (L.length) {
       const m = new THREE.Mesh(merge(L), M.bare);
       m.receiveShadow = true;
+      m.userData.wreck = 'house';
       scene.add(m);
     }
   }
@@ -88156,7 +88283,7 @@ guns = makeGuns({
       if (f.o.gear) law.add(0.55);
     },
     rider: (o, from, dir) => crews.ray(o, from, dir),
-    take: (k, n) => !life.ride && !fly && playing && hands.give2(k, n),
+    take: (k, n) => !life.ride && !fly && playing && hands.give2(k, n, true),
     armed: () => (hands.mode > 6 && hands.mode < 19) || hands.mode === CHOP || armT > 0 || law.stars > 2,
     shot,
     target: () => {
@@ -89299,9 +89426,22 @@ net.live = () => playing;
 let setBack = false;
 const both = (k, d) => k + (d ? '|' + d : '');
 const riches = () => {
+  const had = hands.rich;
   hands.allArms(boss.on && !!cfg.arsenal);
+  if (hands.rich && !had) hands.pick(15);
   talk.allMoney(boss.on && !!cfg.money);
+  $('king').hidden = !boss.on;
 };
+let kingK = -1;
+for (const b of $('king').children) {
+  const k = +b.dataset.g;
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!hands.rich) menu.set('arsenal', 1);
+    hands.pick(hands.mode === k ? 0 : k);
+  });
+}
 const order = (kind) => boss.say(both(S.k, dayPart.now), kind, [p.x, p.y, p.z]);
 const boss = makeBoss({
   seasons: PARTS.flatMap((d) => Object.keys(SEASONS).map((k) => both(k, d))),
@@ -90213,6 +90353,10 @@ function frame(dt) {
   if ((hpT -= dt) <= 0 && health < 100) health = Math.min(100, health + dt * 11);
   warHud();
   if (gunBar) gunBar();
+  if (boss.on && kingK !== hands.mode) {
+    kingK = hands.mode;
+    for (const b of $('king').children) b.setAttribute('aria-pressed', +b.dataset.g === kingK);
+  }
   nav.guide(t, p, !!life.ride?.car);
   if (!hub.on) nav.radar(t, p, yaw, speed, { n: law.stars });
   city.update(p, cam.position, scene.fog.density, cam);
