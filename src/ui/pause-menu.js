@@ -17,7 +17,7 @@ export function makeHub({ bar, tabs, info, onClose }) {
     x.type = 'button';
     x.setAttribute('aria-label', 'закрыть меню');
     x.onclick = () => hub.close();
-    top.append(el('h2', '', 'район'), who, x);
+    top.append(el('h2', '', 'районщик'), who, x);
     nav.setAttribute('role', 'tablist');
     for (const k of K) {
       const b = el('button', '', k);
