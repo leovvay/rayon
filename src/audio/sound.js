@@ -450,6 +450,16 @@ export function makeAudio(carPos) {
         nz(1500, 0.9, 'bandpass', 0.7 * v, 0.22);
         ping(72, 0.9 * v, 0.3, 0, 'triangle');
         for (const f of [410, 655, 1130]) ping(f * (0.9 + Math.random() * 0.2), 0.1 * v, 0.35, 0, 'triangle');
+      } else if (kind === 'collapse') { // дом складывается: долгий гул, треск плит, осыпается мелочь
+        nz(70, 0.5, 'lowpass', 8, 6.5);
+        nz(190, 0.5, 'lowpass', 5, 5, 0.3);
+        nz(900, 0.5, 'bandpass', 0.8, 5.5, 0.6);
+        ping(29, 2.6, 4.5, 0.2, 'sine');
+        for (let i = 0; i < 26; i++) {
+          const t = 0.1 + Math.random() * 4.6;
+          nz(160 + Math.random() * 500, 0.8, 'lowpass', 2.6 * Math.random(), 0.25, t);
+          if (i % 2) nz(1400 + Math.random() * 2600, 1.6, 'bandpass', 0.3, 0.12, t + 0.05);
+        }
       } else if (kind === 'splash') { // всплеск: плюх и брызги
         const v = Math.min(1.4, k);
         nz(420 + Math.random() * 160, 0.8, 'lowpass', 1.1 * v, 0.28);
