@@ -163,6 +163,7 @@ export function farRelief(C, sat, yard, HALF) {
     });
   }
   // ── дороги врезаны в склон ── полотно поперёк ровное и вдоль без волн, по бокам откосы. У воды работают насыпи ниже
+  const lane = new Uint8Array(W * N); // клетки под полотном дорог
   const carve = (from, hold) => {
     const N1 = new Float32Array(W * N),
       N2 = new Float32Array(W * N),
@@ -187,7 +188,7 @@ export function farRelief(C, sat, yard, HALF) {
         const A = P[i - 1], B = P[i], R = hw + fade, dx = B[0] - A[0], dz = B[1] - A[1], l = dx * dx + dz * dz || 1;
         if (Math.max(Math.abs(A[0]), Math.abs(A[1])) < EDGE) continue;
         const dry = ss(60, 110, up(dist, (A[0] - x0) / c, (A[1] - z0) / c));
-        if (dry <= 0) continue;
+        if (dry <= 0 && !hold) continue;
         each(
           Math.min(A[0], B[0]) - R,
           Math.max(A[0], B[0]) + R,
@@ -197,6 +198,8 @@ export function farRelief(C, sat, yard, HALF) {
             const t = Math.min(1, Math.max(0, ((x - A[0]) * dx + (z - A[1]) * dz) / l));
             const d = Math.hypot(x - A[0] - dx * t, z - A[1] - dz * t);
             if (d >= R) return;
+            if (hold && d < hw - (dry > 0 ? 0 : 1)) lane[k] = 1;
+            if (dry <= 0) return;
             const w = (1 - ss(hw, R, d)) * dry * (hold ? ss(1.5, 5.5, hold[k]) : 1), q = w * w * w;
             N1[k] += q * (H[i - 1] + (H[i] - H[i - 1]) * t);
             N2[k] += q;
@@ -369,6 +372,43 @@ export function farRelief(C, sat, yard, HALF) {
   for (let n = 0; n < 30; n++) {
     L.forEach((k, i) => G[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
     L.forEach((k, i) => F[k] += (G[i] - F[k]) * 0.8);
+  }
+  // Последнее слово за дорогой: круче 12% она не бывает ни вдоль, ни поперёк. У стены дома высота держится,
+  // остальное полотно подтягивается к ней, перепад уходит в откос. Идём только по тем клеткам, что ещё двигаются
+  {
+    const MAX = 0.12 * cell,
+      soft = (k) => {
+        const m = Math.max(Math.abs(x0 + (k % W) * cell), Math.abs(z0 + (k / W | 0) * cell));
+        return m < HALF + 2 ? 0 : ss(0.5, 4, wall[k]);
+      };
+    const near = [1, -1, W, -W], moved = new Set();
+    let go = [];
+    for (let k = W; k < W * (N - 1); k++) if (lane[k]) go.push(k);
+    for (let n = 0; n < 160 && go.length; n++) {
+      const next = new Set();
+      for (let i = 0; i < go.length; i++) {
+        const k = go[n % 2 ? go.length - 1 - i : i];
+        for (const o of near) {
+          if (!lane[k + o]) continue;
+          const e = F[k + o] - F[k], over = Math.abs(e) - MAX;
+          if (over < 0.02) continue;
+          const a = soft(k), b = soft(k + o);
+          if (a + b < 0.01) continue;
+          const t = (Math.sign(e) * over) / (a + b);
+          F[k] += t * a, F[k + o] -= t * b;
+          next.add(k), next.add(k + o), moved.add(k), moved.add(k + o);
+          for (const q of near) next.add(k + q), next.add(k + o + q);
+        }
+      }
+      go = [...next].filter((k) => lane[k]);
+    }
+    const side = new Set(); // откос рядом с подвинутым полотном
+    for (const k of moved) for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) side.add(k + j * W + i);
+    const V = [...side].filter((k) => k > W && k < W * (N - 1) && !lane[k]), Y = new Float32Array(V.length);
+    for (let n = 0; n < 6; n++) {
+      V.forEach((k, i) => Y[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
+      V.forEach((k, i) => F[k] += (Y[i] - F[k]) * 0.6 * ss(5, 10, wall[k]) * (soft(k) > 0));
+    }
   }
   const O = new Uint16Array(W * N), hf = THREE.DataUtils;
   for (let k = 0; k < W * N; k++) F[k] = hf.fromHalfFloat(O[k] = hf.toHalfFloat(F[k]));

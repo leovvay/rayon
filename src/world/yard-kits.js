@@ -556,7 +556,7 @@ export function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin,
       );
       // чужую дверь и витрину не загораживаем
       if (shops.some((o) => o.x !== x && Math.hypot(o.x + o.nx * 2 - cx, o.z + o.nz * 2 - cz) < 5)) continue;
-      if (!ok || !flat(cx, cz, nx, nz, ...SIZE.terrace, 0.5)) continue;
+      if (!ok || !flat(cx, cz, nx, nz, ...SIZE.terrace, 0.75)) continue;
       put('terrace', cx, cz, nx, nz, 1, hue);
       for (let a = -3; a <= 3; a++) for (let b = -2; b <= 2; b++) mark(...spot(cx, cz, nx, nz, a, b));
       break;
