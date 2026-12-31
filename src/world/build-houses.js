@@ -303,7 +303,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     }
     const L = [],
       h = 2 * LOOK.floorH + 0.05,
-      side = (a, b, col) => {
+      side = (a, b, col, mid) => {
         const l = len(a, b);
         L.push(
           box(l, h, 0.12, 0, h / 2, 0, col || '#8d877c').rotateY(-Math.atan2(b[1] - a[1], b[0] - a[0])).translate(
@@ -313,12 +313,14 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
           ),
         );
         world.seg(a, b, -5, h);
+        world.segs.at(-1).arch = mid; // с какой стороны проезд
       };
     for (const e of seen.values()) {
       if (e.length < 2) continue;
       const [[a, b, col], [c, d]] = e;
-      side(a, d, col);
-      side(b, c, col);
+      const mid = [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4];
+      side(a, d, col, mid);
+      side(b, c, col, mid);
       const g = new THREE.BufferGeometry(), P = [a, d, c, a, c, b];
       g.setAttribute(
         'position',
@@ -330,6 +332,7 @@ export async function buildHouses({ D, M, T, breath, scene, world }) {
     if (L.length) {
       const m = new THREE.Mesh(merge(L), M.bare);
       m.receiveShadow = true;
+      m.userData.wreck = 'house';
       scene.add(m);
     }
   }
