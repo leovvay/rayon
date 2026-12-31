@@ -3201,15 +3201,21 @@ const lookCfg = (k) => { // всё, что крутят в «графике», �
     }
   }
   if (k === 'cops' && !cfg.cops && boss.on) law.peace();
+  if (k === 'arsenal' || k === 'money') riches();
 };
 net.live = () => playing;
 let setBack = false;
 const both = (k, d) => k + (d ? '|' + d : ''); // приказ о погоде: время года и, если выбрано, время суток
+const riches = () => { // всё оружие, патроны и деньги: только у главного
+  hands.allArms(boss.on && !!cfg.arsenal);
+  talk.allMoney(boss.on && !!cfg.money);
+};
 const order = (kind) => boss.say(both(S.k, dayPart.now), kind, [p.x, p.y, p.z]);
 const boss = makeBoss({
   seasons: PARTS.flatMap((d) => Object.keys(SEASONS).map((k) => both(k, d))),
   changed: () => {
     document.documentElement.classList.toggle('boss', boss.on);
+    riches();
     menu?.refresh();
     net.poke();
   },
@@ -3749,6 +3755,11 @@ const hub = makeHub({
               ? [['сбросить звёзды', () => {
                 hub.close();
                 giveUp();
+              }], ['базуку в руки', () => {
+                hub.close();
+                if (!hands.rich) menu.set('arsenal', 1);
+                hands.pick(15);
+                say('базука: патроны не кончаются');
               }], ['уронить всех вокруг', () => {
                 hub.close();
                 force.wave();
