@@ -1103,6 +1103,7 @@ export const dropMaterial = (m) => {
   m.dispose();
 };
 // одежда: k ткань зимой, sk ткань летом
+export const VILLAGE = {};
 export const PEOPLE = [
   {
     face: 0,
@@ -2452,7 +2453,7 @@ const hats = { // те же мерки, что у голов в выборе п�
           y + Math.min(y0, 0.232) + 0.01 * (y0 > 0.19 ? 1 : 0),
           Math.cos(a) * (D1 + o) * Math.sqrt(1 - top * 0.6) + cz,
         );
-        U.push((t * 4) % 1, v);
+        U.push(0.12 + 0.76 * Math.abs(((t * 4) % 2) - 1), 0.15 + v * 0.7); // подальше от краёв: на мелкой копии листа туда затекает кожа
         if (i && k) {
           const q = i * (N + 1) + k;
           I.push(q - N - 2, q - N - 1, q, q - N - 2, q, q - 1);
@@ -3032,4 +3033,80 @@ export function makePerson(o, { light = false, sit = false, lite = false } = {})
   }
   g.scale.setScalar(o.h);
   return { g, l, arms, kn, el, head };
+}
+
+// деревенские: Хойники и всё, что вокруг. rural: говорят по-своему, см. npc/talk.js; hoe: с тяпкой, зимой с лопатой
+{
+  const n = FACES.length;
+  FACES.push(
+    { ...FACES[1], wide: 1, nose: 1.2, hair: '#8f8a82', skin: '#bb8a72', flush: 0.9, seed: 61 },
+    { ...FACES[5], jaw: 1, hair: '#cfcac2', skin: '#c2937c', spots: 0.9, seed: 62 },
+    { ...FACES[2], nose: 1.15, hair: '#a7a299', skin: '#b17d66', flush: 0.9, seed: 63 },
+    { ...FACES[8], beard: 1.4, hair: '#4a3626', skin: '#b67f65', flush: 0.7, seed: 64 },
+    { ...FACES[7], hair: '#6b4a30', skin: '#c99a82', flush: 0.6, seed: 65 },
+  );
+  const at = PEOPLE.length, V = { rural: 1, job: '', shoe: '#1c211c' };
+  const BABA = { ...PEOPLE[1], ...V, bag: 0 }, DED = { ...PEOPLE[2], ...V, bag: 0, k: 'wool' };
+  PEOPLE.push(
+    { ...BABA, face: n, coat: '#3f4a3c', hc: '#a03038', top: '#7a3a45', cardi: '#5a6a4e', hoe: 1 },
+    { ...BABA, face: n + 1, coat: '#51424a', hc: '#d9d3c4', top: '#3a5a72', cardi: '#8a5a48', bag: '#5a6a72', h: 0.88 },
+    { ...DED, face: n + 2, coat: '#3a3d38', hat: 'cap', hc: '#4a4a42', leg: '#33343a', top: '#6b7a5c', h: 0.97 },
+    { ...DED, face: 2, coat: '#4b463b', hc: '#2f2a25', top: '#4a5f78', cane: 1, v: 0.6, belly: 0, w: 0.98 },
+    {
+      ...PEOPLE[8],
+      ...V,
+      face: n + 3,
+      coat: '#4d5a45',
+      hat: 'cap',
+      hc: '#2d3a55',
+      leg: '#343a48',
+      top: '#a35a3a',
+      sk: 'plaid',
+      hoe: 1,
+    },
+    {
+      ...PEOPLE[6],
+      ...V,
+      face: 8,
+      k: 'camo',
+      coat: '#4a4b38',
+      hc: '#3b3a2c',
+      leg: '#3a3d30',
+      top: '#5c6a4c',
+      job: 'smoke',
+    },
+    {
+      ...PEOPLE[7],
+      ...V,
+      face: n + 4,
+      coat: '#6a3a40',
+      hat: 'beanie',
+      hc: '#4a6a72',
+      leg: '#2a2b30',
+      bag: '#8a8f7a',
+      top: '#4f7a5c',
+      v: 1.05,
+    },
+    { ...PEOPLE[7], ...V, face: 3, coat: '#3f5a72', hc: '#c2a46a', bag: 0, top: '#9a5a3f', hoe: 1, w: 1, h: 0.95 },
+    {
+      ...PEOPLE[4],
+      ...V,
+      face: n + 3,
+      k: 'nylon',
+      coat: '#5c2f2a',
+      leg: '#22252c',
+      stripe: 0,
+      top: '#c8c2b0',
+      h: 1.02,
+    },
+  );
+  // кто гуляет, кто в огороде, кто у калитки, кто на лавке, кто у магазина
+  const [baba, baba2, ded, ded2, man, camo, woman, woman2, guy] = Array.from({ length: 9 }, (_, i) => at + i);
+  Object.assign(VILLAGE, {
+    walk: [baba2, camo, woman, 29, ded2, guy, 9, 31, man, 45, woman2, ded, 30, 48, baba, 22],
+    dig: [baba, man, woman2, ded],
+    gate: [[woman, baba2], [ded, camo], [baba, woman2]],
+    shop: [[22, guy, ded2], [23, camo]],
+    bench: [[baba, baba2], [ded]],
+  });
 }
