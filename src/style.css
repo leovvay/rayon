@@ -606,12 +606,13 @@ html:not(.gun) #cross::before {
   cursor: pointer;
   pointer-events: auto;
 }
+#trip button[aria-current='true'],
 #trip button[aria-pressed='true'] {
   background: #f4f4ef;
   color: #111;
   cursor: default;
 }
-#plan {
+#trip .plan {
   flex-basis: 100%;
   display: grid;
   grid-template-columns: repeat(var(--n), minmax(0, 1fr));
@@ -619,10 +620,10 @@ html:not(.gun) #cross::before {
   max-width: 760px;
   pointer-events: auto;
 }
-#plan[hidden] {
+#trip .plan[hidden] {
   display: none;
 }
-#trip #plan button {
+#trip .plan button {
   padding: 8px 4px;
   font-size: clamp(11px, 1.6vw, 14px);
   line-height: 1.15;

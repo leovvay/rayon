@@ -72,7 +72,7 @@ import { makeGlass } from './world/glass.js';
 import { makeLamps } from './world/lamps.js';
 import { panes } from './world/building.js';
 import { inside } from './world/collision.js';
-import { ARRIVE, beyond, GRID, LIVELY, loadPlace, PLACE, PLACES, TOWN, travel } from './world/area.js';
+import { ARRIVE, beyond, GRID, LIVELY, loadPlace, PLACE, PLACES, SPOTS, TOWN, travel } from './world/area.js';
 import { makeOrchard } from './world/orchard.js';
 import { buildSteps, loadRelief, relief, rigid } from './world/terrain.js';
 import { buildHouses } from './world/build-houses.js';
@@ -473,7 +473,7 @@ addEventListener('resize', () => {
 });
 
 // ── управление ──
-if (TOWN) buildTown({ scene, city, D, lite });
+if (TOWN) buildTown({ scene, city, D, lite, T, relief });
 // где появляемся: у себя дома у подъезда, в другом городе на обочине в самом центре
 const START = PLAYER.start.slice(), LOOK = PLAYER.look.slice();
 if (TOWN || ARRIVE) kerb(ARRIVE?.at || D.town.spawn, START, LOOK);
@@ -3488,36 +3488,83 @@ const padEdit = makePadEditor({
   o.setAttribute('aria-label', 'Быстрое перемещение');
   t.textContent = 'поехать';
   o.append(t);
-  const go = (k, q) => {
-    if (k === PLACE) return;
-    fade.textContent = k === 'home' ? 'едем домой' : 'едем: ' + q.title;
+  const go = (k, title, at = null, yaw = 0) => {
+    if (k === PLACE && !at) return home();
+    fade.textContent = k === 'home' ? 'едем домой' : 'едем: ' + title;
     fade.classList.add('on');
-    setTimeout(() => travel(k), 500);
+    setTimeout(() => {
+      if (k !== PLACE) return travel(k, at, yaw);
+      life.leave();
+      pose(at[0], world.height(at[0], at[1], 0), at[1], yaw, 0.1, false);
+      nav.close?.();
+      fade.classList.remove('on');
+    }, 500);
   };
-  const plan = document.createElement('div'), all = document.createElement('button');
-  plan.id = 'plan';
-  plan.hidden = true;
-  plan.style.setProperty('--n', GRID.nx);
-  all.type = 'button';
-  all.textContent = 'весь город';
-  all.setAttribute('aria-expanded', 'false');
-  all.setAttribute('aria-controls', 'plan');
-  all.onclick = () => {
-    plan.hidden = !plan.hidden;
-    all.setAttribute('aria-expanded', !plan.hidden);
+  // кнопка, которая раскрывает под рядом свой список; открыт всегда только один
+  const lists = [];
+  const drawer = (id, title, n) => {
+    const list = document.createElement('div'), b = document.createElement('button');
+    list.id = id;
+    list.className = 'plan';
+    list.hidden = true;
+    list.style.setProperty('--n', n);
+    b.type = 'button';
+    b.textContent = title;
+    b.setAttribute('aria-expanded', 'false');
+    b.setAttribute('aria-controls', id);
+    b.onclick = () => {
+      const open = list.hidden;
+      for (const [l, e] of lists) l.hidden = true, e.setAttribute('aria-expanded', 'false');
+      list.hidden = !open;
+      b.setAttribute('aria-expanded', open);
+    };
+    lists.push([list, b]);
+    return [list, b];
   };
-  for (const [k, q] of Object.entries(PLACES)) {
-    if (q.file && !q.main) continue;
+  const button = (to, text, label, on, f) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = q.file ? q.title.replace(/^(улица|проспект) | (улица|проспект|тракт)$/, '') : q.title;
-    b.setAttribute('aria-label', q.title);
-    b.setAttribute('aria-pressed', k === PLACE || (!!q.file && q.file === PLACES[PLACE].file));
-    b.onclick = () => go(k, q);
-    (q.file ? plan : o).append(b);
+    b.textContent = text;
+    b.setAttribute('aria-label', label);
+    if (on !== null) b.setAttribute('aria-pressed', on);
+    b.onclick = f;
+    to.append(b);
+  };
+  const [plan, all] = drawer('plan', 'весь город', GRID.nx);
+  for (const [k, q] of Object.entries(PLACES)) {
+    if ((q.file && !q.main) || (q.of && q.of !== k) || q.near) continue;
+    if (q.file) {
+      const on = q.file === PLACES[PLACE].file;
+      button(
+        plan,
+        q.title.replace(/^(улица|проспект) | (улица|проспект|тракт)$/, ''),
+        q.title,
+        on,
+        () => go(k, q.title),
+      );
+      continue;
+    }
+    // у города есть свои точки: сначала список, а в нём «центр» и улицы
+    const own = SPOTS.filter((s) => s.k === k || PLACES[s.k].of === k || PLACES[s.k].near === k);
+    const here = k === PLACE || PLACES[PLACE].of === k || PLACES[PLACE].near === k;
+    if (own.length) {
+      const [list, b] = drawer('spots-' + k, q.title, 4);
+      if (here) b.setAttribute('aria-current', 'true');
+      button(list, 'центр', q.title + ', центр', null, () => go(k, q.title));
+      for (const s of own) {
+        button(
+          list,
+          s.title,
+          s.title,
+          null,
+          () => go(s.k, s.title, s.at, Math.atan2(s.at[0] - s.to[0], s.at[1] - s.to[1])),
+        );
+      }
+      o.append(b);
+    } else button(o, q.title, q.title, here, () => k !== PLACE && go(k, q.title));
     if (k === 'home') o.append(all);
   }
-  o.append(plan);
+  for (const [l] of lists) o.append(l);
   $('map').append(o);
 }
 // закрыли меню: вернуть мышь в игру
