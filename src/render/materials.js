@@ -5,13 +5,6 @@ import { N } from '../world/daytime.js';
 import { FLAT } from './flat-shading.js';
 import { flavor } from '../world/terrain.js';
 
-// туман плотнее к верхним этажам: «низкое небо»
-THREE.ShaderChunk.fog_vertex = `
-#ifdef USE_FOG
-  float fogY = cameraPosition.y + (mvPosition.xyz * mat3(viewMatrix)).y - rS;
-  vFogDepth = length(mvPosition.xyz) * (1.0 + ${MOOD.lowCloud.toFixed(3)} * smoothstep(8.0, 34.0, fogY));
-#endif`;
-
 const VHEAD = `varying vec3 vW; varying vec3 vWN;\n`;
 const VTAIL = `
   vW = cameraPosition + mvPosition.xyz * mat3(viewMatrix); vW.y -= rS;
