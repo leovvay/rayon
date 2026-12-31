@@ -11,7 +11,7 @@ const HOLD = 1300, // сколько поломка висит в посылка
 export function makeBroken({ kinds, poke, crowd }) {
   const mine = new Map(), seen = new Map(), queue = [];
   let out = [], last = 0, next = 0, turn = 0, busy = false, quiet = false, known = 0;
-  const id = (r) => r[0] + ',' + r[1] + ',' + r[2] + (r[0] === 6 ? ',' + r[4] : '');
+  const id = (r) => r[0] + ',' + r[1] + ',' + r[2] + (r[0] > 5 ? ',' + r[4] : '');
   return {
     // чужую старую поломку показываем молча, без звона и осколков
     get quiet() {
