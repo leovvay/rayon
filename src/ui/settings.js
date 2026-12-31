@@ -17,6 +17,8 @@ const DEF = {
   sens: 100,
   invY: 0,
   cops: 1,
+  arsenal: 1,
+  money: 1,
   gore: 1,
   vox: 100,
   fire2: 1,
@@ -38,6 +40,8 @@ const LIM = {
   sens: [20, 300],
   invY: [0, 1],
   cops: [0, 2],
+  arsenal: [0, 1],
+  money: [0, 1],
   gore: [0, 2],
   vox: [0, 150],
   fire2: [0, 1],
@@ -294,6 +298,9 @@ export function makeMenu(
         body.append(
           el('h3', '', 'ты главный'),
           el('p', 'note', 'Время года, которое ставишь ты, меняется у всех.'),
+          yes('всё оружие и бесконечные патроны', cfg.arsenal, (v) => set('arsenal', v)),
+          yes('бесконечные деньги', cfg.money, (v) => set('money', v)),
+          el('p', 'note', 'Это есть только у тебя, у остальных таких строк нет.'),
           B('собрать всех ко мне', () => boss.go(3), 'собираю'),
           B('снять розыск со всех', () => boss.go(2), 'сняла'),
           B('перезапустить игру у всех', () => boss.go(1), 'перезапускаю'),
@@ -369,6 +376,7 @@ export function makeMenu(
       document.documentElement.classList.remove('setup');
       close();
     },
+    set,
     refresh() {
       if (on && tab !== 'графика') show();
     },
