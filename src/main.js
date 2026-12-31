@@ -82,6 +82,7 @@ import { plantTrees } from './world/plant-trees.js';
 import { placeSmall } from './world/place-small.js';
 import { buildHotel } from './world/hotel.js';
 import { buildTown, townPlaces } from './world/town.js';
+import { open as cottages } from './world/town-landmarks.js';
 import { besideStreet, findShortcuts } from './world/shortcuts.js';
 import { buildStreetSigns, nameStreets } from './world/streets.js';
 import { makeFilm } from './render/film.js';
@@ -474,6 +475,10 @@ addEventListener('resize', () => {
 
 // ── управление ──
 if (TOWN) buildTown({ scene, city, D, lite, T, relief });
+if (cottages.length) { // дома, куда можно зайти: внутри та же камера, звук и свет, что и в квартире
+  const was = world.insideStairs;
+  world.insideStairs = (x, z, y = 0) => was(x, z, y) || cottages.some((h) => h.inside(x, z, y));
+}
 // где появляемся: у себя дома у подъезда, в другом городе на обочине в самом центре
 const START = PLAYER.start.slice(), LOOK = PLAYER.look.slice();
 if (TOWN || ARRIVE) kerb(ARRIVE?.at || D.town.spawn, START, LOOK);
@@ -3070,6 +3075,13 @@ for (const o of autos.cars.filter((c) => c === blackCar || c.tag === 'audi' || c
   // стены комнат ловят пули и краску, пока квартира собрана
   homes.built = (h) => solids.push(h.g);
   homes.gone = (h) => solids.splice(solids.indexOf(h.g), 1);
+  for (const h of cottages) {
+    h.built = (g) => solids.push(g);
+    h.gone = (g) => solids.splice(solids.indexOf(g), 1);
+    let H = null; // этот же дом в разрушениях: рухнул, значит комнат больше нет
+    h.fallen = () => (H ||= wreck.houses.find((q) => Math.hypot(q.x - h.at[0], q.z - h.at[1]) < 3))?.down;
+    h.sound = (k, [x, z]) => audio.hit(k, { x, y: 1.5, z });
+  }
 }
 for (const s of yard.spots) {
   let k = 0;
@@ -4019,6 +4031,7 @@ function frame(dt) {
     ride = inBus ? null : life.ride;
   flat2.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   homes.update(fly ? { x: p.x, y: -99, z: p.z } : p, dt);
+  for (const h of cottages) h.update(p, dt);
   shops.update(fly ? { x: p.x, y: -99, z: p.z } : p);
   // сначала меняем готовые модели, затем задаём им позу. Пока игрок на стартовом экране, лепим дальних людей
   // во всю силу: там заминок не видно, а к входу в игру очередь уже пуста
