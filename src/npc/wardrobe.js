@@ -7,22 +7,13 @@ import { need } from '../render/paging.js';
 import { Q } from '../core/quality.js';
 import { makeHero, warmHero } from '../characters/hero.js';
 import { makePerson, personSteps } from '../characters/figure.js';
+import { backpack } from '../characters/backpack.js';
 
 // персонаж со своим набором вещей в роли прохожего
 function dressed(look) {
   const h = makeHero(null, look), { rig } = h;
   return { g: h.obj, l: rig.l, arms: rig.arms, kn: rig.kn, el: rig.el, head: rig.head, body: rig.body, hold3: h.hold3 };
 }
-const satchel = (o) => {
-  const g = merge([
-    box(0.26, 0.32, 0.14, 0, 0.24, -0.2, o.pack),
-    box(0.2, 0.15, 0.05, 0, 0.17, -0.29, o.pack),
-    box(0.04, 0.3, 0.02, -0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.04, 0.3, 0.02, 0.09, 0.27, 0.12, '#1d1e20'),
-    box(0.27, 0.02, 0.15, 0, 0.34, -0.2, '#d9d6cc'),
-  ]);
-  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
-};
 
 // where(f): где человек окажется в начале игры, [x, z]
 export async function prepareWardrobe(all, lite, progress, cam, where) {
@@ -44,7 +35,7 @@ export async function prepareWardrobe(all, lite, progress, cam, where) {
     let q = f.suits[key];
     if (!q) {
       q = f.suits[key] = ready ?? (f.o.look ? dressed(f.o.look) : makePerson(f.o, { light, sit: f.sit, lite }));
-      if (f.o.pack) q.body?.add(satchel(f.o));
+      if (f.o.pack) q.body?.add(backpack(f.o.pack, !!f.o.safe));
       if (things[f.job]) {
         const m = new THREE.Mesh(things[f.job](), thingM);
         m.position.set(0, -0.345, 0.04);
