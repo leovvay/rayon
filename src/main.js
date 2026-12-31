@@ -42,6 +42,7 @@ import { makeMedics } from './npc/ambulance.js';
 import { makeCorpses } from './npc/corpses.js';
 import { makeNav } from './ui/map.js';
 import { makeLife } from './npc/life.js';
+import { makeVillage } from './npc/villagers.js';
 import { makeTalk, SWEAR, tough } from './npc/talk.js';
 import { buildYard, SELLER } from './world/yard-details.js';
 import { crows, steam, weather } from './world/sky.js';
@@ -71,7 +72,7 @@ import { makeGlass } from './world/glass.js';
 import { makeLamps } from './world/lamps.js';
 import { panes } from './world/building.js';
 import { inside } from './world/collision.js';
-import { ARRIVE, beyond, GRID, loadPlace, PLACE, PLACES, TOWN, travel } from './world/area.js';
+import { ARRIVE, beyond, GRID, LIVELY, loadPlace, PLACE, PLACES, TOWN, travel } from './world/area.js';
 import { makeOrchard } from './world/orchard.js';
 import { buildSteps, loadRelief, relief, rigid } from './world/terrain.js';
 import { buildHouses } from './world/build-houses.js';
@@ -1349,14 +1350,19 @@ const seat =
 // кто стоит и болтает: у подъезда и у магазина, лицом друг к другу
 // кто где стоит: гопники на кортах, нарики за гаражами, алкаши у магазина, садик на площадке
 const market = buildMarket(scene, world, G, lite);
-const WALK = lite
+// город с жителями: свои прохожие, огородники, лавочки и скотина
+const village = LIVELY && makeVillage({ city, world, near0: START });
+const WALK = village
+    ? village.walk
+    : lite
     ? [0, 29, 2, 22, 9, 31, 10, 45, 39, 40].slice(0, Q.by(10, 10, 8, 5))
     : [0, 29, 2, 9, 22, 10, 8, 31, 11, 32, 12, 30, 13, 23, 45, 48, 38, 39, 40, 41, 42, 43, 44],
-  KIDS = (lite ? [34, 35] : [34, 35, 36, 37]).map((k) => ({ x: 49, z: -36, r: 5, k }));
-if (!TOWN) { // школьники во дворе ближайшей школы
+  KIDS = village ? [] : (lite ? [34, 35] : [34, 35, 36, 37]).map((k) => ({ x: 49, z: -36, r: 5, k }));
+if (!TOWN || village) { // школьники во дворе ближайшей школы
+  const away = (q) => TOWN ? Math.hypot(q[0] - START[0], q[1] - START[1]) : Math.hypot(...q);
   const mid = (b) => [0, 1].map((i) => b.p.reduce((a, q) => a + q[i], 0) / b.p.length);
   const school = city.B.filter((b) => b.st === 2 && b.lv > 2).map(mid)
-    .sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0];
+    .sort((a, b) => away(a) - away(b))[0];
   if (school) {
     const spot = { x: school[0], y: 0, z: school[1] + 30 };
     world.resolve(spot, 2);
@@ -1613,12 +1619,28 @@ Object.assign(skate.api, {
         metro: true,
       });
     };
-  L.forEach((S, i) =>
-    S.forEach((q, k) => {
-      const east = i === 0 || (i === 1 && k === 0), to = L[i + (east ? 1 : -1)];
-      go(q, to[k % to.length], east ? 'метро: одна станция на восток' : 'метро: одна станция на запад');
-    })
-  );
+  // в остальном городе линию не знаем: каждый вход ведёт на одну из ближайших станций
+  if (TOWN && L.length > 1) {
+    const mid = (S) => [S.reduce((s, q) => s + q.x, 0) / S.length, S.reduce((s, q) => s + q.z, 0) / S.length];
+    const M = L.map(mid);
+    L.forEach((S, i) => {
+      const to = M.map((m, j) => ({ j, d: Math.hypot(m[0] - M[i][0], m[1] - M[i][1]) })).filter((e) => e.j !== i)
+        .sort((a, b) => a.d - b.d).slice(0, 2);
+      S.forEach((q, k) => {
+        const { j } = to[k % to.length], T = L[j], dx = M[j][0] - M[i][0], dz = M[j][1] - M[i][1];
+        const way = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'восток' : 'запад') : dz > 0 ? 'юг' : 'север';
+        go(q, T[k % T.length], `метро: одна станция на ${way}`);
+      });
+    });
+  }
+  if (!TOWN) {
+    L.forEach((S, i) =>
+      S.forEach((q, k) => {
+        const east = i === 0 || (i === 1 && k === 0), to = L[i + (east ? 1 : -1)];
+        go(q, to[k % to.length], east ? 'метро: одна станция на восток' : 'метро: одна станция на запад');
+      })
+    );
+  }
 }
 life = await makeLife({
   progress: (fraction) => breath(80 + Math.round((touch ? 18 : 9) * fraction), 50),
@@ -1632,12 +1654,13 @@ life = await makeLife({
   flat,
   flat2,
   hero,
-  paths: routes,
-  wide: city.roads.filter((q) =>
-    !TOWN && q.c > 2 && !q.door && q.p.every((v) => Math.hypot(v[0] + 30, v[1] - 60) >= 320)
-  ).map((
-    q,
-  ) => q.p),
+  paths: village ? village.paths : routes,
+  wide: village
+    ? village.wide
+    : city.roads.filter((q) => !TOWN && q.c > 2 && !q.door && q.p.every((v) => Math.hypot(v[0] + 30, v[1] - 60) >= 320))
+      .map((
+        q,
+      ) => q.p),
   lite,
   seats: seat
     ? [[-0.45, 1], [0.42, 5]].map(([k, q]) => ({
@@ -1645,9 +1668,9 @@ life = await makeLife({
       z: seat.z - Math.sin(seat.a) * k,
       a: seat.a,
       k: q,
-    }))
+    })).concat(village?.seats || [])
     : [],
-  stands: standAt(),
+  stands: village ? [...standAt().filter((s) => !s.shop && !PEOPLE[s.k].pub), ...village.stands] : standAt(),
   kids: KIDS,
   rides: [['bike', 6.0, 3.3, 1.9], ['moped', 7.9, 4.0, 0.7]].map(([kind, u, n, a]) => {
     const [x, z] = hp(u, n);
@@ -2206,9 +2229,11 @@ zoo = makeZoo({
   fx,
   say,
   life,
+  herd: village?.herd,
   api: {
     gore: (at, dir) => guns.blood.hit(at, dir, 0.7, { size: 0.7 }),
     pet: (o) => {
+      if (o.kind === 'cow') health = Math.min(100, health + 30);
       if (o.fur === 'ginger' && talk.bag.q.vas === 1) {
         talk.bag.q.vas = 2;
         talk.save();
@@ -2217,7 +2242,7 @@ zoo = makeZoo({
     },
     p,
     cam: cam.position,
-    home: PLAYER.start,
+    home: village ? START : PLAYER.start,
     yaw: () => yaw,
     speed: () => speed,
     grip,
@@ -2238,6 +2263,7 @@ zoo = makeZoo({
     },
   },
 });
+const settlers = village?.run({ life, talk, api: { p, cam: cam.position, yaw: () => yaw } });
 // большая улица живёт: автобусы, поток, люди на остановках
 const traffic = makeTraffic({
   scene,
@@ -4318,6 +4344,7 @@ function frame(dt) {
   crew.update(dt, t);
   party.update(dt, t, cam.position, N.n.value, ins);
   zoo.update(dt, t);
+  settlers?.(dt);
   spook(dt, t, ins && !inBus);
   feet.update(ins && !inBus ? 0 : sun.intensity, scene.environmentIntensity, cam.position);
   traffic.update(dt, t);
