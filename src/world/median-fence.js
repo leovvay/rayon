@@ -7,7 +7,8 @@ import { S } from '../core/seasons.js';
 const LONG = 3, CHUNK = 36, BAR = '#8e9391';
 
 export function buildMedianFence({ scene, world, city, smash, from, to, lite }) {
-  const list = [], P = streetLines(city)[1].P, ways = [];
+  const list = [], P = streetLines(city)[1]?.P, ways = [];
+  if (!P) return { list, update() {} }; // в другом городе такой улицы нет
   for (const r of city.roads) {
     if (r.c > 2) continue;
     for (let i = 1; i < r.p.length; i++) {

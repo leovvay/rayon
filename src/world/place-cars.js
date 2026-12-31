@@ -3,6 +3,7 @@ import { EXTRA } from '../core/config.js';
 import { Q } from '../core/quality.js';
 import * as THREE from 'three';
 import { canvas, rng, tex } from '../core/utils.js';
+import { AREA, TOWN } from './area.js';
 import { inside } from './collision.js';
 import { makeAutos } from '../vehicles/cars.js';
 import { parkPlan, stalls } from './parking.js';
@@ -270,7 +271,7 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       if (R[0] > 3 || !p.some((e) => zone(e[0], e[1]))) continue;
       const o = { p, w: R[1] / 10, c: R[0] };
       for (let i = 1; i < p.length; i++) add('way', p[i - 1], p[i], o);
-      if (o.c === 2 && o.w > 4.2 && o.w < 5.8) yards.push(o);
+      if (o.c === 2 && o.w > 4.2 && o.w < (TOWN ? 6.4 : 5.8)) yards.push(o);
     }
     for (const b of D.city?.b || []) {
       const p = line(b, 2);
@@ -305,8 +306,8 @@ export async function placeCars({ D, G, breath, cam, drive, len, mainAt, scene, 
       }
     }
   };
-  const east = (x, z) => EXTRA.hubs.some((h) => Math.hypot(h[0] - x, h[1] - z) < h[2]);
-  alongYards(9091, 170, east);
+  const east = (x, z) => (!TOWN || x > AREA.x0) && EXTRA.hubs.some((h) => Math.hypot(h[0] - x, h[1] - z) < h[2]);
+  alongYards(9091, TOWN ? 300 : 170, east);
   // остальной город: запад, юг и середина. Тоже в хвосте списка, чтобы номера не сдвинулись
   alongYards(9173, 260, (x, z) => !east(x, z) && Math.max(Math.abs(x), Math.abs(z)) > 340 && z > -640);
   // на крутом склоне никто не паркуется. Из списка не выкидываем, а ставим за карту: номера машин не сдвигаются

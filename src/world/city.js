@@ -5,7 +5,8 @@ import { canvas, clamp, rng, thin } from '../core/utils.js';
 import { relief } from './terrain.js';
 import { cityDetails } from './city-details.js';
 import { placeKits } from './yard-kits.js';
-import { AREA } from './area.js';
+import { AREA, TOWN } from './area.js';
+import { houseRoof, WALLS } from './town.js';
 import { EXTRA } from '../core/config.js';
 import { N } from './daytime.js';
 import { S } from '../core/seasons.js';
@@ -33,7 +34,10 @@ const dec = (q, s = 0) => {
 export const cityRings = (D) =>
   D.city.b.map((q) => dec(q, 2)).filter((P) => P.some((p) => Math.max(Math.abs(p[0]), Math.abs(p[1])) < 306));
 // GC: клетка карты «что где лежит», метров. Город большой, на телефоне клетка чуть крупнее
-const GC = Q.by(2, 2.5, 3, 3.5);
+const GC = Math.max(
+  Q.by(2, 2.5, 3, 3.5),
+  Math.sqrt((AREA.x1 - AREA.x0) * (AREA.z1 - AREA.z0) / Q.by(9e6, 6e6, 4e6, 3e6)),
+);
 const THIN = Q.by(0, 0.25, 0.25, 0.55); // какую долю деревьев в лесу и на пустырях пропускаем, чтобы слабому было легче
 const FH = 2.8, CELL = 260, SEE = 640;
 
@@ -866,7 +870,8 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
   const ACCENT = ['#d8a650', '#b5654a', '#8d7a6b', '#7d93a6', '#91a487', '#c9957f', '#a84f38', '#e4cf9f'],
     DRESS = [[[1, 2, 3, 5, 6, 1, 2], [0, 1, 2, 3, 4, 5]], [[3, 4, 4, 2, 3, 0], [6, 7, 2, 1]]],
     PLAIN = [0, 0, 0],
-    REAR = [0, 0, 5]; // метка глухой стены магазина
+    REAR = [0, 0, 5], // метка глухой стены магазина
+    PLANK = [0, 1, 3]; // дощатый дом
   let dress = PLAIN;
   const col = new THREE.Color(),
     quad = (b, p, n, u, st, c) => {
@@ -928,7 +933,8 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
   const slabs = [], seats = [], hard = [], mouths = []; // mouths: у арок ни лавок, ни кустов
   const arches = findArches(B, roads);
   let made = 0;
-  markHuts(B, asphalt);
+  if (!TOWN) markHuts(B, asphalt); // в другом городе магазины отмечены на карте
+  else for (const [i, k] of D.town.shops) B[D.town.first + i].shop = k;
   for (const h of B) {
     const P = h.p, n = P.length, cx = P.reduce((s, p) => s + p[0], 0) / n, cz = P.reduce((s, p) => s + p[1], 0) / n;
     h.x = cx;
@@ -946,6 +952,12 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     h.top = top;
     h.tone = c;
     dress = PLAIN;
+    const own = TOWN && h.st > 3 && rng(Math.abs(Math.round(cx * 13 + cz * 7)) + 5); // свой счётчик случайного
+    if (own && h.st === 4) {
+      const wood = own() < 0.58;
+      c.set(own.pick(wood ? WALLS.wood : WALLS.brick)).multiplyScalar(own.range(0.88, 1.06));
+      if (wood) dress = PLANK;
+    }
     if (h.st < 2 && h.lv > 3 && cx > 1500) { // свой счётчик случайного: остальной город не меняется
       const q = rng(Math.abs(Math.round(cx * 13 + cz * 7)) + 5),
         [kind, hue] = DRESS[h.st],
@@ -1126,7 +1138,12 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       );
       (h.arch ||= []).push([g[0], g[1], f[0], f[1]]);
     });
-    if (h.st === 4 && n === 4) { // частный дом: скатная крыша со свесами
+    if (
+      own && (h.st === 4 || (small && Math.max(...E) < 16)) &&
+      houseRoof(P, top, (V, N, U, k, q) => quad(b, V, N, U, k, q), c, own)
+    ) {
+      // скаты уже стоят
+    } else if (h.st === 4 && n === 4) { // частный дом: скатная крыша со свесами
       const s = E[0] + E[2] > E[1] + E[3] ? 0 : 1,
         g = (i) => P[(i + s) % 4],
         w = Math.min(E[0], E[1]),
@@ -1277,7 +1294,8 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         '#include <color_fragment>',
         `
       float st = floor(vS + .5); float n1 = texture2D(tN, vP.xz * .05 + vP.y * .03).r, n2 = texture2D(tN, vec2(vP.x + vP.z, vP.y) * .21).g; vec3 c; gR = .92;
-      if (st == 6.) { c = vC * mix(.8, 1.15, n1) * mix(.9, 1.1, n2); c = mix(c, vec3(.78, .80, .83) * mix(.85, 1.05, n1), uWin * step(.35, abs(normalize(vNormal).y) + .0) * smoothstep(.2, .45, n2 + .15)); }
+      if (st == 6.) { c = vC * mix(.8, 1.15, n1) * mix(.9, 1.1, n2);
+        if (vU.y > .5) { float px = fwidth(vU.x) * 7., wv = abs(fract(vU.x * 7.) - .5) * 2., ro = fract(vU.y / 1.1); c *= mix(.92, .62 + .5 * wv, 1. - smoothstep(.25, .8, px)); c *= 1. - .4 * (1. - smoothstep(.0, .05 + fwidth(vU.y), ro)); } c = mix(c, vec3(.78, .80, .83) * mix(.85, 1.05, n1), uWin * step(.35, abs(normalize(vNormal).y) + .0) * smoothstep(.2, .45, n2 + .15)); }
       else { bool blind = st > 9.; if (blind) st -= 10.; float fl = floor(vU.y), row = fl < 1. ? 0. : 1. + mod(fl - 1., 3.); vec2 dx = dFdx(vec2(vU.x, vU.y)) * .25, dy = dFdy(vec2(vU.x, vU.y)) * .25; vec2 q = vec2(vU.x * .25, (row + fract(vU.y)) * .25); vec4 t = textureGrad(tF, vec3(q, st), dx, dy); vec3 a = pow(t.rgb, vec3(2.2));
         if (blind) { vec2 f = fract(vU), e = min(f, 1. - f), pw = fwidth(vU), id = floor(vU); float h = fract(sin(dot(id, vec2(41.3, 17.9)) + vC.r * 57.) * 9631.7), h2 = fract(h * 91.7), sx = vP.x + vP.z, nf = 1. - smoothstep(.02, .10, pw.y); // глухой торец: плиты разного тона, шов с мастикой, потёки, заплаты утепления
           float seam = 1. - min(smoothstep(.006, .014 + pw.x, e.x), smoothstep(.006, .014 + pw.y, e.y)), tar = (1. - min(smoothstep(.012, .035, e.x + (n2 - .5) * .02), smoothstep(.012, .035, e.y + (n2 - .5) * .02))) * step(.45, h2) * nf;
@@ -1295,6 +1313,10 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
           if (h < .34) { a = mix(a, vec3(.62, .62, .6), BOX(.24, .76, .56, .83)); pane = BOX(.26, .74, .585, .805) * step(.012, abs(f.x - .5)); a = mix(a, vec3(.022, .026, .032), pane); a = mix(a, vec3(.2), pane * step(abs(fract(f.x * 24.) - .5), .09) * nf2); }
           else if (h < .43) { a = mix(a, vec3(.12), BOX(.27, .73, 0., .69)); float dr = BOX(.29, .71, .0, .67); a = mix(a, mix(vec3(.15, .19, .18), vec3(.23, .15, .11), step(.5, kindB)) * mix(.8, 1.1, n2), dr); a *= 1. - .6 * dr * step(abs(f.x - .5), .006); a = mix(a, vec3(.45), BOX(.515, .53, .28, .36)); a = mix(a, vec3(.3, .3, .29), BOX(.2, .8, .74, .78)); }
           else if (h < .55) { float gr = BOX(.42, .58, .66, .82); a = mix(a, vec3(.17) * mix(.6, 1.5, step(.5, fract(f.y * 60.))), gr); a *= 1. - .3 * BOX(.44, .56, .2, .66) * n2; } }
+        if (st == 4. && vV.z > 2.5 && vU.y >= 0.) { // доска: всё, кроме окна, двери и цоколя
+          vec2 f = fract(vU); float cc = mod(floor(vU.x), 4.); bool dr = cc > 2.5 && fl < 1., op = dr ? f.x > .13 && f.x < .87 && f.y < .9 : cc != 2. && f.x > .27 && f.x < .74 && f.y > .245 && f.y < .75;
+          if (!op && !(fl < 1. && f.y < .13)) { float y = vP.y / .15, py = fwidth(y), id = floor(y), h = fract(sin(id * 41.3 + vC.r * 57.) * 9631.7); a = vec3(.80, .79, .77) * mix(1., mix(.84, 1.08, h), 1. - smoothstep(.3, 1., py)) * mix(.8, 1.12, texture2D(tN, vec2((vP.x + vP.z) * .3, vP.y * 5.)).r);
+            a *= 1. - .5 * (1. - smoothstep(.04, .12 + py, fract(y))) * (1. - smoothstep(.4, 1.2, py)); } }
         if (vU.y < 0.) a = vec3(.16, .155, .15); float lum = dot(a, vec3(.33)); gW = 1. - smoothstep(.07, .2, lum); if (rear > .5) gW = pane; vec3 tn = vC;
         float cd = floor(vV.x + .5), pt = floor(cd / 16.), lv = floor(vV.y + .5), fw = 1. - smoothstep(.05, .2, fwidth(vU.y));
         if (pt > .5 && vU.y > 0.) { vec2 f = fract(vU); vec3 ac = uAc[int(mod(cd, 16.) + .5)], wt = vec3(.86, .85, .80); float cl = mod(floor(vU.x), 4.), sc = mod(floor(vU.x * .25) + floor(vV.z + .5), 2.), on = 0., wh = 0., lo = 0., cr = step(lv - 1., vU.y);
@@ -1644,7 +1666,8 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     const m2 = layer((d) => {
       for (const p of A.wood) d.fill(p, '#f00');
       for (const p of A.park) d.fill(p, '#0f0');
-      for (const p of [...A.water, ...A.pitch, ...A.yard, ...A.track]) d.fill(p, '#00f');
+      for (const p of [...A.water, ...A.pitch, ...A.yard, ...A.track, ...(A.field || [])]) d.fill(p, '#00f');
+      if (TOWN) { for (const q of D.town.x.rail) d.line(dec(q), 9, '#00f'); }
       for (const p of canal) d.line(p, 9, '#00f');
     });
     const m3 = layer((d) => {
@@ -1694,7 +1717,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       treeCount++;
     };
     const free = (x, z) => at(m1, x, z, 0) < 60 && at(m1, x, z, 1) < 60 && at(m1, x, z, 2) < 90 && at(m2, x, z, 2) < 60;
-    const st = 9.5;
+    const st = 9.5, small = TOWN && !D.town.big; // в маленьком городе вокруг домов огороды, а не аллеи
     for (let z = AREA.z0 + 5, i = 0; z < AREA.z1; z += st, i++) {
       for (let x = AREA.x0 + 5, j = 0; x < AREA.x1; x += st, j++) {
         at0(i, j, 1);
@@ -1706,7 +1729,17 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
           road = at(m3, X, Z, 1) > 128,
           wild = !yard && !road;
         if ((wood || wild) && thin < THIN) continue; // во дворах и у дорог деревья у всех одни и те же
-        if (wood ? a < 0.92 : park ? a < 0.5 : wild ? a < 0.46 : yard ? a < 0.52 : a < 0.16) {
+        if (
+          wood
+            ? a < 0.92
+            : park
+            ? a < 0.5
+            : wild
+            ? a < (small ? 0.05 : TOWN ? 0.2 : 0.46)
+            : yard
+            ? a < (small ? 0.2 : TOWN ? 0.36 : 0.52)
+            : a < (small ? 0.07 : 0.16)
+        ) {
           put(
             X,
             Z,
@@ -1767,6 +1800,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         left = s - l;
       }
     }
+    if (TOWN) { for (const [x, z] of D.town.x.tree) if (free(x, z)) put(x, z, 'linden', 1); }
     for (const q of C.rows) {
       const p = dec(q);
       for (let i = 1; i < p.length; i++) {
@@ -1888,6 +1922,44 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     parts,
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
     sag,
+    // то, что строят после города: забор, столб, платформа
+    block(a, b, h) {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l / 100), seen = new Set();
+      const s = {
+        ax: a[0],
+        az: a[1],
+        bx: b[0],
+        bz: b[1],
+        y0: -5,
+        y1: h,
+        cam: h > 1.9,
+        x: (a[0] + b[0]) / 2,
+        z: (a[1] + b[1]) / 2,
+        l,
+      };
+      for (let i = 0; i <= n; i++) {
+        const x = a[0] + ((b[0] - a[0]) * i) / (n || 1),
+          z = a[1] + ((b[1] - a[1]) * i) / (n || 1),
+          k = Math.floor(x / 100) + ',' + Math.floor(z / 100);
+        if (!seen.has(k)) seen.add(k), push(x, z, 'segs', s);
+      }
+    },
+    post(x, z, r) {
+      const k = Math.floor(x / 60) + ',' + Math.floor(z / 60);
+      if (!trunks.has(k)) trunks.set(k, { n: [], c: null });
+      const t = trunks.get(k);
+      if (t.c) t.c.push([x, z, r]);
+      else t.n.push(x, z, r);
+    },
+    floor(ring, y) {
+      const X = ring.map((p) => p[0]), Z = ring.map((p) => p[1]);
+      const s = { ring, y, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) };
+      for (let x = Math.floor(s.x0 / 100); x <= Math.floor(s.x1 / 100); x++) {
+        for (let z = Math.floor(s.z0 / 100); z <= Math.floor(s.z1 / 100); z++) {
+          push(x * 100 + 1, z * 100 + 1, 'surfs', s);
+        }
+      }
+    },
     roadAt: (x, z) => way(x, z, 0),
     walkAt: (x, z) => way(x, z, 1),
     // можно ли пройти по дорожке: она не режет дом и не идёт по воде

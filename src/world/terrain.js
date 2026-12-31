@@ -57,10 +57,10 @@ const ss = (a, b, x) => {
 // ── шейдеры ──
 const HEAD = `uniform highp sampler2D tE; uniform float uE0; float rS = 0.; varying vec4 vNP;
 float eAt(vec2 p) { vec2 q = abs(p); float d = max(q.x, q.y) - ${EDGE}.;
-  bool e = p.x > ${FAR.x0 + (FAR.split + 1.5) * FAR.cell}.;
-  vec2 f2 = d > 0. ? textureLod(tE, clamp((p - vec2(e ? ${
-  FAR.x0 + FAR.split * FAR.cell
-}. : ${FAR.x0}., ${FAR.z0}.)) * ${(1 / FAR.cell / FAR.n).toFixed(9)} + ${
+  bool e = p.x > ${(FAR.x0 + (FAR.split + 1.5) * FAR.cell).toFixed(2)};
+  vec2 f2 = d > 0. ? textureLod(tE, clamp((p - vec2(e ? ${(FAR.x0 + FAR.split * FAR.cell).toFixed(2)} : ${
+  FAR.x0.toFixed(2)
+}, ${FAR.z0.toFixed(2)})) * ${(1 / FAR.cell / FAR.n).toFixed(9)} + ${
   (0.5 / FAR.n).toFixed(9)
 }, .001, .999) * vec2(1., .5) + vec2(0., .5), 0.).rg : vec2(0.); float f = e ? f2.y : f2.x; if (d >= 8.) return f;
   return mix(textureLod(tE, (p * ${

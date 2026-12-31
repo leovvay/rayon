@@ -60,7 +60,7 @@ export function shopSpots(B, doors, hit, shut) { // shut: перед дверь�
         if (taken(x, z) || shut(x, z, w.nx, w.nz, h)) continue;
         // на жилом доме ниже, чтобы вывеску не закрывал балкон второго этажа
         const own = hut || (store && h.lv === 1 && !i && Math.abs(Math.round(x * 7 + z * 3)) % 5 < 2);
-        const k0 = own ? CAFE : Math.floor(r() * NAMES.length);
+        const k0 = h.shop !== undefined && !i ? h.shop : own ? CAFE : Math.floor(r() * NAMES.length);
         out.push({ x, y: house ? -0.42 : 0, z, nx: w.nx, nz: w.nz, k: k0 });
         left--;
       }

@@ -1,10 +1,16 @@
 import * as THREE from 'three';
+import { AREA, TOWN } from './area.js';
 import { distSeg, inside } from './collision.js';
 
 // Земля за пределами двора. Высоты настоящие: спутниковая карта Copernicus, из которой убраны дома и лес
 // (сетка 20 м в data/relief.json, раздел far). Здесь к ним добавляем берега, насыпи дорог и площадки под домами.
 // w: карта шире, чем высока. На видеокарте она лежит двумя плитками 1024 на 1024, вторая начинается со столбца 1020
 export const FAR = { n: 1024, w: 2044, split: 1020, cell: 4, x0: -2450, z0: -1200, level: -22 };
+if (TOWN) { // другой город: та же сетка, растянутая на него
+  FAR.x0 = AREA.x0 - 520;
+  FAR.z0 = AREA.z0 - 520;
+  FAR.cell = Math.ceil(Math.max((AREA.x1 - FAR.x0 + 520) / 2040, (AREA.z1 - FAR.z0 + 520) / 1020) * 4) / 4;
+}
 const ss = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
