@@ -352,6 +352,7 @@ Object.assign(autos.api, {
   range: () => (cfg.auto ? Math.max(0.5, LK[tier]) : cfg.draw / 100),
   mine: () => (life?.ride?.car && !life.seat ? life.ride : null),
   sound: (k, at, v) => audio.hit(k, at, v),
+  spray: (x, y, z, vx, vy, vz, s0, s1, t) => boom.puff(boom.kinds.STEAM, x, y, z, vx, vy, vz, s0, s1, t, 6),
   drown: (o) => {
     if (life?.ride === o) say('заглохла. вода в моторе, вылезай');
   },
@@ -2394,6 +2395,7 @@ function spook(dt, t, indoor) {
   sky.uniforms.uCl.value = S.q.cloud + (1 - S.q.cloud) * k;
   sun.color.copy(glow.sun);
   sun.intensity = glow.sunI * (1 - 0.72 * k);
+  sun.shadow.intensity = 1 - 0.45 * N.dusk.value * (1 - n); // низкое солнце в дымке: тени мягче
   skyPower(glow.env * (1 - 0.4 * k));
   autos.dim = 1 - 0.8 * n;
   for (const g of [M.glass, M.glassFar]) g.uniforms.uSky.value.copy(gloomed);
