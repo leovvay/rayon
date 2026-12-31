@@ -167,8 +167,25 @@ export function reach(mesh, far) {
 // Неподвижной сетке копия в оперативной памяти не нужна: как только данные ушли на видеокарту, отпускаем её.
 // Не годится для того, что читают позже: разрушаемые вещи, стены под лучи выстрелов, вмятины на машинах,
 // фигуры людей (их грубые копии строятся на ходу). Потерю контекста игра лечит перезагрузкой страницы.
+// Но если стену пробили, её вершины снова нужны: помним, в каком буфере видеокарты они лежат, и читаем оттуда.
+export const gpu = { gl: null };
+const keep = (a, target) => {
+  if (gpu.gl && a.array) a.kept = { buffer: gpu.gl.getParameter(target), type: a.array.constructor, n: a.array.length };
+  a.array = null;
+};
 function drop() {
-  this.array = null;
+  keep(this, 34964); // ARRAY_BUFFER_BINDING
+}
+function dropIndex() {
+  keep(this, 34965); // ELEMENT_ARRAY_BUFFER_BINDING
+}
+export function raw(a) {
+  if (a.array) return a.array;
+  const { gl } = gpu, { buffer, type, n } = a.kept, d = new type(n);
+  gl.bindBuffer(gl.COPY_READ_BUFFER, buffer);
+  gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, d);
+  gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+  return d;
 }
 export function lean(geo) {
   if (!geo.boundingSphere) geo.computeBoundingSphere();
@@ -179,6 +196,6 @@ export function lean(geo) {
     if (a.isInstancedBufferAttribute || a.isInterleavedBufferAttribute || a.usage !== THREE.StaticDrawUsage) continue;
     a.onUpload(drop);
   }
-  if (geo.index && geo.index.usage === THREE.StaticDrawUsage) geo.index.onUpload(drop);
+  if (geo.index && geo.index.usage === THREE.StaticDrawUsage) geo.index.onUpload(dropIndex);
   return geo;
 }

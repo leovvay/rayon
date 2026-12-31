@@ -12,7 +12,7 @@ export function makeVisibility(world, ...layers) {
   // Тени проверяет сам слой: даже скрытая от камеры деталь может отбрасывать тень.
   const view = { frustum, eye: null, range: 1, shadow: null, occluded: null, revision: 0 };
   let height;
-  return (cam, range = 1, shadow = null) => {
+  const see = (cam, range = 1, shadow = null) => {
     if (cam) {
       vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       if (
@@ -32,4 +32,7 @@ export function makeVisibility(world, ...layers) {
     for (const select of layers) select(view);
     return view;
   };
+  see.dirty = () => view.eye = null; // стена сломалась: отобрать заново, даже если камера стоит
+  see.walls = occlusion?.walls || [];
+  return see;
 }

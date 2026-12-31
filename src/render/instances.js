@@ -108,6 +108,13 @@ export class StaticInstances {
       const levels = [level(k.geo, key)];
       if (k.far) levels.push(level(k.far, key + '~'));
       batches.push({
+        key,
+        mats,
+        cols,
+        tiles,
+        proxy: !!k.proxy,
+        bounds: k.geo.boundingSphere,
+        all: k.blocks.slice(), // k.blocks дальше сокращают до видимых
         levels,
         blocks: k.blocks,
         lod: k.lod,
@@ -119,6 +126,7 @@ export class StaticInstances {
     this.kinds.clear();
     const cull = (view) => select(batches, view);
     cull.walls = walls;
+    cull.batches = batches;
     return cull;
   }
 }

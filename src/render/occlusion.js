@@ -115,6 +115,7 @@ export function makeOcclusion({ city, stair, flat, flat2 }, facades) {
     return false;
   };
   return {
+    walls,
     // Кусок города может выключиться при смене тумана даже у неподвижной камеры.
     changed: () => active.some((w) => w.owner && !w.owner.visible) || portals.changed(),
     prepare(cam, frustum) {

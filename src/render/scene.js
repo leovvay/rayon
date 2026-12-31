@@ -1,4 +1,5 @@
 // Рендер, камера, солнце, туман и небо.
+import { gpu } from './geometry.js';
 import { MOOD, PLAYER } from '../core/config.js';
 import { Q } from '../core/quality.js';
 import { FLAT, skyLight } from './flat-shading.js';
@@ -52,6 +53,7 @@ export async function makeScene({ breath, touch, weak, shadows = 2 }) {
     antialias: false,
     powerPreference: 'high-performance',
   });
+  gpu.gl = R.getContext();
   R.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname) && !location.pathname.startsWith('/share');
   R.shadowMap.enabled = true;
   R.shadowMap.type = THREE.VSMShadowMap;
