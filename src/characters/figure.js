@@ -178,7 +178,7 @@ const bareLeg = (X, y, z) => {
   return Math.max(
     Math.hypot(u, z + 0.012 * Math.exp(-(((t - 0.6) / 0.12) ** 2)) - 0.004) - tab(SHIN, t),
     t - 0.93,
-    0.05 - t,
+    0.29 - t, // выше нога всё равно под одеждой, а на ходу вылезала сквозь платье
   );
 };
 // юбка до колена: чуть расклешена, складки
@@ -200,7 +200,8 @@ const skirtW = (X, y) => {
 // bare: 0 штаны, 1 голые ноги, 2 шорты, 3 юбка, 4 узкие штаны
 const legGeo = slow(function* (bare) {
   const long = (x, y, z) =>
-      pants(x, y, z, false) + 0.028 * smooth(0.79, 0.88, y) + (bare === 4 ? 0.021 * smooth(0.62, 0.3, y) : 0),
+      pants(x, y, z, false) + 0.028 * smooth(0.79, 0.88, y) +
+      (bare === 4 ? 0.021 * smooth(0.62, 0.3, y) : 0.011 * smooth(0.5, 0.16, y)),
     f = bare === 1
       ? bareLeg
       : bare === 3
@@ -813,8 +814,9 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
       if (fs) fs.visible = on;
       palm.visible = !on;
     };
-    mesh(yield* shoeG.steps(...shoeA), shoeM(), kn).userData.small = 1;
-    L[s] = { sh, el, hip, kn, grip };
+    const ft = mesh(yield* shoeG.steps(...shoeA), shoeM(), kn);
+    ft.userData.small = 1;
+    L[s] = { sh, el, hip, kn, grip, ft };
   }
   IN.updateMatrixWorld(true);
   const l = L[-1],
@@ -885,6 +887,7 @@ export function* personSteps(o, { light = false, sit = false, lite = false } = {
     l: [L[-1].hip, L[1].hip],
     arms: [L[-1].sh, L[1].sh],
     kn: [L[-1].kn, L[1].kn],
+    ft: [L[-1].ft, L[1].ft],
     el: [L[-1].el, L[1].el],
     head,
     body,
