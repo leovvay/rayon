@@ -1135,12 +1135,23 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
     Object.assign(bag, JSON.parse(localStorage.getItem('rayon.bag') || '{}'));
   } catch { /* хранилища нет */ }
   bag.molotov = Math.max(3, bag.molotov | 0);
+  // у главного деньги не кончаются; настоящие при этом лежат нетронутые
+  let rub = bag.rub, rich = false;
+  Object.defineProperty(bag, 'rub', {
+    enumerable: true,
+    get: () => rich ? 999999 : rub,
+    set: (v) => {
+      if (!rich) rub = v;
+    },
+  });
   const TOTAL = 20,
     save = () => {
       try {
-        localStorage.setItem('rayon.bag', JSON.stringify(bag));
+        localStorage.setItem('rayon.bag', JSON.stringify({ ...bag, rub }));
       } catch { /* хранилища нет */ }
-      cash.textContent = [`${bag.rub} р`, `вкладыши ${bag.vkl.length}/${TOTAL}`].filter(Boolean).join(', ');
+      cash.textContent = [`${rich ? '∞' : bag.rub} р`, `вкладыши ${bag.vkl.length}/${TOTAL}`].filter(Boolean).join(
+        ', ',
+      );
     };
 
   // ── голос: русский голос самого компьютера, если он есть, иначе свой ──
@@ -1334,6 +1345,11 @@ export function makeTalk({ scene, cam, audio, say, hooks, touch }) {
   const talk = {
     bag,
     save,
+    allMoney(v) {
+      if (rich === v) return;
+      rich = v;
+      save();
+    },
     scriptOf,
     total: TOTAL,
     over,
