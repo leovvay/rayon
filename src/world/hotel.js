@@ -152,6 +152,7 @@ export function buildHotel(scene) {
   group.traverse((o) => {
     o.updateMatrix();
     o.matrixAutoUpdate = false;
+    if (o.isMesh) o.userData.wreck = 'house';
   });
   scene.add(group);
   return group;

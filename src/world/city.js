@@ -301,7 +301,7 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
       if (!c) cells.set(k, c = { g: { P: [], K: [], Q: [] }, b: { P: [], N: [], U: [], S: [], C: [], I: [] } });
       return c;
     };
-  let press = null;
+  let press = null, sag = () => 0; // sag: насколько нарисованная земля ниже (минус) настоящей
   const tri = (kind, a, b, c, q) => {
       if (kind && press) {
         const h = [a, b, c].map((p) => relief.at(p[0], p[1]));
@@ -552,6 +552,18 @@ export function buildCity({ scene, D, T, world, trees, lite }) {
         g = v > u ? a[7] * (1 - v) + m[7] * (v - u) + c[7] * u : a[7] * (1 - u) + m[7] * (u - v) + c[7] * v,
         e = g - h + 0.015;
       if (e > 0.02) { for (const q of [a, m, c]) q[6] = Math.max(q[6], e); }
+    };
+    sag = (x, z) => {
+      if (Math.max(Math.abs(x), Math.abs(z)) < 296) return 0;
+      const i = ix(x),
+        j = iz(z),
+        u = (x - X[i]) / (X[i + 1] - X[i]),
+        v = (z - Z[j]) / (Z[j + 1] - Z[j]),
+        y = (q) => q[7] - q[6],
+        a = y(V[j * W + i]),
+        c = y(V[(j + 1) * W + i + 1]),
+        m = y(v > u ? V[(j + 1) * W + i] : V[j * W + i + 1]);
+      return (v > u ? a * (1 - v) + m * (v - u) + c * u : a * (1 - u) + m * (u - v) + c * v) - relief.at(x, z);
     };
   }
   for (const q of roads) if (q.c < 3) ribbon(1, q.p, halfW(q) + 0.34, 0, Object.assign(q.join, { w: halfW(q) }));
@@ -903,19 +915,17 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
       const seat = ![[0, 0], [k, 0.9], [k, -0.9], [-k, 0.9], [-k, -0.9]].some(([u, v]) =>
         paved(sx + nz * u + nx * v, sz - nx * u + nz * v)
       );
-      if (seat) extra.add('seat', sx, 0, sz, nx, nz, 1, paint);
-      // плита от крыльца: на асфальт не ложится и над склоном не висит
-      const slab = (d) =>
-        ![2, 2.9, 4, 5.3].some((v) =>
-          v <= d && ([-0.9, 0.9].some((u) => paved(x + nz * u + nx * v, z - nx * u + nz * v)) ||
-            Math.abs(relief.at(x + nx * v, z + nz * v) - relief.at(x, z)) > 0.1)
-        );
-      if (slab(5.3)) extra.add('walk', x, 0, z, nx, nz, 1, paint);
-      else if (slab(2.9)) extra.add('step', x, 0, z, nx, nz, 1, paint);
+      if (seat) seats.push([sx, sz, nx, nz, paint]);
+      // плиты от крыльца: на асфальт не ложатся
+      for (let i = 0; i < 4; i++) {
+        const v = 0.72 + i * 1.345;
+        if ([-0.95, 0.95].some((u) => [v, v + 0.7].some((d) => paved(x + nz * u + nx * d, z - nx * u + nz * d)))) break;
+        slabs.push([x + nx * v, z + nz * v, nx, nz]);
+      }
       doors.push([x, z, nx, nz, 0, h, seat]);
     }
   };
-  const hard = [], mouths = []; // mouths: у арок ни лавок, ни кустов
+  const slabs = [], seats = [], hard = [], mouths = []; // mouths: у арок ни лавок, ни кустов
   const arches = findArches(B, roads);
   let made = 0;
   markHuts(B, asphalt);
@@ -1327,6 +1337,16 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
   // ── сборка кусками ──
   const shaded = Q.advanced && !Q.weak; // тени ходят за игроком: render/roaming-shade.js
   const parts = [];
+  // мелочи кладём на землю, какой она нарисована: вдали сетка крупная и у дорог опущена
+  for (const [x, z, nx, nz] of slabs) {
+    extra.add('slab', x, sag(x, z) + (Math.abs(Math.sin(x * 12.9 + z * 78.2)) * 0.015), z, nx, nz, 1, '#ffffff');
+  }
+  for (const [x, z, nx, nz, shop] of doors) {
+    if (shop) continue;
+    const u = x - nz * 1.7 + nx * 2.1, v = z + nx * 1.7 + nz * 2.1;
+    extra.add('urn', u, Math.min(0.1, sag(u, v)), v, nx, nz, 1, '#ffffff');
+  }
+  for (const [x, z, nx, nz, c] of seats) extra.add('seat', x, Math.min(0.1, sag(x, z)), z, nx, nz, 1, c);
   for (const [k, c] of cells) {
     const x = AREA.x0 + (Math.floor(k / 100) + 0.5) * CELL,
       z = AREA.z0 + ((k % 100) + 0.5) * CELL,
@@ -1337,6 +1357,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         o.updateMatrix();
         o.receiveShadow = shaded;
         o.castShadow = shaded && m === bm;
+        o.userData.wreck = m === bm ? 'house' : 'ground';
         scene.add(o);
         parts.push({ o, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius });
         return o;
@@ -1538,7 +1559,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     cafes: stores.filter((o) => o.k === CAFE),
     shops: stores,
     inn: (x, z, m) => Math.max(Math.abs(x), Math.abs(z)) < 303 + m,
-    add: (kind, x, z, nx, nz, w, c) => extra.add(kind, x, 0, z, nx, nz, w, c),
+    add: (kind, x, z, nx, nz, w, c) => extra.add(kind, x, Math.min(0.1, sag(x, z)), z, nx, nz, w, c),
     pin,
     wall: (ax, az, bx, bz, y1) =>
       hard.push({ ax, az, bx, bz, y0: -5, y1, x: (ax + bx) / 2, z: (az + bz) / 2, l: Math.hypot(bx - ax, bz - az) }),
@@ -1784,6 +1805,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     area: AREA,
     wall: bm,
     B,
+    hard,
     roads,
     A,
     canal,
@@ -1798,6 +1820,7 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
     extra,
     parts,
     inn: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 300,
+    sag,
     roadAt: (x, z) => way(x, z, 0),
     walkAt: (x, z) => way(x, z, 1),
     // можно ли пройти по дорожке: она не режет дом и не идёт по воде

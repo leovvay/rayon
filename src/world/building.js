@@ -543,6 +543,7 @@ export function roofs(scene, list, M) {
   for (const { geo } of chunks(list, { cell: 150 })) {
     const m = new THREE.Mesh(lean(geo), M.concrete);
     m.castShadow = true;
+    m.userData.wreck = 'house';
     m.matrixAutoUpdate = false;
     scene.add(m);
   }

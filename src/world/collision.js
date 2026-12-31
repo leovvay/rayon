@@ -58,6 +58,7 @@ export class World {
         if (p.y < s.y0 || p.y > s.y1 - (s.low || 0) || (wheels && s.car)) continue;
         const dx = s.bx - s.ax, dz = s.bz - s.az, L = dx * dx + dz * dz;
         let t = ((p.x - s.ax) * dx + (p.z - s.az) * dz) / L;
+        if (s.gaps && through(s, t * Math.sqrt(L), p.y)) continue;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const ex = p.x - s.ax - dx * t, ez = p.z - s.az - dz * t, d = Math.hypot(ex, ez);
         if (d < r && d > 1e-6) {
@@ -116,11 +117,17 @@ export class World {
       if (u < p.hx && v < p.hz) h = Math.max(h, p.y);
     }
     for (const s of this.roofs.at(this.surfs, x, z)) {
-      if (s.y > h && s.y <= y + 0.62 && x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1 && inside(x, z, s.ring)) h = s.y;
+      const top = s.at ? s.at(x, z) : s.y; // at: куча обломков, высота своя в каждой точке
+      if (top > h && top <= y + 0.62 && x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1 && inside(x, z, s.ring)) h = top;
     }
     return h;
   }
 }
+// дыра в стене до самого пола: в неё можно войти
+const through = (s, a, y) => {
+  for (const g of s.gaps) if (a > g[0] && a < g[1] && y > g[2] && y < g[3]) return true;
+  return false;
+};
 export function distSeg(x, z, a, b) {
   const dx = b[0] - a[0],
     dz = b[1] - a[1],

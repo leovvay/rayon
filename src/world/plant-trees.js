@@ -246,7 +246,9 @@ export async function plantTrees(
   buildTrails(scene, detail, G, D, M, trees, (x, z) => near(x, z, 0.8) < 0.8, lite);
   const plants = detail.build(scene);
   G.walkAt = walk0;
+  const own = scene.children.length;
   for (const b of later) buildCustom(scene, b, M, world, G);
+  for (const o of scene.children.slice(own)) if (o.isMesh) o.userData.wreck = 'house';
   // город вокруг двора
   await breath(42);
   const city = buildCity({ scene, D, T, world, trees: forest, lite });

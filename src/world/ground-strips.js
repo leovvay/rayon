@@ -46,6 +46,7 @@ export function groundStrips(scene, geo, mat) {
     mesh.frustumCulled = mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
     mesh.renderOrder = 1;
+    mesh.userData.wreck = 'ground';
     scene.add(mesh);
     strips.push({ mesh, tiles });
   }

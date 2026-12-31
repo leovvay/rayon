@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, merge } from '../core/utils.js';
+import { box, merge, rod } from '../core/utils.js';
 import { indexed } from '../render/geometry.js';
 import { Q } from '../core/quality.js';
 import { S } from '../core/seasons.js';
@@ -27,17 +27,50 @@ const G = {
     ...[-0.49, -0.245, 0, 0.245, 0.49].map((x) => box(0.02, 1.18, 0.05, x, 1.7, D - 0.02, '#d9dad8')),
     ...[-0.497, 0.497].map((x) => box(0.012, 1.18, 0.05, x, 1.7, D * 0.45, '#d9dad8')),
   ],
-  porch: () => [
-    box(2.7, 0.7, 1.7, 0, -0.25, 0.85, '#696761'),
-    box(2.9, 0.16, 1.9, 0, 2.62, 0.95, '#86847e'),
-    box(2.94, 0.2, 0.04, 0, 2.62, 1.9, '#ffffff'),
-    box(0.07, 2.5, 0.07, -1.3, 1.3, 1.72, '#5d625f'),
-    box(0.07, 2.5, 0.07, 1.3, 1.3, 1.72, '#5d625f'),
-    box(0.24, 0.12, 0.12, 0, 2.48, 0.1, '#e9e2c8'),
-    box(0.3, 0.52, 0.3, -1.62, 0.28, 2.1, '#565b58'),
+  // крыльцо: far короче, для слабых телефонов. '#fffffd' та же краска, но с волной профлиста
+  porch: (far) => [
+    box(2.7, 0.7, 1.7, 0, -0.25, 0.85, '#6f6d67'),
+    box(2.9, 0.13, 1.9, 0, 2.63, 0.95, '#7f7d77'),
+    box(2.94, 0.04, 1.96, 0, 2.735, 0.97, '#3f4041'), // рубероид
+    box(2.96, 0.24, 0.04, 0, 2.63, 1.92, '#fffffd'),
+    ...[-1.47, 1.47].map((x) => box(0.03, 0.24, 1.9, x, 2.63, 0.96, '#fffffd')),
+    ...[-1.3, 1.3].map((x) => rod([x, 0.08, 1.72], [x, 2.57, 1.72], 0.038, '#5d625f', 0.038, far ? 4 : 7)),
+    // дверь: рама, полотно, доводчик, ручка, домофон
+    ...[-0.6, 0.6].map((x) => box(0.09, 2.14, 0.12, x, 1.17, 0.05, '#34383a')),
+    box(1.29, 0.09, 0.12, 0, 2.27, 0.05, '#34383a'),
+    box(1.11, 2.1, 0.06, 0, 1.15, 0.04, '#ffffff'),
+    box(0.26, 0.12, 0.12, 0, 2.5, 0.1, '#e9e2c8'),
+    ...(far ? [] : [
+      box(0.86, 0.62, 0.02, 0.02, 1.72, 0.075, '#ffffff'),
+      box(0.86, 0.84, 0.02, 0.02, 0.76, 0.075, '#ffffff'),
+      box(1.0, 0.1, 0.012, 0.02, 0.2, 0.076, '#8f8f8a'),
+      box(0.03, 0.34, 0.05, -0.42, 1.18, 0.12, '#b9bab6'),
+      box(0.3, 0.05, 0.05, 0.36, 2.16, 0.1, '#8f9290'),
+      box(0.13, 0.25, 0.035, -0.79, 1.5, 0.03, '#a4a7a6'),
+      box(0.075, 0.04, 0.01, -0.79, 1.575, 0.05, '#1d2a30'),
+      box(0.08, 0.09, 0.01, -0.79, 1.47, 0.05, '#4a4e4f'),
+      box(0.9, 0.02, 0.5, 0, 0.11, 0.42, '#2f302e'), // коврик
+      // доска объявлений
+      box(0.56, 0.72, 0.03, 1.08, 1.55, 0.03, '#5a4632'),
+      box(0.17, 0.24, 0.01, 0.95, 1.7, 0.05, '#d9d6ca', 0, 0, 0.05),
+      box(0.18, 0.25, 0.01, 1.18, 1.68, 0.05, '#c9b84f', 0, 0, -0.04),
+      box(0.17, 0.22, 0.01, 0.96, 1.39, 0.05, '#cfd3d6', 0, 0, -0.06),
+      box(0.15, 0.2, 0.01, 1.19, 1.38, 0.05, '#c58f8a', 0, 0, 0.08),
+      // перила сбоку
+      ...[0.3, 1.0].map((z) => rod([1.3, 0.08, z], [1.3, 1.0, z], 0.02, '#4d5552', 0.02, 5)),
+      rod([1.3, 1.0, 0.28], [1.3, 1.0, 1.72], 0.024, '#4d5552', 0.024, 5),
+      rod([1.3, 0.55, 0.3], [1.3, 0.55, 1.72], 0.016, '#4d5552', 0.016, 5),
+      // провод к плафону и водосток с козырька
+      box(0.02, 0.02, 0.9, 0.7, 2.55, 0.5, '#26282a'),
+      rod([-1.42, 2.6, 0.06], [-1.42, 0.25, 0.06], 0.04, '#8d9190', 0.04, 6),
+      rod([-1.42, 0.27, 0.05], [-1.42, 0.12, 0.24], 0.04, '#8d9190', 0.04, 6),
+    ]),
   ],
-  walk: () => [box(2, 0.35, 5.4, 0, -0.135, 2.7, '#5f5d58')],
-  step: () => [box(2, 0.35, 2.9, 0, -0.135, 1.45, '#5f5d58')],
+  urn: (far) => [ // бетонный стакан с тёмным нутром
+    rod([0, -0.1, 0], [0, 0.52, 0], 0.15, '#77756f', 0.2, far ? 6 : 10),
+    rod([0, 0.515, 0], [0, 0.525, 0], 0.16, '#1c1d1c', 0.16, far ? 6 : 10),
+  ],
+  slab: () => [box(1.98, 0.16, 1.31, 0, -0.04, 0, '#64625c')], // плита дорожки, каждая лежит на своей земле
   seat: () => [
     box(0.42, 0.05, 1.5, -0.05, 0.46, 0, '#ffffff'),
     box(0.05, 0.34, 1.5, 0.18, 0.76, 0, '#ffffff'),
@@ -178,8 +211,8 @@ export function cityDetails(scene, lite) {
       glazed: lite ? 75 : 150,
       porch: lite ? 80 : 130,
       seat: lite ? 80 : 130,
-      walk: lite ? 80 : 130,
-      step: lite ? 80 : 130,
+      slab: lite ? 80 : 130,
+      urn: lite ? 60 : 90,
       sign: lite ? 80 : 130,
     },
     FAR = lite ? 110 : 190, // остановки и лежачие: их единицы, видно дальше
@@ -192,18 +225,22 @@ export function cityDetails(scene, lite) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uWin = S.win;
     // красим только белые части, бетон и рамы остаются своими
-    s.vertexShader = 'varying vec4 vRib; varying float vNy;\n' + s.vertexShader.replace(
+    s.vertexShader = 'varying vec4 vRib; varying float vNy; varying vec3 vGr;\n' + s.vertexShader.replace(
       '#include <color_vertex>',
       `float wht = step(.97, min(color.r, min(color.g, color.b))); vNy = step(1.5, max(color.r, max(color.g, color.b))) * (1. + fract(position.x * 1.7)); vColor = wht > .5 ? instanceColor.rgb * .74 : color.rgb / max(1., vNy > 0. ? 4. : 1.);
-      vRib = vec4(abs(normal.x) > .5 ? position.z : position.x * length(instanceMatrix[0].xyz), position.y, length(instanceMatrix[0].xyz), wht * step(abs(normal.y), .5));`,
+      vRib = vec4(abs(normal.x) > .5 ? position.z : position.x * length(instanceMatrix[0].xyz), position.y, length(instanceMatrix[0].xyz), wht * step(abs(normal.y), .5) * (color.b < .99 ? 2. : 1.));
+      vGr = vec3((abs(normal.y) > .5 ? position.xz : vRib.xy) + fract(instanceMatrix[3].xz * .37) * 9., vNy > 0. ? 0. : 1.);`,
     );
-    s.fragmentShader = 'uniform float uWin; varying vec4 vRib; varying float vNy;\n' + s.fragmentShader.replace(
-      '#include <color_fragment>',
-      '#include <color_fragment>\nif (vRib.w > .5 && vRib.z > 1.6 && vRib.y > .2 && vRib.y < 1.12) { float q = vRib.x / .145, px = fwidth(q), rb = smoothstep(.36, .5 , abs(fract(q) - .5)); diffuseColor.rgb *= mix(mix(1.06, .66, rb), .96, smoothstep(.35, .8, px)) * mix(.8, 1., smoothstep(.26, .5, vRib.y)); }\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .78, .81), uWin * smoothstep(.75, .95, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y));',
-    ).replace( // ночью стекло витрины светится изнутри: узнаём его по цвету
-      '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .82, .55) * uNi * .5 * step(distance(vColor.rgb, vec3(0.0252, 0.0382, 0.0467)), .004) + step(.5, vNy) * vColor.rgb * (.5 + .7 * uNi);',
-    );
+    s.fragmentShader = `uniform float uWin; varying vec4 vRib; varying float vNy; varying vec3 vGr;
+float gH(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
+float gN(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(gH(i), gH(i + vec2(1., 0.)), f.x), mix(gH(i + vec2(0., 1.)), gH(i + 1.), f.x), f.y); }
+` + s.fragmentShader.replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\nif (vRib.w > .5 && vRib.z > 1.6 && vRib.y > .2 && vRib.y < 1.12) { float q = vRib.x / .145, px = fwidth(q), rb = smoothstep(.36, .5 , abs(fract(q) - .5)); diffuseColor.rgb *= mix(mix(1.06, .66, rb), .96, smoothstep(.35, .8, px)) * mix(.8, 1., smoothstep(.26, .5, vRib.y)); }\nif (vRib.w > 1.5) { float q = vRib.x / .09, px = fwidth(q); diffuseColor.rgb *= mix(mix(1.08, .6, smoothstep(.2, .45, abs(fract(q) - .5))), .9, smoothstep(.35, .8, px)); }\n{ float px = fwidth(vGr.x) + fwidth(vGr.y); if (px < .12) diffuseColor.rgb *= 1. + vGr.z * (1. - smoothstep(.03, .12, px)) * ((gN(vGr.xy * 2.3) - .55) * .26 + (gN(vGr.xy * vec2(46., 38.)) - .5) * .2 * (1. - smoothstep(.004, .02, px))); }\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .78, .81), uWin * smoothstep(.75, .95, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y));',
+      ).replace( // ночью стекло витрины светится изнутри: узнаём его по цвету
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .82, .55) * uNi * .5 * step(distance(vColor.rgb, vec3(0.0252, 0.0382, 0.0467)), .004) + step(.5, vNy) * vColor.rgb * (.5 + .7 * uNi);',
+      );
   };
   for (const k in KIT) R[k] = k === 'goal' || k === 'board' ? FAR : Q.by(130, 90, 70, 50);
   for (const k of ['bed', 'bed2', 'tyres', 'bedw', 'bed2w', 'tyresw']) R[k] = Q.by(80, 60, 45, 35);
@@ -234,11 +271,25 @@ export function cityDetails(scene, lite) {
         }
       }
     },
+    // вообще всё рядом, и балконы, и подъезды: дом рухнул
+    every(x, z, R, f) {
+      for (let i = Math.floor((x - R) / CELL); i <= Math.floor((x + R) / CELL); i++) {
+        for (let j = Math.floor((z - R) / CELL); j <= Math.floor((z + R) / CELL); j++) {
+          const F = cells.get(i * 1000 + j) || [];
+          for (let q = 0; q < F.length; q += 8) {
+            if (F[q] >= 0 && (F[q + 1] - x) ** 2 + (F[q + 3] - z) ** 2 < R * R) f(F, q);
+          }
+        }
+      }
+    },
+    redo() {
+      ax = 1e9;
+    },
     turn(e, kind) {
       e.F[e.q] = kind ? KINDS.indexOf(kind) : -1;
       ax = 1e9;
     },
-    geo: (kind) => (shapes[kind] ||= indexed(merge(G[kind]()))),
+    geo: (kind) => (shapes[kind] ||= indexed(merge(G[kind](lite)))),
     update(p) {
       const win = S.win.value > 0.5;
       if (Math.hypot(p.x - ax, p.z - az) < 12 && win === cold) return;
@@ -263,7 +314,7 @@ export function cityDetails(scene, lite) {
         const list = L[kind];
         let m = pools[kind];
         if (list.length && (!m || m.instanceMatrix.count < list.length)) {
-          const g = m?.geometry || indexed(merge(G[kind]()));
+          const g = m?.geometry || indexed(merge(G[kind](lite)));
           if (m) {
             scene.remove(m);
             m.dispose();

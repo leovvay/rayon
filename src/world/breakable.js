@@ -16,7 +16,7 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
     B = new THREE.Matrix4();
   for (const t of trees) {
     const soft = t.k === 'bush';
-    if (!soft && t.k !== 'thuja' && t.h > TALL) continue;
+    t.big = !soft && t.k !== 'thuja' && t.h > TALL; // такое берёт только взрыв или долгая стрельба
     const k = Math.floor(t.x / C) + ',' + Math.floor(t.z / C);
     (cells.get(k) || cells.set(k, []).get(k)).push(t);
   }
@@ -27,6 +27,15 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
         if (L) { for (const t of L) if (!t.broken) f(t, Math.hypot(t.x - x, t.z - z)); }
       }
     }
+    forest.at(x, z, R, (t, d) => {
+      if (t.broken) return;
+      if (!t.e.m) {
+        t.e.m = new THREE.Matrix4().fromArray(t.e.matrix);
+        t.e.matrix = t.e.m.elements;
+        t.big = t.k !== 'bush' && t.k !== 'thuja' && t.h > TALL;
+      }
+      f(t, d);
+    });
   };
   const barkM = new THREE.MeshStandardMaterial({ color: '#4d4139', roughness: 1 }),
     woodM = new THREE.MeshStandardMaterial({ color: '#c9a878', roughness: 0.9 });
@@ -56,7 +65,11 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
     t.broken = 1;
     t.m0 = t.e.m.clone();
     forest.hide(t);
-    if (t.c) world.removeCircle(t.c);
+    if (t.city && !t.c) t.c = world.circles.find((c) => Math.abs(c[0] - t.x) < 0.05 && Math.abs(c[1] - t.z) < 0.05);
+    if (t.c) {
+      t.c.off = true;
+      world.removeCircle(t.c);
+    }
     const L = forest.parts(t), l = Math.hypot(dx, dz) || 1, r = Math.max(0.05, t.r * (t.k === 'thuja' ? 0.4 : 1));
     for (const im of L) scene.add(im);
     const st = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.95, r * 1.15, 0.36, 9, 1, true), barkM),
@@ -116,20 +129,31 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
           keep *= 0.97;
           return;
         }
-        if (v < (t.k === 'thuja' ? 2.4 : 4.6)) return;
+        if (t.big || v < (t.k === 'thuja' ? 2.4 : 4.6)) return;
         fell(t, s * k0 + -c * w * 0.25, c * k0 + s * w * 0.25, v);
         keep *= t.k === 'thuja' ? 0.94 : 0.8;
       });
       return keep;
     },
-    blast(c, R) {
+    blast(c, R, k = 1) {
       around(c.x, c.z, R, (t, d) => {
+        if (t.big && d > R * k * 0.34) return;
         if (d > R * (t.k === 'bush' ? 0.7 : 0.55) || Math.abs(t.y - c.y) > 4) return;
         if (t.k === 'bush') crush(t, Math.atan2(t.x - c.x, t.z - c.z));
         else fell(t, t.x - c.x, t.z - c.z, 12);
       });
     },
     fell,
+    // пули в ствол: тонкое ломается быстро, старое дерево с десятков попаданий
+    shot(at, dir, dmg) {
+      around(at.x, at.z, 1.2, (t, d) => {
+        if (t.k === 'bush' || d > t.r + 0.25) return;
+        t.hurt = (t.hurt || 0) + dmg;
+        if (t.hurt < Math.min(1300, 5200 * t.r ** 1.3 + 60)) return;
+        t.hurt = 0;
+        fell(t, dir.x, dir.z, 7);
+      });
+    },
     // сломал другой игрок
     take(x, z, dx, dz, v) {
       let best = null, d = 0.35;
@@ -191,7 +215,10 @@ export function makeBreakable({ scene, world, forest, trees, fx, api }) {
         t.broken = 0;
         t.e.m.copy(t.m0);
         forest.back(t);
-        if (t.c && !world.circles.includes(t.c)) world.circles.push(t.c);
+        if (t.c) {
+          t.c.off = false;
+          if (!t.city && !world.circles.includes(t.c)) world.circles.push(t.c);
+        }
       }
     },
   };

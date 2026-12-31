@@ -478,6 +478,7 @@ export function buildStreet(scene, D, M, world, G, near) {
         );
     };
     const e = new THREE.Mesh(g, m);
+    e.userData.wreck = 'ground';
     e.receiveShadow = true;
     e.renderOrder = 1;
     scene.add(e);

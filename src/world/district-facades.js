@@ -107,7 +107,7 @@ function selectFacades(B, scene) {
     }
     select(view);
   };
-  return Object.assign(wrapper, select);
+  return Object.assign(wrapper, select, { far: (section) => sections.get(section)?.far });
 }
 
 function facadeMaterial(atlas, M, T) {

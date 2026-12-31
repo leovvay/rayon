@@ -518,6 +518,7 @@ export function buildGround(scene, D, T, M, walks, lite = false, porches = []) {
   for (const { geo } of chunks(L, { cell: 100 })) {
     const k = reach(new THREE.Mesh(lean(indexed(geo)), M.concrete), 150);
     k.receiveShadow = true;
+    k.userData.wreck = 'ground';
     scene.add(k);
   }
   {

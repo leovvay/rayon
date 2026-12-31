@@ -588,6 +588,7 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
         b: bags[kind + v],
         k: kind,
         v,
+        s,
       };
       // вдали дерево рисуется силуэтом первой разновидности своей породы (см. SHARE): подгоняем его по росту
       const q = v && shared.has(kind) ? kinds[kind][v].h / kinds[kind][0].h : 1;
@@ -904,6 +905,30 @@ export function buildTrees(scene, T, list, small = false, shadeArea = null) {
       shade(t, t.e.m);
       fresh();
     },
+    // деревья вокруг точки, и дворовые, и городские. Городское получает карточку, только когда до него дошло дело
+    at(x, z, R, f) {
+      for (let i = Math.floor((x - R) / C); i <= Math.floor((x + R) / C); i++) {
+        for (let j = Math.floor((z - R) / C); j <= Math.floor((z + R) / C); j++) {
+          for (const e of (H.get(i * 4096 + j) || []).slice()) {
+            const d = Math.hypot(e.x - x, e.z - z);
+            if (d > R || (e.m && !e.t)) continue; // со своей матрицей дворовые, они в другом списке
+            e.t ||= {
+              k: e.k,
+              x: e.x,
+              z: e.z,
+              y: 0,
+              get h() {
+                return kinds[e.k][e.v].h * e.s;
+              },
+              r: kinds[e.k][e.v].r * e.s,
+              e,
+              city: true,
+            };
+            f(e.t, d);
+          }
+        }
+      }
+    },
     parts(t) {
       const lf = S.leaf.value > 0;
       return t.e.b.filter((o) => o.lo === 0 && (!o.on || (o.on > 0) === lf)).map((o) => {
@@ -1089,7 +1114,7 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
     c.j = j;
     const a = h2(i, j), b = h2(j + 7.3, i - 3.1), x = (i + a - 0.5) * step, z = (j + b - 0.5) * step;
     c.grass = a * b <= 0.72 && G.roadAt(x, z) <= 0.04 && G.walkAt(x, z) <= 0.1 && G.trodAt(x, z) <= 0.3 + b * 0.75 &&
-      !blocked(x, z) &&
+      !blocked(x, z) && !tick.bare(x, z) &&
       (a <= 0.24 || !wood(x, z)) && !verge(G, x, z, 0.32 + b * 0.2);
     if (!c.grass) return;
     // у дорожки трава низкая и редкая: полоса не обрывается стенкой
@@ -1152,6 +1177,12 @@ export function makeLawn(scene, G, blocked, small = false, wood = () => false) {
   tick.show = (v) => {
     want = v;
     im.visible = on && v;
+  };
+  tick.bare = () => false; // где землю вывернуло взрывом
+  tick.redo = (x, z, r) => { // пересеять только рядом с точкой: вся поляна стоит заметного рывка
+    if (Math.hypot(x - ax, z - az) > R + r + 3) return;
+    for (const c of cells) if (c && Math.abs(c.i * step - x) < r + 1 && Math.abs(c.j * step - z) < r + 1) c.i = null;
+    ax = 1e9;
   };
   return tick;
 }
