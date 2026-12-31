@@ -1,6 +1,7 @@
 import { VILLAGE } from '../characters/residents.js';
 import { Q } from '../core/quality.js';
 import { S } from '../core/seasons.js';
+import { FRONT_SEAT, LIFE } from '../world/village-plot.js';
 import { kindOf } from './talk.js';
 
 // Жители города, где у каждого дома огород. Людей немного, а город большой, поэтому они живут там, где гуляет игрок:
@@ -34,12 +35,19 @@ const SAY = {
   ],
   ded: ['Дождя бы.', 'Здорово, хлопче!', 'Рыба на канале клюёт, во такая.', 'Раньше и трава зеленее была.'],
   man: ['Здорово, земляк.', 'Трактор опять встал.', 'Сено бы до дождя убрать.', 'Чего смотришь, бери тяпку.'],
+  host: [
+    'Проходите, чай как раз заварила.',
+    'Собаки не кусаются, только залижут.',
+    'К речке по тропинке, через лес. Там песок.',
+    'Яблоки берите, всё равно падают.',
+  ],
   woman: ['Молоко свежее, кому молока!', 'Огурцы пошли, не успеваю крутить.', 'Корову мою не видели?'],
 };
 const WINTER = {
   baba: ['Ой, скользко, голубок, не упади.', 'Печку протопила, хорошо!'],
   ded: ['Мороз крепчает.', 'Снегу намело, во!'],
   man: ['Опять снег кидать.', 'Машина не заводится, мороз.'],
+  host: ['Заходите греться, печка топится.', 'Собаки снег увидели, теперь не загонишь.'],
   woman: ['Дров бы принести.', 'Ну и холодина!'],
 };
 
@@ -71,6 +79,7 @@ export function makeVillage({ city, world, near0 }) {
     shop: field(shop.filter((q) => out(q.x))),
     hens: field(spots.hens),
     graze: field(spots.graze),
+    pigs: field(spots.pigs.length ? spots.pigs : spots.hens),
   };
   // дорожки: у улиц идут по обочине, с двух сторон
   const ways = [];
@@ -117,6 +126,7 @@ export function makeVillage({ city, world, near0 }) {
     at: L.map((k) => seats.push({ x: near0[0], z: 1e5, a: 0, k, village: 1 }) && seats.at(-1)),
   }));
   units.push(...benches);
+  if (LIFE) seats.push({ ...FRONT_SEAT, k: VILLAGE.host }); // хозяйка дома сидит на ступеньках
 
   // место для компании: недалеко, никого рядом, при ходьбе не на глазах
   const choose = (u, p, hidden, jump, busy) => {
@@ -164,13 +174,13 @@ export function makeVillage({ city, world, near0 }) {
     wide: ways.filter((P) => !close(P)),
     stands,
     seats,
-    herd: { near: (kind, x, z, R) => at[kind](x, z, R) },
+    herd: { dog: LIFE.dog, yard: LIFE.yard, near: (kind, x, z, R) => at[kind](x, z, R) },
     // дальше каждый кадр: api {p, cam, yaw, dark}, life, talk
     run({ life, talk, api }) {
       const of = new Map();
       for (const f of life.folk) if (f.stand?.u) of.set(f.stand, f);
       const sit = life.sitters.filter((f) => f.village);
-      seats.forEach((s, i) => of.set(s, sit[i]));
+      seats.forEach((s, i) => of.set(s, s.k === VILLAGE.host ? life.sitters.find((f) => f.o.host) : sit[i]));
       const men = (u) => u.at.map((s) => of.get(s)).filter(Boolean);
       const settle = (u) => {
         for (const s of u.at) {
@@ -225,7 +235,7 @@ export function makeVillage({ city, world, near0 }) {
           if (!L.length) return;
           const f = pick(L), book = S.k === 'winter' ? WINTER : SAY;
           hush = 13 + Math.random() * 12;
-          talk.over(f, pick(book[kindOf(f)] || book.man));
+          talk.over(f, pick(book[f.o.host ? 'host' : kindOf(f)] || book.man));
         }
       };
     },

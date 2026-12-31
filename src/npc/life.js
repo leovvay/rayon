@@ -820,9 +820,9 @@ export async function makeLife(
     );
   }
   for (const b of seats) {
-    const o = PEOPLE[b.k], f = born(o, { sit: true, a: b.a, no: b.k, village: b.village });
+    const o = PEOPLE[b.k], f = born(o, { sit: true, a: b.a, no: b.k, village: b.village, steps: b.steps });
     f.sh.visible = false;
-    f.g.position.set(b.x, G.height(b.x, b.z) + 0.55 - 0.9 * o.h, b.z);
+    f.g.position.set(b.x, (b.y ?? G.height(b.x, b.z)) + 0.55 - 0.9 * o.h, b.z);
     f.g.rotation.y = b.a;
     sitters.push(f);
   }
@@ -969,8 +969,9 @@ export async function makeLife(
       f.ph += dt;
       const b = Math.sin(f.ph * 1.3) * 0.02;
       for (const i of [0, 1]) {
-        f.l[i].rotation.set(-1.5, 0, (i ? 1 : -1) * 0.07);
-        f.kn[i].rotation.x = 1.46;
+        // на ступеньках колени выше: ноги стоят на следующей ступени
+        f.l[i].rotation.set(f.steps ? -2.02 : -1.5, 0, (i ? 1 : -1) * 0.07);
+        f.kn[i].rotation.x = f.steps ? 1.95 - i * 0.25 : 1.46;
         f.arms[i].rotation.set(-0.42 + b, 0, (i ? 1 : -1) * 0.1);
         f.el[i].rotation.set(-1.0 - b, 0, (i ? -1 : 1) * 0.55);
       }

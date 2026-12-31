@@ -4,7 +4,7 @@ import { clamp, merge, paint, rng, smooth, tileNoise } from '../core/utils.js';
 import { seg, skinOf, smin } from '../characters/body.js';
 import { rigid } from '../world/terrain.js';
 import { adaptive, interval, tick } from './cadence.js';
-import { birdParts, FARM_FUR, FARM_KIND, hoofFace, hoofHead, showBird } from './livestock.js';
+import { birdParts, FARM_FUR, FARM_KIND, hoofFace, hoofHead, pigFace, pigHead, showBird } from './livestock.js';
 
 // Бездомные кошки и собаки: гуляют, сидят, удирают, дают себя погладить. Их можно пнуть, подстрелить, сбить, поднять и швырнуть.
 const LITE = Q.lite,
@@ -53,6 +53,24 @@ const KIND = {
     hp: 46,
     r: 0.27,
     top: 0.8,
+  },
+  pug: { // мопс: бочонок на коротких лапах, морда плоская, хвост крючком
+    back: [[0.265, -0.15, 0.076], [0.262, -0.01, 0.084], [0.275, 0.125, 0.094]],
+    neck: [0.345, 0.185, 0.066],
+    head: [0.385, 0.205],
+    R: 0.069,
+    snub: 1,
+    legF: [0.052, 0.225, 0.125],
+    legR: [0.05, 0.235, -0.14],
+    leg: 0.225,
+    t: [0.032, 0.02, 0.024],
+    tail: [0.33, -0.2, 0.014, 0.04],
+    h: 0.0115,
+    walk: 0.8,
+    run: 4.6,
+    hp: 30,
+    r: 0.2,
+    top: 0.45,
   },
 };
 Object.assign(KIND, FARM_KIND);
@@ -106,6 +124,8 @@ const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k),
       ),
     were: (x, y, z, h) => mix([0.022, 0.017, 0.013], [0.085, 0.062, 0.045], N3(x * 4, z * 4 + y)),
     tan: (x, y, z, h) => (h > 0.72 + 0.08 * N3(x, z) ? [0.022, 0.02, 0.019] : [0.27, 0.135, 0.05]),
+    dalm: (x, y, z) => (N3(x * 13 + y * 11 + 5, z * 14 + y * 9) > 0.62 ? [0.02, 0.019, 0.02] : [0.66, 0.64, 0.6]),
+    pitch: () => [0.019, 0.017, 0.018],
     grey: (x, y, z, h) =>
       mix([0.17, 0.165, 0.16], [0.52, 0.5, 0.46], smooth(0.85, 0.55, h + 0.25 * (N3(x * 2, z * 2) - 0.5))),
   };
@@ -157,15 +177,22 @@ const PARTS = memo((kind, fur) => {
       col: C(0, 0, 0),
     });
   // голова: у кошки круглая с ушами торчком, у собаки морда вперёд
-  const up = fur !== 'sand',
+  const up = !['sand', 'dalm', 'pitch'].includes(fur), // уши торчком или висят
+    snub = S.snub ? 1 : 0,
     head = (x, y, z) => {
       const X = Math.abs(x);
       let d = Math.hypot(x * (cat ? 0.98 : 1.06), y * (cat ? 1.12 : 1.06), z - m * 0.35) - m;
       d = smin(
         d,
-        cat
-          ? Math.hypot(x * 0.82, y + m * 0.32, z - m * 1.12) - m * 0.42
-          : seg(x, y, z, [0, -m * 0.22, m * 0.9], [0, -m * 0.42, m * 2.05], m * 0.56, m * 0.36),
+        cat ? Math.hypot(x * 0.82, y + m * 0.32, z - m * 1.12) - m * 0.42 : seg(
+          x,
+          y,
+          z,
+          [0, -m * 0.22, m * 0.9],
+          [0, -m * (0.42 - 0.06 * snub), m * (2.05 - 0.98 * snub)],
+          m * (0.56 + 0.06 * snub),
+          m * (0.36 + 0.14 * snub),
+        ),
         m * 0.4,
       );
       d = smin(d, seg(x, y, z, [0, -m * 0.2, 0], [0, -m * 0.9, -m * 0.7], S.neck[2] * 0.92, S.neck[2]), m * 0.4);
@@ -177,7 +204,9 @@ const PARTS = memo((kind, fur) => {
         );
       return smin(d, e, m * 0.16) - shag(x, y, z);
     };
-  const headG = S.hoof
+  const headG = S.pig
+    ? pigHead(ao, C(0, S.head[0], S.head[1]), S.h)
+    : S.hoof
     ? hoofHead(S.hoof, ao, C(0, S.head[0], S.head[1]), S.h)
     : skinOf(head, [-m * 1.65, -m * 1.9, -m * 1.6], [m * 1.65, m * 1.95, m * 2.7], S.h * 0.72, {
       ao: ao(head),
@@ -206,8 +235,8 @@ const PARTS = memo((kind, fur) => {
     q(
       m * (cat ? 0.1 : 0.17),
       0,
-      cat ? -m * 0.2 : -m * 0.3,
-      cat ? m * 1.52 : m * 2.36,
+      cat ? -m * 0.2 : -m * (0.3 - 0.12 * snub),
+      cat ? m * 1.52 : m * (2.36 - 0.82 * snub),
       cat ? '#7a4a44' : '#0b0a0a',
       1.25,
       0.8,
@@ -257,7 +286,12 @@ const PARTS = memo((kind, fur) => {
   });
   furGeo.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
   furGeo.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4, true));
-  return { body, head: headG, face: S.hoof ? hoofFace(S.hoof, kind === 'goat') : merge(fx), furGeo };
+  return {
+    body,
+    head: headG,
+    face: S.pig ? pigFace() : S.hoof ? hoofFace(S.hoof, kind === 'goat') : merge(fx),
+    furGeo,
+  };
 });
 const furM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.6 }),
   limbM = furM.clone(),
@@ -359,50 +393,58 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api, he
     };
   const FARMYARD = [
     ['hen', 'rusty'],
-    ['hen', 'rusty'],
-    ['hen', 'white'],
-    ['rooster', 'fire'],
-    ['cow', 'holst'],
-    ['cat', 'tabby'],
-    ['dog', 'sand'],
-    ['hen', 'speck'],
     ['goose', 'white'],
+    ['cow', 'holst'],
+    ['pig', 'pink'],
+    ['goose', 'white'],
+    ['dog', herd?.dog || 'sand'],
+    ['pig', 'spots'],
+    ['rooster', 'fire'],
+    ['hen', 'white'],
+    ['goose', 'white'],
+    ['cat', 'tabby'],
+    ['cow', 'red'],
+    ['pig', 'pink'],
+    ['hen', 'speck'],
     ['goose', 'white'],
     ['goat', 'milk'],
-    ['cat', 'ginger'],
     ['hen', 'rusty'],
-    ['hen', 'white'],
-    ['cow', 'red'],
-    ['dog', 'tan'],
     ['goose', 'white'],
-    ['hen', 'speck'],
-    ['cat', 'black'],
+    ['cat', 'ginger'],
+    ['pig', 'pink'],
+    ['hen', 'white'],
+    ['dog', 'tan'],
     ['goat', 'ash'],
-    ['dog', 'grey'],
     ['cow', 'holst'],
   ];
   for (
-    const [kind, fur, R0, R1] of herd ? FARMYARD.slice(0, Q.by(22, 18, 11, 8)).map((q) => [...q, 0, 125]) : [
-      ['cat', 'tabby', 0, 24],
-      ['cat', 'ginger', 6, 40],
-      ['dog', 'sand', 14, 55],
-      ['cat', 'black', 15, 60],
-      ['cat', 'cow', 20, 80],
-      ['dog', 'tan', 14, 60],
-      ['cat', 'tri', 30, 100],
-      ['cat', 'tabby', 40, 120],
-      ['dog', 'grey', 50, 120],
-      ['cat', 'black', 40, 120],
-      ['cat', 'ginger', 60, 125],
-    ].slice(0, LITE ? 7 : 11)
+    const [kind, fur, R0, R1, home] of herd
+      ? [
+        ...(herd.yard || []).map((q) => [q.kind, q.fur, 0, 125, { ...q, y: 0 }]),
+        ...FARMYARD.slice(0, Q.by(24, 19, 12, 9)).map((q) => [...q, 0, 125]),
+      ]
+      : [
+        ['cat', 'tabby', 0, 24],
+        ['cat', 'ginger', 6, 40],
+        ['dog', 'sand', 14, 55],
+        ['cat', 'black', 15, 60],
+        ['cat', 'cow', 20, 80],
+        ['dog', 'tan', 14, 60],
+        ['cat', 'tri', 30, 100],
+        ['cat', 'tabby', 40, 120],
+        ['dog', 'grey', 50, 120],
+        ['cat', 'black', 40, 120],
+        ['cat', 'ginger', 60, 125],
+      ].slice(0, LITE ? 7 : 11)
   ) {
     // скотину сразу ставим в чей-нибудь двор; если рядом одни пятиэтажки, она ждёт, пока игрок дойдёт до деревни
-    const h = herd && KIND[kind].label ? { x: 1e5, y: 0, z: 1e5 } : spot(R0, R1);
+    const h = herd && KIND[kind].label ? { x: 1e5, y: 0, z: 1e5 } : home || spot(R0, R1);
     if (!h) continue;
     const o = {
       ...makeBeast(kind, fur),
       kind,
       fur,
+      home,
       hx: h.x,
       hz: h.z,
       a: r() * 6,
@@ -441,6 +483,8 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api, he
         (o.st === 'dead' ? o.rest && !o.S.heavy : o.v < 1.6 && o.st !== 'mad' && o.st !== 'fall'),
       label: () => (o.st === 'dead'
         ? 'поднять'
+        : home?.tag
+        ? home.tag
         : o.S.label
         ? o.S.label
         : kind === 'cat'
@@ -664,7 +708,7 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api, he
     o.v *= Math.exp(-dt * 8);
     if (o.t < 0) {
       const a = Math.random() * 6.28,
-        R = (S.bird ? 4 : S.hoof ? 6 : cat ? 7 : 13) * Math.random(),
+        R = (S.bird ? 4 : S.hoof ? 6 : cat ? 7 : o.home ? 5 : 13) * Math.random(),
         q = { x: o.hx + Math.cos(a) * R, y: 0, z: o.hz + Math.sin(a) * R };
       world.resolve(q, 0.35);
       o.st = 'go';
@@ -829,12 +873,12 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api, he
     lastX = A.x;
     lastZ = A.z;
     for (const o of all) {
-      if (o.wolf || o.love > 0 || o.st === 'held' || o.st === 'mad' || dist(o.pos, A) < FAR + 25) continue;
+      if (o.wolf || o.home || o.love > 0 || o.st === 'held' || o.st === 'mad' || dist(o.pos, A) < FAR + 25) continue;
       if (o.g.visible && !o.off && !jump) continue;
       const mate = o.S.bird &&
         all.find((e) => e !== o && !!e.S.goose === !!o.S.goose && e.S.bird && dist(e.pos, A) < 70);
       const L = o.S.label
-        ? herd.near(o.S.hoof ? 'graze' : 'hens', A.x, A.z, 75)
+        ? herd.near(o.S.pig ? 'pigs' : o.S.hoof ? 'graze' : 'hens', A.x, A.z, 75)
         : nav.around(A.x, A.z, 75).map((i) => nav.N[i]);
       const q = mate && Math.random() < 0.8
         ? { x: mate.hx + Math.random() * 4 - 2, z: mate.hz + Math.random() * 4 - 2 }
@@ -842,7 +886,7 @@ export function makeZoo({ scene, world, nav, audio, talk, fx, say, life, api, he
       if (!q) continue;
       const d = dist(q, A);
       if (d < (jump ? 9 : 26) || (!jump && !away(q.x, q.z))) continue;
-      if (all.some((e) => e !== o && dist(e.pos, q) < (o.S.bird ? 0.7 : 6))) continue;
+      if (all.some((e) => e !== o && dist(e.pos, q) < (o.S.bird ? 0.7 : o.S.pig ? 1.5 : 6))) continue;
       const k = { x: q.x, y: 0, z: q.z };
       world.resolve(k, o.S.r + 0.1);
       if (dist(k, q) > 1.5) continue;
