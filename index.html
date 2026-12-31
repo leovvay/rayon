@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>район</title>
+<title>районщик</title>
 <link rel="icon" href="data:,">
 <link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAMAAAAKE/YAAAAAP1BMVEUWIBzk5ubs7u5tdHFaYV4pMi++wcCqrq2eo6He4eGSl5YdJiKboJ9QWFV6gH5dZGF9g4E4QT3P0tI+R0PitlwP8GuCAAADgklEQVR42u2Y63ajIBRGFSQohGDIvP+zjpHbAcyatCVts+bbf2q0wvZwuA4DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+E5Gxni4nBhj4qd9nuLEmAyXM2PLT+s8B9/Cq+7x1Wq7Ov+0znOIZXMdT1Le/75JdvhMjvCvF/dd1ktQHt/HecsQvuXGclLvkhvgP8LwC7dHmSkM5+vKrflM2mpj+cqna0fR897x3XbFnR8EnK0q5ac8qDmu0wPlb+Ub0t+Y6NuTHOOrZU8N/3xLN1gyeVpayGwmaek3xwpcqqaW5qyRNuXLZ1JwB2mxFGK5cDOyiiU2dCUtxkaa1++6nCQdpOtwJhPHGuICqZJOTZWk1/bdJUl+XbpBlWJbbS63hTiStulxlLZHBadG7CM9GyGMLMV0aPK9D4nY2vZAmuRXkE53nDJmUjF5ZE/pqUxDRYNVxV0dSM+slo6NdNZlopl+0mmxE+paQlXTKt0S09Y8lDasltYh0HMsOFrLbtLJaxCsLm2on50bae0a6dBICxmIiszrIK3yHVmFPrGt5orgEWl/6ah0W/DgaJcIZck58nFpMguqtrb7PD7nYDbSPoaLpdLFFxyUTCYzykekTb5Tdb5t7aBcWXCdHiE57EQ9F5oLHk6/+SXSIZyaL03BtbQKHayQZq20pT3xhdJ0ScIWWTRClL7tQ/AoSunx9dJTU/RuplPRTm2LVnEo7ReBfBi+Oz0u+Q7tLqGa8eLrPpS+pPAV0qcmGocd8StDnsx3Qmn7eOLK5LkeScfkqKQfD3lTL+ncjJoko6i+6HBG3FmHWjpOLnmPECcX3U06zbZxGifVyOpZK+2XsoV0XF6nguOs2W8aTyaW/ryW0bqNj6R9/hTSaQn1wgXTFgG7LU3TYm1PFx0f+UDGEXuupcNXlNIibw7p0jRG/nWbAJnq5WRalJX0nhy6lm43W/v/dtwEVDvBuN2ajuqNp9BJOg4ulfRRQPKir4O0dbTovLGdiypd8LwW0ulQupbWqnYmO+YO0ubBEYKm1lKHnrlS6Ry8Wro+QhhVHv+6SOfDmlNx2DKkNpD3LPA//HASpPOqtpV+6WGNT8ub5UfHYmI/1vr0Qa4/FrP9j8XoKu8NgDSkIf0LgDSkAQAAAAAAAAAAAAAAAADwYf68IZCGNKR/Ae8pDQAAAAAAAAAAAPBv/gK/64yBnhMOBwAAAABJRU5ErkJggg==">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="район">
+<meta name="apple-mobile-web-app-title" content="районщик">
 <style>
 html,
 body {
@@ -3867,8 +3867,9 @@ html:not(.boss) :is(dl .mine, .grab, .foot .mine) {
 </style>
 </head>
 <body>
+<script>/* пока игра грузится, телефону стоймя нужна своя раскладка; дальше её ведёт main.js */ if (innerWidth <= 760 && innerHeight > 520) document.documentElement.classList.add('tall');</script>
 <div id="start" role="button" tabindex="0" aria-label="Войти">
-  <h1>район</h1>
+  <h1>районщик</h1>
   <p id="go">собираю двор…</p>
   <p id="tip"></p>
   <p id="made">18+. Всё выдумано: люди, службы и события. Совпадения случайны.</p>
@@ -14102,6 +14103,7 @@ function farRelief(C, sat, yard, HALF) {
     });
   }
 
+  const lane = new Uint8Array(W * N);
   const carve = (from, hold) => {
     const N1 = new Float32Array(W * N),
       N2 = new Float32Array(W * N),
@@ -14126,7 +14128,7 @@ function farRelief(C, sat, yard, HALF) {
         const A = P[i - 1], B = P[i], R = hw + fade, dx = B[0] - A[0], dz = B[1] - A[1], l = dx * dx + dz * dz || 1;
         if (Math.max(Math.abs(A[0]), Math.abs(A[1])) < EDGE) continue;
         const dry = ss(60, 110, up(dist, (A[0] - x0) / c, (A[1] - z0) / c));
-        if (dry <= 0) continue;
+        if (dry <= 0 && !hold) continue;
         each(
           Math.min(A[0], B[0]) - R,
           Math.max(A[0], B[0]) + R,
@@ -14136,6 +14138,8 @@ function farRelief(C, sat, yard, HALF) {
             const t = Math.min(1, Math.max(0, ((x - A[0]) * dx + (z - A[1]) * dz) / l));
             const d = Math.hypot(x - A[0] - dx * t, z - A[1] - dz * t);
             if (d >= R) return;
+            if (hold && d < hw - (dry > 0 ? 0 : 1)) lane[k] = 1;
+            if (dry <= 0) return;
             const w = (1 - ss(hw, R, d)) * dry * (hold ? ss(1.5, 5.5, hold[k]) : 1), q = w * w * w;
             N1[k] += q * (H[i - 1] + (H[i] - H[i - 1]) * t);
             N2[k] += q;
@@ -14308,6 +14312,43 @@ function farRelief(C, sat, yard, HALF) {
   for (let n = 0; n < 30; n++) {
     L.forEach((k, i) => G[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
     L.forEach((k, i) => F[k] += (G[i] - F[k]) * 0.8);
+  }
+
+
+  {
+    const MAX = 0.12 * cell,
+      soft = (k) => {
+        const m = Math.max(Math.abs(x0 + (k % W) * cell), Math.abs(z0 + (k / W | 0) * cell));
+        return m < HALF + 2 ? 0 : ss(0.5, 4, wall[k]);
+      };
+    const near = [1, -1, W, -W], moved = new Set();
+    let go = [];
+    for (let k = W; k < W * (N - 1); k++) if (lane[k]) go.push(k);
+    for (let n = 0; n < 160 && go.length; n++) {
+      const next = new Set();
+      for (let i = 0; i < go.length; i++) {
+        const k = go[n % 2 ? go.length - 1 - i : i];
+        for (const o of near) {
+          if (!lane[k + o]) continue;
+          const e = F[k + o] - F[k], over = Math.abs(e) - MAX;
+          if (over < 0.02) continue;
+          const a = soft(k), b = soft(k + o);
+          if (a + b < 0.01) continue;
+          const t = (Math.sign(e) * over) / (a + b);
+          F[k] += t * a, F[k + o] -= t * b;
+          next.add(k), next.add(k + o), moved.add(k), moved.add(k + o);
+          for (const q of near) next.add(k + q), next.add(k + o + q);
+        }
+      }
+      go = [...next].filter((k) => lane[k]);
+    }
+    const side = new Set();
+    for (const k of moved) for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) side.add(k + j * W + i);
+    const V = [...side].filter((k) => k > W && k < W * (N - 1) && !lane[k]), Y = new Float32Array(V.length);
+    for (let n = 0; n < 6; n++) {
+      V.forEach((k, i) => Y[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
+      V.forEach((k, i) => F[k] += (Y[i] - F[k]) * 0.6 * ss(5, 10, wall[k]) * (soft(k) > 0));
+    }
   }
   const O = new Uint16Array(W * N), hf = THREE.DataUtils;
   for (let k = 0; k < W * N; k++) F[k] = hf.fromHalfFloat(O[k] = hf.toHalfFloat(F[k]));
@@ -15439,7 +15480,7 @@ function placeKits({ yards, pitches, houses, cafes, shops, inn, add, pin, wall, 
       );
 
       if (shops.some((o) => o.x !== x && Math.hypot(o.x + o.nx * 2 - cx, o.z + o.nz * 2 - cz) < 5)) continue;
-      if (!ok || !flat(cx, cz, nx, nz, ...SIZE.terrace, 0.5)) continue;
+      if (!ok || !flat(cx, cz, nx, nz, ...SIZE.terrace, 0.75)) continue;
       put('terrace', cx, cz, nx, nz, 1, hue);
       for (let a = -3; a <= 3; a++) for (let b = -2; b <= 2; b++) mark(...spot(cx, cz, nx, nz, a, b));
       break;
@@ -58489,7 +58530,7 @@ function makeHub({ bar, tabs, info, onClose }) {
     x.type = 'button';
     x.setAttribute('aria-label', 'закрыть меню');
     x.onclick = () => hub.close();
-    top.append(el('h2', '', 'район'), who, x);
+    top.append(el('h2', '', 'районщик'), who, x);
     nav.setAttribute('role', 'tablist');
     for (const k of K) {
       const b = el('button', '', k);
