@@ -3,6 +3,7 @@ import { Q } from '../core/quality.js';
 import { S } from '../core/seasons.js';
 import { MOOD } from '../core/config.js';
 import { N as dusk } from './daytime.js';
+import { HAZE, low } from '../render/haze.js';
 import { lerp, merge, paint, rng } from '../core/utils.js';
 
 export function buildSky(scene, T) {
@@ -18,17 +19,18 @@ export function buildSky(scene, T) {
       uCl: { value: 1 },
       uNi: dusk.n,
       uDu: dusk.dusk,
-      uWe: dusk.west,
+      uLow: low,
     },
     vertexShader:
       'varying vec3 d; void main() { d = normalize(position); vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 d; uniform sampler2D tN; uniform vec3 uF, uTop, uWe; uniform float uT, uCl, uNi, uDu;
+    fragmentShader:
+      `${HAZE}varying vec3 d; uniform sampler2D tN; uniform vec3 uF, uTop; uniform float uT, uCl, uNi, uDu;
       void main() { vec3 v = normalize(d); vec2 p = v.xz / (max(v.y, 0.) + .28);
         float n = texture2D(tN, p * .11 + uT * .0011).r * .6 + texture2D(tN, p * .23 - uT * .0008).g * .4;
         float h = smoothstep(.02, .55, v.y);
         vec3 grey = uF * mix(1., mix(.80, 1.14, smoothstep(.25, .75, n)), h), blue = mix(mix(uF, uTop * mix(1.05, .72, v.y), h), mix(vec3(.80, .81, .82), vec3(1., .62, .46), uDu * .8) * mix(.86, 1.05, n) * (1. - .965 * uNi), smoothstep(.62 - uCl * .3, .82 - uCl * .22, n) * h);
         vec3 c = mix(blue, grey, step(.99, uCl));
-        if (uDu > .01) { float w = max(dot(normalize(vec3(v.x, 0., v.z) + 1e-4), normalize(vec3(uWe.x, 0., uWe.z))), 0.); c += vec3(1., .36, .12) * uDu * pow(w, 3.) * exp(-abs(v.y) * 5.) * .55 * (1. - .6 * uNi); }
+        if (uLow.w > .01) c = hazeC(c, dot(normalize(v.xz + 1e-4), uLow.xz), v.y);
         if (uNi > .01) { // звёзды, луна и зарево города у горизонта
           float cl = smoothstep(.62 - uCl * .3, .82 - uCl * .22, n) * h; c += vec3(.20, .115, .05) * uNi * exp(-max(v.y, 0.) * 7.) * .22;
           vec3 g = v * 190., i = floor(g), q = fract(g) - .5; vec3 e = fract(sin(vec3(dot(i, vec3(127.1, 311.7, 74.7)), dot(i, vec3(269.5, 183.3, 246.1)), dot(i, vec3(113.5, 271.9, 124.6)))) * 43758.5453);

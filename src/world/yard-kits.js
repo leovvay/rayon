@@ -275,30 +275,48 @@ export const KIT = {
   ],
 };
 
+const blooms = (x, n) => [
+  ...[-0.45, -0.15, 0.15, 0.45].flatMap((d, i) => [
+    paint(
+      new THREE.IcosahedronGeometry(0.19, 0).scale(1, 0.85, 0.8).rotateY(i * 1.7 + n).translate(x + d, 0.62, 1.2),
+      i % 2 ? '#35602f' : '#44753a',
+    ),
+    ...[0, 1, 2].map((k) =>
+      paint(
+        new THREE.OctahedronGeometry(0.045, 0).translate(
+          x + d + Math.cos(k * 2.1 + i) * 0.1,
+          0.76 - (k % 2) * 0.05,
+          1.23 + Math.sin(k * 2.1 + i) * 0.1,
+        ),
+        ['#c2374b', '#e0b13c', '#d7d3e6'][(i + n) % 3],
+      )
+    ),
+  ]),
+];
+// зимой в ящиках еловый лапник и снег сверху
+const pine = (x, n) => [
+  ...Array.from({ length: 11 }, (_, i) => {
+    const a = i * 2.4 + n, h = 0.2 + ((i * 7 + n * 3) % 5) * 0.035, u = x - 0.55 + i * 0.11;
+    return paint(
+      new THREE.ConeGeometry(0.075, h, 5).rotateX(Math.sin(a) * 0.5).rotateZ(Math.cos(a) * 0.5).translate(
+        u,
+        0.54 + h * 0.4,
+        1.2 + Math.sin(a) * 0.05,
+      ),
+      i % 3 ? '#23402b' : '#c9d0d3',
+    );
+  }),
+  box(1.24, 0.03, 0.25, x, 0.545, 1.2, '#cfd5d8'),
+];
 // летняя терраса кафе: настил, столики под зонтами, ящики с цветами. Зимой зонты сложены, столы убраны
-const deck = () => [
+const deck = (cold) => [
   box(4.6, 0.7, 2.7, 0, -0.23, 0, '#6b4a2f'),
   ...[-1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2].map((z) => box(4.6, 0.006, 0.03, 0, 0.123, z, '#3c2919')),
   ...[-1.15, 1.15].map((x) => rod([x, 0.1, 0], [x, 2.5, 0], 0.03, '#d9d4c6', 0.03, 7)),
   ...[-1.15, 1.15].map((x) => cyl(0.27, 0.27, 0.08, x, 0.16, 0, '#2c2f31', 10)),
   ...[-1.5, 0, 1.5].flatMap((x, n) => [
     box(1.3, 0.42, 0.3, x, 0.33, 1.2, '#4a3524'),
-    ...[-0.45, -0.15, 0.15, 0.45].flatMap((d, i) => [
-      paint(
-        new THREE.IcosahedronGeometry(0.19, 0).scale(1, 0.85, 0.8).rotateY(i * 1.7 + n).translate(x + d, 0.62, 1.2),
-        i % 2 ? '#35602f' : '#44753a',
-      ),
-      ...[0, 1, 2].map((k) =>
-        paint(
-          new THREE.OctahedronGeometry(0.045, 0).translate(
-            x + d + Math.cos(k * 2.1 + i) * 0.1,
-            0.76 - (k % 2) * 0.05,
-            1.23 + Math.sin(k * 2.1 + i) * 0.1,
-          ),
-          ['#c2374b', '#e0b13c', '#d7d3e6'][(i + n) % 3],
-        )
-      ),
-    ]),
+    ...(cold ? pine(x, n) : blooms(x, n)),
   ]),
 ];
 KIT.terrace = () => [
@@ -329,7 +347,7 @@ KIT.terrace = () => [
   ]),
 ];
 KIT.terracew = () => [
-  ...deck(),
+  ...deck(true),
   ...[-1.15, 1.15].map((x) => cyl(0.17, 0.05, 1.35, x, 1.86, 0, '#ffffff', 8)),
 ];
 // меловая доска раскладушкой у входа

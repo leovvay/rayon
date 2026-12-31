@@ -830,7 +830,8 @@ else if (k == 6. || k == 9.) { // вода: глубина, муть у бере
         `if (gW > .01) { // отражение: тёмный берег с деревьями у горизонта, выше небо
         vec3 V = normalize(vViewPosition), R = inverseTransformDirection(reflect(-V, normal), viewMatrix); float el = abs(R.y), az = atan(R.x, R.z);
         float th = .05 + .10 * textureLod(tN, vec2(az * .9, .37), 2.).r + .05 * textureLod(tN, vec2(az * 3.1, .71), 2.).g, F = .03 + .97 * pow(1. - clamp(dot(normal, V), 0., 1.), 4.);
-        vec3 air = mix(fogColor, fogColor * uZen, smoothstep(.02, .55, el)), wood = fogColor * mix(vec3(.13, .12, .10), vec3(.050, .078, .030), uGreen);
+        vec3 air = mix(fogColor, fogColor * uZen, smoothstep(.02, .55, el)); if (uLow.w > .01) air = hazeC(air, dot(normalize(R.xz + 1e-4), uLow.xz), el);
+        vec3 wood = fogColor * mix(vec3(.13, .12, .10), vec3(.050, .078, .030), uGreen);
         vec3 re = mix(air, mix(wood, fogColor, .07), smoothstep(th + .07, th - .09, el + gRip));
         outgoingLight = mix(outgoingLight, outgoingLight - reflectedLight.indirectSpecular + mix(-reflectedLight.indirectDiffuse * .4, re, F), gW); }
       #include <opaque_fragment>`,

@@ -6,6 +6,7 @@ import { box, clamp, merge, rod, thin } from '../core/utils.js';
 import { AREA } from './area.js';
 import { distSeg, inside } from './collision.js';
 import { relief } from './terrain.js';
+import { setHaze } from '../render/haze.js';
 
 // Сутки: солнце садится, загораются окна, фонари и фары.
 // Игровые сутки длятся 144 минуты, минута в игре это 6 секунд. Время берётся с часов, поэтому у всех игроков оно одно и то же без всякой связи.
@@ -106,6 +107,7 @@ export function tellTime(q, k, ins = 0) {
     ? 0.62 * ss(b - 0.9, b + 0.8, h) * (1 - 0.62 * ss(22.6, 24, h))
     : 0.24 - 0.2 * ss(0, 2, h) + 0.42 * ss(5, 7, h) * (1 - ss(a, a + 1.4, h));
   N.west.value.set(h > 12 ? -1 : 1, 0.05, h > 12 ? 0.25 : -0.3).normalize();
+  setHaze(N.west.value, d, n);
   const dk = d * (1 - n) * 0.62, w = q.win;
   const far = w ? DARK.snow : DARK.fog;
   air.fog.set(q.fog).lerp(DUSK.fog, dk).lerp(far, n);

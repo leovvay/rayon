@@ -280,6 +280,7 @@ export function farRelief(C, sat, yard, HALF) {
     return (F[k] * (1 - a) + F[k + 1] * a) * (1 - b) + (F[k + W] * (1 - a) + F[k + W + 1] * a) * b;
   };
   carve(now, wall);
+  const wide = [];
   for (const q of C.a.lot || []) {
     const p = unpack(q), X = p.map((v) => v[0]), Z = p.map((v) => v[1]);
     const ax = Math.min(...X), bx = Math.max(...X), az = Math.min(...Z), bz = Math.max(...Z);
@@ -295,6 +296,7 @@ export function farRelief(C, sat, yard, HALF) {
         L.forEach((k, i) => G[i] = (F[k - 1] + F[k + 1] + F[k - W] + F[k + W]) / 4);
         L.forEach((k, i) => F[k] += (G[i] - F[k]) * 0.8 * ss(1.5, 5.5, wall[k]));
       }
+      wide.push(L);
       continue;
     }
     let m = 0, sx = 0, sz = 0, sh = 0, xx = 0, zz = 0, xz = 0, xh = 0, zh = 0;
@@ -323,6 +325,27 @@ export function farRelief(C, sat, yard, HALF) {
     }
   }
   carve(now, wall);
+  // Круче 8% стоянку не строят: соседние точки сходятся, пока уклон не станет таким. Лишний перепад уходит в откос.
+  // Делаем это после дорог, иначе проезд рядом снова задирает край
+  for (const L of wide) {
+    const MAX = 0.08 * cell, soft = new Map();
+    for (const k of L) soft.set(k, ss(1.5, 5.5, wall[k])); // вместе с бордюром: у края тоже стоят машины
+    const inn = [...soft.keys()];
+    for (let n = 0; n < 500; n++) {
+      let far = 0;
+      for (let i = 0; i < inn.length; i++) { // то с начала, то с конца, чтобы не перекашивало
+        const k = inn[n % 2 ? i : inn.length - 1 - i], a = soft.get(k);
+        for (const o of [k + 1, k + W]) {
+          const b = soft.get(o), e = F[o] - F[k], over = Math.abs(e) - MAX;
+          if (b === undefined || over <= 0 || a + b < 0.01) continue;
+          const t = (Math.sign(e) * over) / (a + b);
+          F[k] += t * a, F[o] -= t * b;
+          if (over > far) far = over;
+        }
+      }
+      if (far < 0.03) break;
+    }
+  }
   // где дорога у самого дома всё равно вышла ступенькой, разглаживаем пятно вокруг неё
   const rough = new Set();
   for (const r of C.r) {
