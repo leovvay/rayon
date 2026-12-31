@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { box, clamp, merge, paint, rod } from '../core/utils.js';
+import { S } from '../core/seasons.js';
+import { fistTo, restFist } from '../characters/grip.js';
 
 // Народ района с характером: алкаши, нарики, гопники на кортах, мамы с колясками, дед с палкой, садик на прогулке.
 // Плюс гоп-стоп: наличка с прохожих и касса магазина.
@@ -90,6 +92,18 @@ const caneG = () =>
         paint(new THREE.TorusGeometry(0.075, 0.017, 6, 16).rotateY(Math.PI / 2).translate(s * 0.18, 0.09, 0), '#17181a')
       ),
     ]),
+  hoeG = () =>
+    merge([
+      rod([0, -0.62, 0], [0, 0.95, 0], 0.014, '#9a7f58', 0.013),
+      rod([0, -0.62, 0], [0, -0.66, 0.1], 0.008, '#5b6062'),
+      box(0.17, 0.012, 0.13, 0, -0.68, 0.14, '#7d8486', 0.55),
+    ]),
+  spadeG = () =>
+    merge([
+      rod([0, -0.5, 0], [0, 0.95, 0], 0.015, '#9a7f58', 0.014),
+      box(0.42, 0.36, 0.02, 0, -0.68, 0.03, '#5f7386', 0.2),
+      box(0.42, 0.03, 0.03, 0, -0.86, 0.06, '#8d9698'),
+    ]),
   noteG = () =>
     merge(
       [0, 1, 2].map((i) =>
@@ -104,6 +118,9 @@ const caneG = () =>
       ),
     );
 
+const [dB, dH, dA, dX, dY, dZ] = Array.from({ length: 6 }, () => new THREE.Vector3()),
+  dq = new THREE.Quaternion(),
+  dm = new THREE.Matrix4();
 export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
   const p = api.p,
     cash = [],
@@ -126,6 +143,11 @@ export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
       f.pram.position.y = 0;
     }
     if (o.cane) f.cane = add(caneG(), M, f.g);
+    if (o.hoe) {
+      f.hoe = add(hoeG(), M, f.g);
+      f.spade = add(spadeG(), M, f.g);
+      f.hoe.visible = f.spade.visible = false;
+    }
     if (o.cart) {
       f.cart = add(cartG(), M, f.g);
       f.cart.position.set(0.24, 0, -0.42);
@@ -144,6 +166,43 @@ export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
       f.botP = f.el[1];
       f.el[1].add(f.bot);
       f.bot.position.set(0, -0.36, 0.035);
+    }
+    if (f.hoe) { // тяпает грядку, а зимой чистит снег
+      const on = f.stand?.pose === 'dig' && walk < 0.1 && !f.talking,
+        snow = S.win.value > 0.5,
+        tool = snow ? f.spade : f.hoe;
+      f.hoe.visible = on && !snow;
+      f.spade.visible = on && snow;
+      if (!on || !f.hold3) {
+        if (f.dug && f.hold3) [0, 1].forEach((i) => f.hold3.fist(i) && restFist(f.hold3.fist(i), i ? 1 : -1));
+        f.dug = tool.visible = false;
+        return;
+      }
+      f.dug = true;
+      const beat = t * 1.9 + f.no * 1.7, rest = Math.sin(t * 0.21 + f.no) > 0.72 ? 1 : 0;
+      f.lazy = (f.lazy || 0) + (rest - (f.lazy || 0)) * Math.min(1, dt * 2);
+      const b = 1 - f.lazy, k = b * (0.5 + 0.5 * Math.sin(beat));
+      f.body.rotation.set(0.1 + b * (0.5 - k * 0.24), 0.1 * b, 0);
+      f.head.rotation.x = 0.06 + 0.2 * b;
+      f.l[0].rotation.x = -0.24 * b;
+      f.l[1].rotation.x = 0.16 * b;
+      f.kn[0].rotation.x = 0.26 * b;
+      f.kn[1].rotation.x = 0.18 * b;
+      // лезвие у земли, черенок идёт к правой руке, левая ниже по черенку
+      if (tool.parent !== f.body) f.body.add(tool);
+      dq.copy(f.body.quaternion).invert();
+      dB.set(0.04, -0.95 + k * k * 0.42, 0.5 + 0.26 * b + k * 0.12).applyQuaternion(dq);
+      dH.set(-0.14, 0.13 + 0.1 * f.lazy + k * 0.06, 0.32);
+      dY.subVectors(dH, dB).normalize();
+      dZ.set(0, 0, snow ? 1 : -1).applyQuaternion(dq);
+      dX.crossVectors(dY, dZ).normalize();
+      dZ.crossVectors(dX, dY);
+      tool.quaternion.setFromRotationMatrix(dm.makeBasis(dX, dY, dZ));
+      tool.position.copy(dB).addScaledVector(dY, snow ? 0.86 : 0.68);
+      fistTo(f.hold3, 0, dH, dA.set(0.25, -0.55, 0.8), dY, dZ.set(-0.8, -0.7, -0.2));
+      dH.addScaledVector(dY, -0.36);
+      fistTo(f.hold3, 1, dH, dA.set(-0.3, -0.6, 0.7), dY, dZ.set(0.8, -0.7, -0.1));
+      return;
     }
     if (o.pram) {
       for (const i of [0, 1]) {
@@ -451,7 +510,7 @@ export function makeCrew({ scene, world, life, talk, audio, say, rigid, api }) {
         // Приседание и наклон головы прибавляем только к свежей позе из life.
         if (f.task || f.skipPose) continue;
         if (f.mood && !f.o.pram) continue;
-        if (f.o.pram || f.o.kind || f.o.cane || f.o.cart || f.stand?.pose) pose(f, dt, t);
+        if (f.o.pram || f.o.kind || f.o.cane || f.o.cart || f.hoe || f.stand?.pose) pose(f, dt, t);
       }
       for (let i = cash.length - 1; i >= 0; i--) {
         const c = cash[i];

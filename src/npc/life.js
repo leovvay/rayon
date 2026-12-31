@@ -820,7 +820,7 @@ export async function makeLife(
     );
   }
   for (const b of seats) {
-    const o = PEOPLE[b.k], f = born(o, { sit: true, a: b.a, no: b.k });
+    const o = PEOPLE[b.k], f = born(o, { sit: true, a: b.a, no: b.k, village: b.village });
     f.sh.visible = false;
     f.g.position.set(b.x, G.height(b.x, b.z) + 0.55 - 0.9 * o.h, b.z);
     f.g.rotation.y = b.a;
