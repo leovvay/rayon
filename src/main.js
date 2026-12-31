@@ -66,7 +66,7 @@ import { makeSkate, SPOT } from './vehicles/skateboard.js';
 import { setStyle, TOON } from './render/comic-style.js';
 import { makeBreakable } from './world/breakable.js';
 import { makeSmash } from './world/smashable.js';
-import { makeWreck } from './gameplay/wreck.js';
+import { makeWreck, markJunk } from './gameplay/wreck.js';
 import { makeGlass } from './world/glass.js';
 import { makeLamps } from './world/lamps.js';
 import { panes } from './world/building.js';
@@ -134,6 +134,7 @@ loadRelief(D);
 D.roads.push({ k: 'footway', s: 'paving_stones', p: [[16, 232], [17.6, 226], [17, 220]] }); // плитка к банку
 for (const q of D.roads) if (q.k === 'footway' && besideStreet(q.p, D)) q.bike = true;
 D.roads.push(...findShortcuts(D, [[-205.1, 57.4], ...D.benches.map((b) => b.p || b)], relief));
+for (const p of EXTRA.walks) D.roads.push({ k: 'footway', s: 'asphalt', p });
 
 // lite: мир полегче (меньше людей, деревьев, мелочей). На телефоне так всегда, на компьютере только на слабом
 const lite = Q.lite;
@@ -185,6 +186,7 @@ const G = buildGround(scene, D, T, M, walks, lite, porches);
 world.ground = G.height;
 world.grad = relief.grad;
 buildSteps(scene, M, world);
+markJunk(scene, true);
 
 const { autos, beacons, blackCar, carP, fx, lotG, r } = await placeCars({
   D,
@@ -236,6 +238,7 @@ const { bins, propInfo } = await placeSmall({
   lite,
   world,
 });
+markJunk(scene);
 // ── пар, вороны, чувак ──
 await breath(59);
 const fwd = new THREE.Vector3(Math.cos(carP.a), 0, -Math.sin(carP.a)),
@@ -1583,7 +1586,9 @@ life = await makeLife({
   flat2,
   hero,
   paths: routes,
-  wide: city.roads.filter((q) => q.c > 2 && q.p.every((v) => Math.hypot(v[0] + 30, v[1] - 60) >= 320)).map((q) => q.p),
+  wide: city.roads.filter((q) => q.c > 2 && !q.door && q.p.every((v) => Math.hypot(v[0] + 30, v[1] - 60) >= 320)).map((
+    q,
+  ) => q.p),
   lite,
   seats: seat
     ? [[-0.45, 1], [0.42, 5]].map(([k, q]) => ({
@@ -1936,6 +1941,7 @@ const loose = makeLoose({ scene, world, autos, life, audio, G }),
         smash.blast(c, R);
         glass.blast(c, R, guns.cast);
         lamps.blast(c, R);
+        wreck.sweep(c, R, k, { mine });
       },
       event: (e) => setTimeout(() => net.event(e), 140),
       shake: (k) => {
@@ -2710,6 +2716,7 @@ const lamps = makeLamps({
   fx: hushFx,
   api: told,
 });
+markJunk(scene);
 const wreck = makeWreck({
   scene,
   world,
@@ -2756,6 +2763,7 @@ broken = makeBroken({
     ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [20 + i, wreck.takeHole(i)])),
     30: wreck.takePit,
     31: wreck.takeHouse,
+    32: wreck.takeSweep,
   },
 });
 autos.api.plow = (o) => breakable.plow(o) * smash.plow(o) * glass.plow(o) * lamps.plow(o);
