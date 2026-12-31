@@ -1,3 +1,4 @@
+import { TOWN } from '../world/area.js';
 import * as THREE from 'three';
 import { canvas, clamp } from '../core/utils.js';
 import { Q } from '../core/quality.js';
@@ -210,6 +211,7 @@ export function makeNav({ D, city, homes, places, streets }) {
   for (const w of [...A.pitch, ...A.track]) add({ f: '#3f5a3a' }, w);
   for (const w of A.yard) add({ f: '#3c4a35' }, w);
   for (const q of D.play) add({ f: '#3c4a35' }, q.p);
+  for (const p of city.rails || []) add({ s: '#0d1012', w: 4 }, p), add({ s: '#8b9094', w: 1.6 }, p);
   for (const r of city.roads) if (r.c > 2) add({ s: '#4f584f', w: 1.6, thin: 1 }, r.p);
   for (const r of city.roads) if (r.c < 3) add({ s: '#171b1c', w: r.w + 3, thin: r.c === 2 }, r.p);
   for (const r of [...city.roads].sort((a, b) => b.c - a.c)) {
@@ -292,7 +294,9 @@ export function makeNav({ D, city, homes, places, streets }) {
   };
 
   const ICON = {
-    home: ['#f4f4ef', 'дом'],
+    home: ['#f4f4ef', TOWN ? 'центр' : 'дом'],
+    rail: ['#e6343a', 'вокзал'],
+    bus: ['#e6343a', 'автовокзал'],
     flat: ['#c4a6ff', 'квартира'],
     shop: ['#7fd08a', 'магазин'],
     kiosk: ['#7fd08a', 'ларёк'],
